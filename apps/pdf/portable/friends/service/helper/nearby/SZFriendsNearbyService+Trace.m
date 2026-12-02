@@ -209,7 +209,8 @@ static NSString *SZFTraceByRoute(NSDictionary<NSNumber *, NSNumber *> *byRoute) 
 #pragma mark - Who and how
 
 - (NSString *)traceWhoOfLink:(SZFriendsPeerLink *)link {
-    if (link.ownDevice || link.purpose == SZFriendsLinkPurposeOwnDevice || link.purpose == SZFriendsLinkPurposeJoin) {
+    if (link.ownDevice || link.purpose == SZFriendsLinkPurposeOwnDevice || link.purpose == SZFriendsLinkPurposeJoin ||
+        link.laneHead.ownDevice) {
         return @"own device";
     }
     NSString *conversationID = link.conversationID ?: link.laneHead.conversationID;

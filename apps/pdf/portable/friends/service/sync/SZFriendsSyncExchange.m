@@ -93,6 +93,14 @@ NSData *_Nullable SZFriendsCopyRangesDecode(const uint8_t *bytes, NSUInteger len
 
 #pragma mark - Receiving
 
+- (BOOL)receiveMessage:(NSData *)message via:(void (^)(NSData *message))via error:(NSError **)error {
+    void (^before)(NSData *) = _via;
+    _via = via;
+    BOOL ok = [self receiveMessage:message error:error];
+    _via = before;
+    return ok;
+}
+
 - (BOOL)receiveMessage:(NSData *)message error:(NSError **)error {
     if (_stopped) return YES;
     if (message.length == 0 || message.length > SZFriendsSyncMessageMax) {
@@ -272,14 +280,22 @@ NSData *_Nullable SZFriendsCopyRangesDecode(const uint8_t *bytes, NSUInteger len
 }
 
 - (void)sendNone:(NSString *)transferID {
+    [self sendNone:transferID via:_via ?: _send];
+}
+
+- (void)sendNone:(NSString *)transferID via:(void (^)(NSData *message))send {
     NSMutableData *none = [NSMutableData dataWithBytes:(uint8_t[]){SZFriendsSyncMessageNone} length:1];
     SZFriendsSyncPutID(none, transferID);
-    _send(none);
+    send(none);
     if ([_servingTransferID isEqualToString:transferID]) _servingTransferID = nil;
 }
 
 - (void)sendServing:(NSString *)transferID message:(NSData *)message {
-    _send(message);
+    [self sendServing:transferID message:message via:_send];
+}
+
+- (void)sendServing:(NSString *)transferID message:(NSData *)message via:(void (^)(NSData *message))send {
+    send(message);
     _servingTransferID = transferID;
     _servingFraction = 0;
 }

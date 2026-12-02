@@ -4,6 +4,7 @@
 #import "service/discovery/SZFriendsDiscoveryInternal.h"
 #import "service/helper/nearby/SZFriendsNearbyDevices.h"
 #import "service/sync/SZFriendsAgain.h"
+#import "service/sync/SZFriendsSync.h"
 #import "service/helper/nearby/SZFriendsNearbyJoin.h"
 
 #import "service/identity/SZFriendsIdentity.h"
@@ -165,8 +166,8 @@
     if (channel.isInitiator && link.laneHead != nil) {
         // One of our lanes (+Blocks): it joins its group, never the race.
         SZFriendsPeerLink *head = link.laneHead;
-        if (head.closed || !channel.fastTransfers || head.blocks == nil) {
-            [head.blocks laneDown:link.laneSerial];
+        if (head.closed || !channel.fastTransfers || ![self headTakesLanes:head]) {
+            [self laneOfHead:head down:link.laneSerial];
             [channel closeWithReason:SZFriendsCloseReasonNormal];
             return;
         }
@@ -425,8 +426,12 @@ static BOOL SZFriendsEndWasSupersededByPeer(NSError *error) {
     [self traceEndOfLink:link error:error];
     if (link.lane || link.laneHead != nil) {
         // A lane ends alone: the group goes on with its first session (ADR 0018 § 6).
-        [link.laneHead.lanes removeObject:link];
-        [link.laneHead.blocks laneDown:link.laneSerial];
+        SZFriendsPeerLink *head = link.laneHead;
+        [head.lanes removeObject:link];
+        [self laneOfHead:head down:link.laneSerial];
+        // What it served for one of our devices (+OwnLanes) is no longer shown as being copied from here.
+        for (NSString *transferID in link.servedCopies.allKeys) [head.syncExchange finishedServing:transferID];
+        link.servedCopies = nil;
         if (link.dialKey != nil) [self.dialing removeObject:link.dialKey];
         return;
     }

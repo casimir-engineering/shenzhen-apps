@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class SZFriendsAgainExchange;
 @class SZFriendsDeviceChain;
 @class SZFriendsBlockExchange;
+@class SZFriendsLaneGroup;
 
 // Why a link exists. A responder link starts as Incoming and is classified by its handshake.
 typedef NS_ENUM(NSInteger, SZFriendsLinkPurpose) {
@@ -147,6 +148,12 @@ NSData *_Nullable SZFriendsLinkBytesFromHex(NSString *_Nullable hex); // nil unl
 @property(nonatomic) BOOL lane;
 // The head's admitted lanes.
 @property(nonatomic, readonly) NSHashTable<SZFriendsPeerLink *> *lanes;
+// The sync session with another of the person's devices forms a group too (+OwnLanes): its lanes, Bluetooth beside a
+// slow route, carry copies only, and the group ends with this session. When this side last dialed (or lost) a lane of
+// it on Bluetooth (monotonic seconds, 0 for never); on such a lane this side dialed, when a pull or a serve last used it.
+@property(nonatomic, strong, nullable) SZFriendsLaneGroup *ownLanes;
+@property(nonatomic) double ownLaneDialedAt;
+@property(nonatomic) double ownLaneUsedAt;
 @property(nonatomic) BOOL pumpScheduled;
 // Chunk pacing (SZFriendsHelperTestHooks.chunkBytesPerSecond): bytes handed out since paceStart.
 @property(nonatomic) CFAbsoluteTime paceStart;

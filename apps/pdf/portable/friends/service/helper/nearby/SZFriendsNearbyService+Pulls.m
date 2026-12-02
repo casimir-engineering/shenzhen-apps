@@ -60,8 +60,11 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     SZFriendsPullCopy *current = self.currentPull;
     NSUInteger serving = 0, ours = 0;
     if ([current.transferID isEqualToString:transferID]) {
+        // A device serving on its session and a lane counts once.
+        NSMutableSet<NSNumber *> *devices = [NSMutableSet set];
         for (SZFriendsPullHolder *holder in current.holders) {
-            if (!holder.up || holder.out) continue;
+            if (!holder.up || holder.out || [devices containsObject:@(holder.headTraceID)]) continue;
+            [devices addObject:@(holder.headTraceID)];
             serving++;
             if (holder.sync) ours++;
         }
@@ -210,12 +213,16 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
 - (void)attachHolders {
     SZFriendsPullCopy *current = self.currentPull;
     if (current == nil) return;
-    NSMutableArray<NSArray *> *found = [NSMutableArray array]; // (link, sync)
+    NSMutableArray<NSArray *> *found = [NSMutableArray array]; // (link, sync, head)
     if (current.own != nil) {
         for (SZFriendsPeerLink *link in self.syncLinkTable.allValues) {
             if ([self pullsOnLink:link] && link.syncExchange != nil &&
                 [current.own.holders containsObject:link.syncExchange.peerKey]) {
-                [found addObject:@[ link, @YES ]];
+                [found addObject:@[ link, @YES, link ]];
+                // Its live lanes (+OwnLanes: Bluetooth beside a slow route) serve as holders of their own.
+                for (SZFriendsPeerLink *lane in link.ownLanes != nil ? link.lanes.allObjects : @[]) {
+                    if (lane.live && !lane.closed) [found addObject:@[ lane, @YES, link ]];
+                }
             }
         }
     }
@@ -225,20 +232,25 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
                 ![link.conversationID isEqualToString:current.friendConversation]) {
                 continue;
             }
-            if ([self againExchangeForLink:link] != nil) [found addObject:@[ link, @NO ]];
+            if ([self againExchangeForLink:link] != nil) [found addObject:@[ link, @NO, link ]];
         }
     }
     for (NSArray *entry in found) {
         SZFriendsPeerLink *link = entry[0];
         if ([self holderOfLink:link] != nil) continue;
         SZFriendsPullHolder *holder = [[SZFriendsPullHolder alloc] init];
+        SZFriendsPeerLink *head = entry[2];
         holder.link = link;
+        holder.head = head;
+        holder.traceID = link.traceID;
+        holder.headTraceID = head.traceID;
         holder.source = ++SZFriendsNextPullSource;
         holder.sync = [entry[1] boolValue];
         holder.route = link.raceRoute;
         [current.holders addObject:holder];
         uint32_t probe = SZFriendsNthBlock(current.blockCopy.missing, current.probes++);
         [self askHolder:holder ranges:SZFriendsRange(probe, 1)];
+        if (head != link) [self traceOwnLane:link what:@"joins the pull as a holder, asked for one block"];
     }
 }
 
@@ -287,6 +299,10 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     if (current.pull == nil) return;
     [current.pull tick:SZFriendsPullNow()];
     for (SZFriendsPullAction *action in [current.pull takeActions]) {
+        if (action.openLane) {
+            [self pullWantsLane:action.route]; // a lane to a holder that is one of our devices (+OwnLanes)
+            continue;
+        }
         for (SZFriendsPullHolder *holder in current.holders) {
             if (holder.source != action.source) continue;
             if (action.want) [self askHolder:holder ranges:action.ranges];
@@ -350,11 +366,12 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     if (now - MAX(current.loggedAt, current.startedAt) >= 2) {
         uint64_t received = current.blockCopy.receivedBytes;
         double since = now - MAX(current.loggedAt, current.startedAt);
-        SZFriendsHelperLog(@"pull %@ after %.1f s: %.1f MB of %.1f MB here (%.2f MB/s lately), over %@; %@",
+        SZFriendsHelperLog(@"pull %@ after %.1f s: %.1f MB of %.1f MB here (%.2f MB/s lately), over %@; %@; %@",
                            [transferID substringToIndex:MIN((NSUInteger)8, transferID.length)], now - current.startedAt,
                            received / 1e6, current.size / 1e6, (received - MIN(received, current.loggedBytes)) / 1e6 / since,
                            SZFriendsTraceRouteName(holder.route),
-                           current.pull ? [current.pull describeSource:holder.source now:now] : @"no planner yet");
+                           current.pull ? [current.pull describeSource:holder.source now:now] : @"no planner yet",
+                           [self holderLinesOfPull:current]);
         current.loggedAt = now;
         current.loggedBytes = received;
     }
@@ -383,7 +400,13 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
         NSData *data = [frame dataForTag:SZFriendsFieldData];
         if (![frame getUInt64:&offset forTag:SZFriendsFieldOffset] || data == nil) return YES;
         uint32_t block = 0;
-        switch ([current.blockCopy acceptPart:data offset:offset block:&block]) {
+        SZFriendsCopyPart part = [current.blockCopy acceptPart:data offset:offset block:&block];
+        if (part == SZFriendsCopyPartPending || part == SZFriendsCopyPartWritten || part == SZFriendsCopyPartComplete) {
+            // The receiver's write completion: the holder is moving, and its rate shows within a second.
+            holder.bytes += data.length;
+            [current.pull partArrived:holder.source bytes:data.length now:now];
+        }
+        switch (part) {
         case SZFriendsCopyPartWritten:
             holder.delivered++;
             [current.pull arrived:holder.source block:block now:now];
@@ -410,8 +433,9 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     [self stopHoldersOf:current];
     NSMutableArray<NSString *> *shares = [NSMutableArray array];
     for (SZFriendsPullHolder *holder in current.holders) {
-        [shares addObject:[NSString stringWithFormat:@"%@ %u%@", holder.sync ? @"own device" : @"friend",
-                                                     holder.delivered, holder.out ? @" (out)" : @""]];
+        [shares addObject:[NSString stringWithFormat:@"%@ on %@ %u%@", holder.sync ? @"own device" : @"friend",
+                                                     SZFriendsTraceRouteName(holder.route), holder.delivered,
+                                                     holder.out ? @" (out)" : @""]];
     }
     double seconds = MAX(SZFriendsPullNow() - current.startedAt, 0.001);
     NSMutableArray<NSString *> *routes = [NSMutableArray array];
@@ -437,6 +461,11 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     SZFriendsPullCopy *current = self.currentPull;
     SZFriendsPullHolder *holder = [self holderOfLink:link];
     if (holder == nil) return;
+    if (holder.headTraceID != holder.traceID) {
+        SZFriendsHelperLog(@"pull: the %@ lane #%llu of own device #%llu left the pull",
+                           SZFriendsTraceRouteName(holder.route), (unsigned long long)holder.traceID,
+                           (unsigned long long)holder.headTraceID);
+    }
     [current.holders removeObject:holder];
     [current.pull sourceDown:holder.source now:SZFriendsPullNow()];
     // The session that replaced this one (a race lost, a better route) serves at once, with what arrived kept.
@@ -464,6 +493,42 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     self.pullCurrent = nil;
     [self changed];
     [self schedulePullTick];
+}
+
+// Each holder's share so far for the progress line: who, on which route, and how much.
+- (NSString *)holderLinesOfPull:(SZFriendsPullCopy *)current {
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (SZFriendsPullHolder *holder in current.holders) {
+        NSString *who = !holder.sync ? [NSString stringWithFormat:@"friend #%llu", (unsigned long long)holder.traceID]
+                        : holder.headTraceID == holder.traceID
+                            ? [NSString stringWithFormat:@"own device #%llu", (unsigned long long)holder.traceID]
+                            : [NSString stringWithFormat:@"own device #%llu lane #%llu",
+                                                         (unsigned long long)holder.headTraceID,
+                                                         (unsigned long long)holder.traceID];
+        NSString *state = holder.out ? @" (out)" : !holder.up ? @" (asked)" : @"";
+        [lines addObject:[NSString stringWithFormat:@"%@ on %@ %.2f MB%@", who, SZFriendsTraceRouteName(holder.route),
+                                                    holder.bytes / 1e6, state]];
+    }
+    return [lines componentsJoinedByString:@", "];
+}
+
+- (BOOL)pullHoldsLink:(SZFriendsPeerLink *)link {
+    SZFriendsPullHolder *holder = [self holderOfLink:link];
+    return holder != nil && !holder.out;
+}
+
+- (BOOL)pullHolderLink:(SZFriendsPeerLink *)link sentFrame:(SZFriendsFrame *)frame {
+    SZFriendsPullCopy *current = self.currentPull;
+    NSString *transferID = SZFriendsLinkHex([frame dataForTag:SZFriendsFieldID] ?: [NSData data]);
+    return current != nil && [current.transferID isEqualToString:transferID] && [self holderOfLink:link] != nil;
+}
+
+- (NSArray<SZFriendsPeerLink *> *)pullOwnHeads {
+    NSMutableArray<SZFriendsPeerLink *> *heads = [NSMutableArray array];
+    for (SZFriendsPullHolder *holder in self.currentPull.holders) {
+        if (holder.sync && holder.link != nil && holder.head == holder.link) [heads addObject:holder.link];
+    }
+    return heads;
 }
 
 - (BOOL)pullFractionOfTransfer:(NSString *)transferID fraction:(double *)fraction {

@@ -15,6 +15,13 @@ static const SZFriendsTransferKey SZFriendsPullKey = 0;
     action->_ranges = ranges;
     return action;
 }
++ (instancetype)openLane:(SZFriendsRouteMethod)route {
+    SZFriendsPullAction *action = [[self alloc] init];
+    action->_openLane = YES;
+    action->_route = route;
+    action->_ranges = [NSData data];
+    return action;
+}
 @end
 
 @implementation SZFriendsPull {
@@ -26,6 +33,9 @@ static const SZFriendsTransferKey SZFriendsPullKey = 0;
     NSMutableDictionary<NSNumber *, NSMutableDictionary<NSNumber *, NSNumber *> *> *_askedAt;
     double _now;
     uint8_t _nextIndex;
+    // The blocks to fetch, wanted of the scheduler once the first source is up: wanted with no lane at all, the
+    // scheduler would ask for Bluetooth at once (nothing measured, so nothing beside it is fast).
+    NSData *_pending;
 }
 
 - (instancetype)initWithGeometry:(SZFriendsBlockGeometry)geometry missing:(NSData *)missing now:(double)now {
@@ -33,7 +43,7 @@ static const SZFriendsTransferKey SZFriendsPullKey = 0;
         _geometry = geometry;
         _scheduler = [[SZFriendsScheduler alloc] initWithPhone:NO directWiFi:NO];
         [_scheduler addTransfer:SZFriendsPullKey geometry:geometry];
-        [_scheduler want:SZFriendsPullKey ranges:missing now:now];
+        _pending = [missing copy];
         _asked = [NSMutableDictionary dictionary];
         _askedAt = [NSMutableDictionary dictionary];
         _now = now;
@@ -47,6 +57,11 @@ static const SZFriendsTransferKey SZFriendsPullKey = 0;
     uint8_t index = _nextIndex;
     if (_nextIndex < UINT8_MAX) _nextIndex++;
     [_scheduler laneEvent:[SZFriendsLaneEvent up:source index:index route:route] now:now];
+    if (_pending != nil) {
+        NSData *missing = _pending;
+        _pending = nil;
+        [_scheduler want:SZFriendsPullKey ranges:missing now:now];
+    }
 }
 
 - (void)sourceDown:(SZFriendsSourceID)source now:(double)now {
@@ -59,6 +74,11 @@ static const SZFriendsTransferKey SZFriendsPullKey = 0;
 - (void)heard:(SZFriendsSourceID)source now:(double)now {
     _now = now;
     [_scheduler heard:source now:now];
+}
+
+- (void)partArrived:(SZFriendsSourceID)source bytes:(uint64_t)bytes now:(double)now {
+    _now = now;
+    [_scheduler arrived:source bytes:bytes now:now];
 }
 
 - (void)arrived:(SZFriendsSourceID)source block:(uint32_t)block now:(double)now {
@@ -102,7 +122,7 @@ static const SZFriendsTransferKey SZFriendsPullKey = 0;
 }
 
 - (BOOL)done {
-    return [_scheduler isDone:SZFriendsPullKey];
+    return _pending.length == 0 && [_scheduler isDone:SZFriendsPullKey];
 }
 
 - (NSArray<SZFriendsPullAction *> *)takeActions {
@@ -113,6 +133,7 @@ static const SZFriendsTransferKey SZFriendsPullKey = 0;
         if (set == nil) map[@(lane)] = set = [NSMutableIndexSet indexSet];
         return set;
     };
+    NSMutableArray<NSNumber *> *opens = [NSMutableArray array];
     for (SZFriendsScheduleAction *action in [_scheduler takeActions]) {
         NSMutableIndexSet *asked = _asked[@(action.lane)];
         switch (action.kind) {
@@ -132,9 +153,12 @@ static const SZFriendsTransferKey SZFriendsPullKey = 0;
             [_askedAt[@(action.lane)] removeObjectForKey:@(action.block)];
             [wants[@(action.lane)] removeIndex:action.block];
             break;
-        // Sources are the sessions that hold the file; the scheduler's lane requests do not apply.
+        // A lane to a holder: the driver's to open (it becomes a source of its own once it serves). Closing a silent
+        // source is the session's own liveness, not the pull's.
         case SZFriendsScheduleOpenLane:
         case SZFriendsScheduleOpenLaneBeside:
+            if (![opens containsObject:@(action.route)]) [opens addObject:@(action.route)];
+            break;
         case SZFriendsScheduleCloseLane: break;
         }
     }
@@ -151,6 +175,7 @@ static const SZFriendsTransferKey SZFriendsPullKey = 0;
                                               ranges:SZFriendsIndexesAsRanges(haves[source])]];
         }
     }
+    for (NSNumber *route in opens) [out addObject:[SZFriendsPullAction openLane:(SZFriendsRouteMethod)route.intValue]];
     return out;
 }
 

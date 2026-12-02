@@ -187,7 +187,9 @@ static NSData *_Nullable SZFriendsKeyFromHex(NSString *hex) {
     __weak SZFriendsNearbyService *weakSelf = self;
     __weak SZFriendsSyncExchange *weakExchange = exchange;
     exchange.wantBlocks = ^(NSString *transferID, NSString *path, uint64_t size, uint8_t shift, NSData *ranges) {
-        SZFriendsPeerLink *strongLink = weakLink;
+        // Asked on a lane of this session (+OwnLanes): served there.
+        SZFriendsPeerLink *lane = weakSelf.ownLaneAnswering;
+        SZFriendsPeerLink *strongLink = lane.laneHead == weakLink ? lane : weakLink;
         if (strongLink == nil || ![weakSelf serveCopyOnLink:strongLink transfer:transferID path:path size:size
                                                       shift:shift ranges:ranges sync:YES]) {
             [weakExchange sendNone:transferID];
@@ -202,6 +204,8 @@ static NSData *_Nullable SZFriendsKeyFromHex(NSString *hex) {
     [engine captureLocalChanges];
     [self schedulePullReconsider];
     [exchange start];
+    // A group like a friend's (ADR 0018 § 6), so a copy can add a Bluetooth lane beside a slow route (+OwnLanes).
+    [self formOwnLaneGroupOnLink:link];
     [self changed];
 }
 

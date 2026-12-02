@@ -174,9 +174,11 @@ NS_ASSUME_NONNULL_BEGIN
     _seq++;
     SZFLane *lane = _lanes[@(laneID)];
     if (lane->inFlight == 0) {
-        // From idle, measure from now, not from the last delivery.
+        // From idle, measure from now, not from the last delivery (nor the last arrival).
         lane->deliveredAt = now;
         lane->progressAt = now;
+        lane->arrivalSince = now;
+        lane->arrivalSum = 0;
     }
     SZFPlacement *placement = [[SZFPlacement alloc] init];
     placement->lane = laneID;

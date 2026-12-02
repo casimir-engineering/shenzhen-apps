@@ -50,6 +50,9 @@ typedef NS_ENUM(NSInteger, SZFriendsLaneRefusal) {
                      initiator:(BOOL)initiator
                          route:(SZFriendsRouteMethod)route NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
+// For a group whose both sides open lanes (one with another of the person's own devices): a lane the other side opened
+// on a one-lane route is refused only when the first session or another lane the other side opened is on it.
+- (void)admitCrossedLanes;
 // The first session's id, or once it has gone, the live lane with the lowest index (the group goes on).
 @property(nonatomic, readonly) SZFriendsLaneID first;
 - (BOOL)contains:(SZFriendsLaneID)lane;

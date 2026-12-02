@@ -208,6 +208,7 @@ static double SimulatePull(uint64_t size, const SZFTPullSource *sources, int cou
     for (long tick = 0; !pull.done; tick++) {
         if (now > 600) return -1;
         for (SZFriendsPullAction *action in [pull takeActions]) {
+            if (action.openLane) continue;
             [requests addObject:@[ @(now + sources[action.source].delay), action ]];
         }
         NSMutableArray *later = [NSMutableArray array];

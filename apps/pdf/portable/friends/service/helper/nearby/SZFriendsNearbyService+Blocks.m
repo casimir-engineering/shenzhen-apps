@@ -14,6 +14,10 @@ static const NSTimeInterval SZFriendsBlockTickInterval = 0.25;
 
 static uint64_t SZFriendsNextLaneSerial = 0;
 
+uint64_t SZFriendsTakeLaneSerial(void) {
+    return ++SZFriendsNextLaneSerial;
+}
+
 @implementation SZFriendsNearbyService (Blocks)
 
 - (SZFriendsBlockExchange *)blocksOnLink:(SZFriendsPeerLink *)link {
@@ -191,21 +195,31 @@ static uint64_t SZFriendsNextLaneSerial = 0;
 #pragma mark - Lanes
 
 // The friend's device opened a lane (IK message 1 carried a Lane token): admitted into the group of our live fast
-// session with that device whose token it names, or refused with CLOSE LaneRefused.
+// session with that device whose token it names, or refused with CLOSE LaneRefused. The sync session with another of
+// the person's own devices has a group too (+OwnLanes): a lane there must be that same device.
 - (void)admitLane:(SZFriendsPeerLink *)link {
     SZFriendsSecureChannel *channel = link.channel;
     for (SZFriendsPeerLink *head in self.links) {
-        if (head == link || head.lane || !head.live || head.closed || head.superseded || head.conversationID == nil ||
-            !head.channel.fastTransfers || !channel.fastTransfers ||
+        BOOL own = head.ownDevice && head.ownLanes != nil && head.syncExchange != nil;
+        if (head == link || head.lane || !head.live || head.closed || head.superseded ||
+            (head.conversationID == nil && !own) || !head.channel.fastTransfers || !channel.fastTransfers ||
             ![head.channel.remoteStaticKey isEqualToData:channel.remoteStaticKey] ||
             ![head.channel.remoteIdentityKey isEqualToData:channel.remoteIdentityKey]) {
             continue;
         }
-        SZFriendsBlockExchange *blocks = [self blocksOnLink:head];
         uint64_t serial = ++SZFriendsNextLaneSerial;
-        if ([blocks admitLane:serial token:channel.presentedLane route:channel.initiatorRoute] !=
-            SZFriendsLaneAdmitted) {
-            continue;
+        if (own) {
+            uint8_t index = 0;
+            if ([head.ownLanes admit:serial token:channel.presentedLane route:channel.initiatorRoute index:&index] !=
+                SZFriendsLaneAdmitted) {
+                continue;
+            }
+        } else {
+            SZFriendsBlockExchange *blocks = [self blocksOnLink:head];
+            if ([blocks admitLane:serial token:channel.presentedLane route:channel.initiatorRoute] !=
+                SZFriendsLaneAdmitted) {
+                continue;
+            }
         }
         link.laneSerial = serial;
         [self joinLane:link toHead:head];
@@ -213,6 +227,24 @@ static uint64_t SZFriendsNextLaneSerial = 0;
     }
     SZFriendsHelperLog(@"lane refused: no live session with that device and a free index matches its token");
     [channel closeWithReason:SZFriendsCloseReasonLaneRefused];
+}
+
+// Whether `head` has a group a lane can join: a friend's exchange, or the sync session's with one of our devices.
+- (BOOL)headTakesLanes:(SZFriendsPeerLink *)head {
+    return head.blocks != nil || head.ownLanes != nil;
+}
+
+// A lane of `head`'s group closed, or its dial failed: the group's bookkeeping lets it go. A lane of an own-device
+// group is not dialed again on that route for 10 s (+OwnLanes).
+- (void)laneOfHead:(nullable SZFriendsPeerLink *)head down:(uint64_t)serial {
+    if (head.ownLanes != nil) {
+        SZFriendsRouteMethod route = [head.ownLanes routeOf:serial];
+        [head.ownLanes laneDown:serial];
+        [head.ownLanes takeEvents];
+        if (route != SZFriendsRouteMethodNone) head.ownLaneDialedAt = NSProcessInfo.processInfo.systemUptime;
+        return;
+    }
+    [head.blocks laneDown:serial];
 }
 
 // A lane is live (admitted, or ours answered): parts may go on it, and its frames count as the head's.
@@ -226,6 +258,13 @@ static uint64_t SZFriendsNextLaneSerial = 0;
                                                    (unsigned long long)head.traceID]];
     // The lane's peer always hears something from it while the group lasts, so it never takes it for silent.
     [link.channel setLivenessKeepalive:YES watch:NO];
+    if (head.ownLanes != nil) {
+        // A lane with one of our own devices carries copies only (+OwnLanes): the pull counts it as a holder.
+        [head.ownLanes laneUp:link.laneSerial];
+        [head.ownLanes takeEvents];
+        [self schedulePullReconsider];
+        return;
+    }
     __weak SZFriendsPeerLink *weakLink = link;
     SZFriendsBlockExchange *blocks = head.blocks;
     __weak SZFriendsBlockExchange *weakBlocks = blocks;

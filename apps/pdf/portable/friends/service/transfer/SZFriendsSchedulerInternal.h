@@ -33,6 +33,8 @@ static const double SZFWorthALane = 4.0;
 static const double SZFHelpsFromShare = 0.03;
 // A lane slower than the fastest holds at most what the fastest sends in this long (one block at least).
 static const double SZFSlowerLaneSeconds = 1.0;
+// A pull samples a source's rate from the parts that arrived once a sample spans at least this long.
+static const double SZFArrivalSample = 1.0;
 
 // What a route typically does, until a lane on it has measured itself.
 static inline void SZFTypical(SZFriendsRouteMethod route, double *rate, double *rtt) {
@@ -97,6 +99,10 @@ static inline void SZFTypical(SZFriendsRouteMethod route, double *rate, double *
     NSMutableArray<NSArray<NSNumber *> *> *acked;
     double lowSince, lossySince, unofferedSince, retransmits, cpuBoundAt;
     BOOL healthHandled;
+    // A pull's arrivals from it (-arrived:bytes:now:): when the current rate sample started (-1: none), and the bytes
+    // since.
+    double arrivalSince;
+    uint64_t arrivalSum;
 }
 - (double)eta:(uint64_t)bytes;
 - (double)silentAfter;

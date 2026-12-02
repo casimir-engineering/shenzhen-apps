@@ -66,11 +66,16 @@ static BOOL SZFriendsCreatesFriendship(SZFriendsFrameType type) {
         // except that block frames keep their lane, so a PART's HAVE goes back where it came from.
         SZFriendsPeerLink *head = link.laneHead;
         if (head == nil || head.closed) return;
-        [head.blocks heard:link.laneSerial];
-        if (frame.type == SZFriendsFrameTypeHashes || frame.type == SZFriendsFrameTypeWant ||
-            frame.type == SZFriendsFrameTypePart || frame.type == SZFriendsFrameTypeHave) {
-            [self link:link receivedBlockFrame:frame];
-            return;
+        // A lane with another of our devices (+OwnLanes): a copy's own frames there are the lane's.
+        if (head.ownLanes != nil) {
+            if ([self ownLane:link receivedFrame:frame]) return;
+        } else {
+            [head.blocks heard:link.laneSerial];
+            if (frame.type == SZFriendsFrameTypeHashes || frame.type == SZFriendsFrameTypeWant ||
+                frame.type == SZFriendsFrameTypePart || frame.type == SZFriendsFrameTypeHave) {
+                [self link:link receivedBlockFrame:frame];
+                return;
+            }
         }
         link = head;
     }

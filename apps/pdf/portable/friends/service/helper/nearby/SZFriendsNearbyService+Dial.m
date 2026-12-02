@@ -375,7 +375,7 @@ BOOL SZFriendsNearbyDialIsPointless(SZFriendsRouteMethod live, SZFriendsRouteMet
                                                                  SZFriendsTraceRouteName(live.raceRoute)]];
             }
             [strongSelf.dialing removeObject:key];
-            if (plan.laneHead != nil) [plan.laneHead.blocks laneDown:plan.laneSerial];
+            if (plan.laneHead != nil) [strongSelf laneOfHead:plan.laneHead down:plan.laneSerial];
             return;
         }
         // Why we dial: a lane, a faster route than the live session, or no session (they may not see us).
@@ -414,8 +414,10 @@ BOOL SZFriendsNearbyDialIsPointless(SZFriendsRouteMethod live, SZFriendsRouteMet
         [self.dialing removeObject:key];
         [stream close];
         if (plan.laneHead != nil) {
-            [plan.laneHead.blocks laneDown:plan.laneSerial]; // the scheduler asks again later if it still wants one
-            [self boostLaneDialFailedOnLink:plan.laneHead route:plan.dialRoute]; // the network's chances (§ 1)
+            [self laneOfHead:plan.laneHead down:plan.laneSerial]; // the scheduler asks again later if it still wants one
+            if (plan.laneHead.ownLanes == nil) {
+                [self boostLaneDialFailedOnLink:plan.laneHead route:plan.dialRoute]; // the network's chances (§ 1)
+            }
             return;
         }
         // Unreachable endpoints are normal (a device that just left); only a person's own attempts back off.

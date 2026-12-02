@@ -40,6 +40,9 @@ typedef struct {
     uint8_t _tokens[15][16];
     SZFriendsLaneSlot _slots[16]; // by index
     NSMutableArray<SZFriendsLaneEvent *> *_events;
+    // Both sides may open lanes (a group with one of the person's own devices): a lane the other side opened on a
+    // one-lane route while ours there is being opened or live is admitted, so two dialed at once both stand.
+    BOOL _crossed;
 }
 
 - (instancetype)initWithFirst:(SZFriendsLaneID)first
@@ -56,6 +59,10 @@ typedef struct {
         _events = [NSMutableArray arrayWithObject:[SZFriendsLaneEvent up:first index:0 route:route]];
     }
     return self;
+}
+
+- (void)admitCrossedLanes {
+    _crossed = YES;
 }
 
 - (SZFriendsLaneID)first {
@@ -123,7 +130,15 @@ typedef struct {
     }
     if (found == 0) return SZFriendsLaneRefusedToken;
     if (_slots[found].used) return SZFriendsLaneRefusedInUse;
-    if ([self routeTaken:route]) return SZFriendsLaneRefusedFull;
+    BOOL taken = NO;
+    if (_crossed) {
+        for (int i = 0; i <= SZFriendsLaneIndexMax && SZFriendsOneLaneOnly(route); i++) {
+            if (_slots[i].used && _slots[i].route == route && !_slots[i].outbound) taken = YES;
+        }
+    } else {
+        taken = [self routeTaken:route];
+    }
+    if (taken) return SZFriendsLaneRefusedFull;
     _slots[found] = (SZFriendsLaneSlot){YES, lane, route, NO, NO};
     *indexOut = found;
     return SZFriendsLaneAdmitted;

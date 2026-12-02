@@ -43,6 +43,7 @@
 
 - (BOOL)linkIsWithFriend:(SZFriendsPeerLink *)link {
     if (link.ownDevice) return YES; // another device of ours: no stranger's limits (+Sync)
+    if (link.lane && link.laneHead.ownDevice) return YES; // a lane of the sync session with one (+OwnLanes)
     if (link.channel.pattern == SZFriendsHandshakeNN || link.conversationID == nil) return NO;
     SZFriendsPersonRecord *person = [self.services.store personWithConversationID:link.conversationID];
     return person.relation == SZFriendsRelationFriend;

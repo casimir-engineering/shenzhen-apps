@@ -157,6 +157,7 @@ static double SZFWindowBest(NSMutableData *samples, double value, double now, BO
         lane->deliveredAt = lane->progressAt = lane->heardAt = now;
         lane->holds = [NSMutableDictionary dictionary];
         lane->lowSince = lane->lossySince = lane->unofferedSince = -1;
+        lane->arrivalSince = -1;
         // The first session is wherever the route racer put it; only a lane can be refused.
         lane->unused = event.route == SZFriendsRouteMethodPeerToPeerWiFi && !_directWiFi && !_boostDirectWiFi &&
                        event.index != 0;
@@ -307,6 +308,37 @@ static BOOL SZFRangesFit(NSData *ranges, uint32_t blocks) {
     SZFLane *lane = _lanes[@(laneID)];
     if (lane == nil || lane->inFlight == 0) return;
     lane->progressAt = now;
+    if (lane->silent) {
+        [self recover:laneID];
+        [self fill:now];
+    }
+}
+
+// A receiver's write completion (a pull, ADR 0018 § 9.6): `bytes` of PARTs from `lane` reached the copy. The lane is
+// moving (its progress time is now, and a silent lane recovers), and its rate is sampled from what arrives: the bytes
+// since the current sample started over its time, once that is SZFArrivalSample or more, into the same 10 s best-of
+// window the HAVEs feed; then a new sample starts. A sample starts when the lane is given a block from idle, or at the
+// first arrival otherwise (whose bytes it does not count). So a source sending 20 KB/s measures so within about a
+// second, not only when a whole block completed, and one whose blocks take many seconds each (Bluetooth beside a slow
+// network) is not silent while its parts keep coming.
+- (void)arrived:(SZFriendsLaneID)laneID bytes:(uint64_t)bytes now:(double)now {
+    SZFLane *lane = _lanes[@(laneID)];
+    if (lane == nil) return;
+    lane->progressAt = now;
+    if (lane->arrivalSince < 0) {
+        lane->arrivalSince = now;
+        lane->arrivalSum = 0;
+    } else {
+        uint64_t sum = lane->arrivalSum + bytes;
+        double elapsed = MAX(now - lane->arrivalSince, 0);
+        if (elapsed >= SZFArrivalSample) {
+            [lane sampleRate:(double)sum / elapsed now:now];
+            lane->arrivalSince = now;
+            lane->arrivalSum = 0;
+        } else {
+            lane->arrivalSum = sum;
+        }
+    }
     if (lane->silent) {
         [self recover:laneID];
         [self fill:now];

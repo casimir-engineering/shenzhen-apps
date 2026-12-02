@@ -103,6 +103,8 @@ static inline BOOL SZFriendsSyncFileMatchesDigest(NSString *path, uint64_t size,
     NSData *_peerKey;
     NSString *_Nullable _servingTransferID;
     double _servingFraction;
+    // While a message that came on a lane is handled (-receiveMessage:via:error:): where its NONE goes.
+    void (^_Nullable _via)(NSData *message);
 }
 - (void)endCopy;
 - (nullable SZFriendsSyncVector *)vectorIn:(NSData *)message from:(NSUInteger)offset;

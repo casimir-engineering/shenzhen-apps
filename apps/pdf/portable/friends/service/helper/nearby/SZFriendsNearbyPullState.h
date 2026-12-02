@@ -14,6 +14,10 @@ NS_ASSUME_NONNULL_BEGIN
 // One device a pull asks: by AGAIN (the friend who sent the file) or by SYNC (another of the person's devices).
 @interface SZFriendsPullHolder : NSObject
 @property(nonatomic, weak) SZFriendsPeerLink *link;
+// The device's session: `link` itself, or the one whose group this lane is of (+OwnLanes).
+@property(nonatomic, weak) SZFriendsPeerLink *head;
+@property(nonatomic) uint64_t headTraceID, traceID; // for the log once the links are gone
+@property(nonatomic) uint64_t bytes; // of its parts written to the copy, for the log
 @property(nonatomic) SZFriendsSourceID source;
 @property(nonatomic) BOOL sync;
 @property(nonatomic) SZFriendsRouteMethod route;

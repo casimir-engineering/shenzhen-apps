@@ -74,6 +74,8 @@ extern const double SZFriendsBluetoothHelpsBelow;  // 4 MB/s
           at:(double)sentAt
          now:(double)now;
 - (void)heard:(SZFriendsLaneID)lane now:(double)now;
+// A receiver that drives it (a pull) reports the parts that reached it: see the implementation.
+- (void)arrived:(SZFriendsLaneID)lane bytes:(uint64_t)bytes now:(double)now;
 - (void)cpuBound:(SZFriendsLaneID)lane now:(double)now;
 - (void)tick:(double)now;
 // When -tick: has something to do next; a negative value for nothing.

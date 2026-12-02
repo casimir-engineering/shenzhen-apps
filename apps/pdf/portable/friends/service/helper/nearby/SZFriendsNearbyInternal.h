@@ -100,6 +100,10 @@ extern const NSTimeInterval SZFriendsNearbyConnectingTimeout;
 @property(nonatomic) BOOL pullTickScheduled;
 @property(nonatomic) BOOL pullReconsiderScheduled;
 @property(nonatomic, copy, nullable) NSDate *pullCheckedAt;
+// Lanes with the person's own devices (+OwnLanes): the pass four times a second while such a group lives, and the lane
+// a WANT BLOCKS came on while the sync exchange answers it (its serve goes on that lane).
+@property(nonatomic) BOOL ownLanesPassScheduled;
+@property(nonatomic, weak, nullable) SZFriendsPeerLink *ownLaneAnswering;
 // What each route carried for each transfer moving (PROTOCOL.md § Fast transfers, Progress by route), counted as PARTs
 // and CHUNKs go and come (+Facts).
 @property(nonatomic, strong, nullable) SZFriendsRouteMeter *routeMeter;
@@ -475,6 +479,27 @@ void SZFriendsNearbyRecordEvent(SZFriendsStore *store, NSString *eventKind, NSSt
 - (nullable SZFriendsPeerLink *)handOverGroupOfLink:(SZFriendsPeerLink *)head;
 // The scheduler's timers while the group sends (and the boost's, while one runs).
 - (void)scheduleBlockTickOnLink:(SZFriendsPeerLink *)link;
+// Whether `head` has a group a lane can join (a friend's exchange, or an own-device sync session's lanes).
+- (BOOL)headTakesLanes:(SZFriendsPeerLink *)head;
+// A lane of `head`'s group closed or its dial failed.
+- (void)laneOfHead:(nullable SZFriendsPeerLink *)head down:(uint64_t)serial;
+@end
+
+// The next lane id (+Blocks): one counter for friends' lanes and own devices'.
+uint64_t SZFriendsTakeLaneSerial(void);
+
+// Lanes with the person's own devices (ADR 0018 § 6 and § 9.6; SZFriendsNearbyService+OwnLanes.m).
+@interface SZFriendsNearbyService (OwnLanes)
+// The sync session with another of our devices just started: a group like a friend's, when it negotiated fast
+// transfers.
+- (void)formOwnLaneGroupOnLink:(SZFriendsPeerLink *)link;
+// A frame on `lane` of an own-device group: YES when it was the lane's own (a copy asked, answered or served there);
+// NO hands it to the head as any lane's frame.
+- (BOOL)ownLane:(SZFriendsPeerLink *)lane receivedFrame:(SZFriendsFrame *)frame;
+// The running pull's scheduler asked for a lane on `route`.
+- (void)pullWantsLane:(SZFriendsRouteMethod)route;
+// A lane of an own-device group, for the log.
+- (void)traceOwnLane:(SZFriendsPeerLink *)lane what:(NSString *)what;
 @end
 
 // The Wi-Fi Direct boost (ADR 0019; SZFriendsNearbyService+Boost.m): a Mac joins a friend's phone's link.

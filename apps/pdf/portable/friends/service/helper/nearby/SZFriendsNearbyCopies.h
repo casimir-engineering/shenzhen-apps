@@ -28,6 +28,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)pullLinkClosed:(SZFriendsPeerLink *)link;
 // The share of a file the pull has, when it is the one being pulled.
 - (BOOL)pullFractionOfTransfer:(NSString *)transferID fraction:(double *)fraction;
+// Whether `link` is a holder of the pull running now that may still serve it (+OwnLanes: a lane in use).
+- (BOOL)pullHoldsLink:(SZFriendsPeerLink *)link;
+// Whether `frame` (HASHES or a PART) is for the pull running now and `link` is one of its holders, out or not.
+- (BOOL)pullHolderLink:(SZFriendsPeerLink *)link sentFrame:(SZFriendsFrame *)frame;
+// The sync sessions with our own devices that hold the file being pulled (not their lanes).
+- (NSArray<SZFriendsPeerLink *> *)pullOwnHeads;
 @end
 
 // Get again and own-device copies served by blocks (ADR 0018 § 4; SZFriendsNearbyService+Copies.m).
@@ -46,6 +52,12 @@ NS_ASSUME_NONNULL_BEGIN
 // HASHES or a PART of a file this side copies by blocks on this link (Get again, or from another of our devices): YES
 // when it was one.
 - (BOOL)link:(SZFriendsPeerLink *)link receivedCopyFrame:(SZFriendsFrame *)frame;
+// Copies served on the sync session with one of our devices, off Bluetooth, that had blocks to send for
+// SZFriendsOwnLaneServeWeighedOver and moved under 4 MB/s over it: (that session, why) each (+OwnLanes asks for a lane).
+- (NSArray<NSArray *> *)ownCopiesServedSlowly:(double)now;
 @end
+
+// A serve's rate is weighed over this long while it has blocks to send (+OwnLanes).
+static const double SZFriendsOwnLaneServeWeighedOver = 3;
 
 NS_ASSUME_NONNULL_END

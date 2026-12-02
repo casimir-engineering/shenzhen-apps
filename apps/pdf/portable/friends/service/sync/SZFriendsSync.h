@@ -304,8 +304,15 @@ extern const NSUInteger SZFriendsSyncWindow; // 4 EVENTS messages in flight
                                                          uint8_t shift, NSData *ranges);
 // 6 NONE for that file: this side cannot give its bytes.
 - (void)sendNone:(NSString *)transferID;
+// The same on a lane of this session, where that file was served.
+- (void)sendNone:(NSString *)transferID via:(void (^)(NSData *message))send;
 // Sends a message the owner built (8 BLOCKS FOLLOW), marking that file as served.
 - (void)sendServing:(NSString *)transferID message:(NSData *)message;
+// The same on a lane of this session (a lane with the same device, ADR 0018 § 6): `send` puts it there.
+- (void)sendServing:(NSString *)transferID message:(NSData *)message via:(void (^)(NSData *message))send;
+// A message that came on such a lane: handled as on the session, but a NONE it answers goes back on the lane (`via`),
+// and so does the serve the owner starts for a WANT BLOCKS (the owner knows the lane).
+- (BOOL)receiveMessage:(NSData *)message via:(void (^)(NSData *message))via error:(NSError **)error;
 // That file's serve by blocks is done or given up: it is no longer shown as being copied from here.
 - (void)finishedServing:(NSString *)transferID;
 // How much of that file the other computer has acknowledged so far (a copy by blocks): the You row's percentage.

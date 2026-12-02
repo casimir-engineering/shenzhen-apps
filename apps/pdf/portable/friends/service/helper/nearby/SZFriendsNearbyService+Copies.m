@@ -14,6 +14,7 @@
 #import "service/sync/SZFriendsAgain.h"
 #import "service/sync/SZFriendsSync.h"
 #import "service/transfer/SZFriendsBlockFlow.h"
+#import "service/transfer/SZFriendsScheduler.h"
 #import "service/transfer/SZFriendsTransferBlocks.h"
 
 // 48 KiB parts, as the copies by offset; 8 MiB sent and not yet in a HAVE.
@@ -43,11 +44,18 @@ static const NSUInteger SZFriendsCopyTreesKept = 16;
 @property(nonatomic) double startedAt, loggedAt;
 @property(nonatomic) uint64_t bytesSent, loggedBytes;
 @property(nonatomic) NSUInteger asks;
+// While it has blocks to send: since when (negative: not now), and the bytes sent then (+OwnLanes weighs its rate by
+// it).
+@property(nonatomic) double busySince;
+@property(nonatomic) uint64_t busyBytes;
 @end
 
 @implementation SZFriendsCopyServe
 - (instancetype)init {
-    if ((self = [super init])) fd = -1;
+    if ((self = [super init])) {
+        fd = -1;
+        _busySince = -1;
+    }
     return self;
 }
 - (void)dealloc {
@@ -67,6 +75,25 @@ static double SZFriendsCopyNow(void) {
 }
 
 @implementation SZFriendsNearbyService (Copies)
+
+// The sync exchange a copy served on this link belongs to: its own, or on a lane with one of our devices (+OwnLanes)
+// its session's, which notes what is being copied while the lane carries it.
+- (nullable SZFriendsSyncExchange *)syncExchangeServingOnLink:(SZFriendsPeerLink *)link {
+    if (link.syncExchange != nil) return link.syncExchange;
+    return link.lane && link.laneHead.ownLanes != nil ? link.laneHead.syncExchange : nil;
+}
+
+// What a sync message goes through on this link when it is such a lane: the lane itself; nil on the session.
+- (nullable void (^)(NSData *))syncSendOnLane:(SZFriendsPeerLink *)link {
+    if (link.syncExchange != nil || !link.lane) return nil;
+    __weak SZFriendsPeerLink *weakLink = link;
+    return ^(NSData *message) {
+        SZFriendsPeerLink *strongLink = weakLink;
+        if (strongLink == nil || strongLink.closed) return;
+        [strongLink.channel sendFrame:[SZFriendsFrame frameWithType:SZFriendsFrameTypeSync
+                                                             fields:@{@(SZFriendsFieldSync) : message}]];
+    };
+}
 
 // One line for helper.log about a copy served by blocks: who, how long, what went and what came back.
 - (void)logServe:(SZFriendsCopyServe *)served transfer:(NSString *)transferID link:(SZFriendsPeerLink *)link
@@ -163,7 +190,10 @@ static double SZFriendsCopyNow(void) {
     uint8_t shift = served.serve.geometry.shift;
     if (served.sync) {
         NSData *follow = SZFriendsSyncBlocksFollow(transferID, served.root, shift);
-        if (follow) [link.syncExchange sendServing:transferID message:follow];
+        void (^lane)(NSData *) = [self syncSendOnLane:link];
+        // On a lane with one of our devices, there; the session's exchange notes it as being copied.
+        if (follow && lane) [[self syncExchangeServingOnLink:link] sendServing:transferID message:follow via:lane];
+        else if (follow) [link.syncExchange sendServing:transferID message:follow];
     } else {
         NSData *follow = SZFriendsAgainBlocksFollow(transferID, served.root, shift);
         if (follow) {
@@ -181,7 +211,7 @@ static double SZFriendsCopyNow(void) {
     [link.servedCopies removeObjectForKey:transferID];
     if (served == nil) return;
     // A copy to another of our computers: the You row stops saying it is being copied from here.
-    if (served.sync) [link.syncExchange finishedServing:transferID];
+    if (served.sync) [[self syncExchangeServingOnLink:link] finishedServing:transferID];
     else [link.againExchange finishedServing:transferID];
 }
 
@@ -250,7 +280,9 @@ static double SZFriendsCopyNow(void) {
             if (got != (ssize_t)length || ![serve loadBlock:block data:data]) {
                 // Changed or gone since it was checked: the other side hears it is gone.
                 [self endServe:transferID onLink:link];
-                if (served.sync) [link.syncExchange sendNone:transferID];
+                void (^lane)(NSData *) = served.sync ? [self syncSendOnLane:link] : nil;
+                if (lane) [[self syncExchangeServingOnLink:link] sendNone:transferID via:lane];
+                else if (served.sync) [link.syncExchange sendNone:transferID];
                 else [link.againExchange sendNone:transferID reason:SZFriendsAgainAnswerNotHere];
                 break;
             }
@@ -328,8 +360,9 @@ static double SZFriendsCopyNow(void) {
     served.lastActivity = SZFriendsCopyNow();
     // The You row rises with what the other computer acknowledged.
     if (served.sync && served.size > 0) {
-        [link.syncExchange servingProgress:transferID
-                                  fraction:(double)served.serve.acknowledgedBytes / (double)served.size];
+        [[self syncExchangeServingOnLink:link] servingProgress:transferID
+                                                      fraction:(double)served.serve.acknowledgedBytes /
+                                                               (double)served.size];
         [self progressChanged];
     }
     if (served.serve.allAcknowledged) {
@@ -338,6 +371,39 @@ static double SZFriendsCopyNow(void) {
     }
     [self pumpCopiesOnLink:link];
     return YES;
+}
+
+// The holder's side of a lane with one of our devices (+OwnLanes): each copy it serves on the sync session with such a
+// device, on a route other than Bluetooth, that had blocks to send for 3 s and moved under 4 MB/s over them, as (that
+// session, why). The window starts again after each look and when the serve has nothing to send.
+- (NSArray<NSArray *> *)ownCopiesServedSlowly:(double)now {
+    NSMutableArray<NSArray *> *slow = [NSMutableArray array];
+    for (SZFriendsPeerLink *link in self.syncLinkTable.allValues) {
+        if (link.closed || link.ownLanes == nil || link.raceRoute == SZFriendsRouteMethodBluetooth) continue;
+        for (NSString *transferID in link.servedCopies.allKeys) {
+            SZFriendsCopyServe *served = link.servedCopies[transferID];
+            if (!served.sync) continue;
+            if (served.serve.idle && !served.serve.awaitingHave) {
+                served.busySince = -1;
+                continue;
+            }
+            if (served.busySince < 0) {
+                served.busySince = now;
+                served.busyBytes = served.bytesSent;
+            }
+            double elapsed = now - served.busySince;
+            if (elapsed < SZFriendsOwnLaneServeWeighedOver) continue;
+            double rate = (double)(served.bytesSent - MIN(served.bytesSent, served.busyBytes)) / elapsed;
+            served.busySince = now;
+            served.busyBytes = served.bytesSent;
+            if (rate < SZFriendsBluetoothHelpsBelow) {
+                NSString *why = [NSString stringWithFormat:@"serving %.0f KB/s on %@", rate / 1e3,
+                                                           SZFriendsTraceRouteName(link.raceRoute)];
+                [slow addObject:@[ link, why ]];
+            }
+        }
+    }
+    return slow;
 }
 
 @end
