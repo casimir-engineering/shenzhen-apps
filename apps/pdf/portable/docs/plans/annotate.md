@@ -179,7 +179,7 @@ take the arrow keys (1 px, Shift 10 px).
 
 | Tool (key) | Behaviour and options |
 |---|---|
-| Pen (P) | Fill & Sign's pen, unchanged: smoothed vector lines, each line an object (moves, restyles, erases as today), Color 1 or the four Fill & Sign colours, width 1/2/4 or the size slider |
+| Pen (P) | Fill & Sign's pen, unchanged: smoothed vector lines, each line an object (moves, restyles, erases as today), Color 1 or the four Fill & Sign colours, width 1/2/4 or any width from the size slider; a selected pen line or arrow takes the new width |
 | Arrow (A) | Fill & Sign's arrow, unchanged: a vector arrow object, both ends draggable |
 | Pencil (N) | Hard-edged freehand pixels, no antialiasing, 1–20 px (default 1); Shift draws straight lines; opacity |
 | Fill (F) | Fills what you drew, never the document. Clicked on an object it fills the object (a shape gets a solid fill, a text box an opaque background, a line its colour, a picture or an earlier Fill within its own pixels). Anywhere else it floods from the click with Color 1 (right-click: Color 2), bounded by what is drawn on the layers (the page, picture or canvas background under them is not an edge), and the area becomes a **Fill object** of its own, on the active layer on top of its objects, as a new shape would be: a picture of that area in the colour, named "Fill", that can be selected, moved, reordered, moved to another layer and deleted; it reaches 2 px into the soft edge of the line around it so no gap shows. A click on an empty area that reaches the edge of the canvas (outside any pixel selection) is the document: nothing is filled and Annotate says "Fill fills shapes and closed outlines you drew. Click inside one." Option: Tolerance 0–100 % (default 0, Paint), Contiguous (on; off = that colour everywhere, classic Shift-fill). Raph: "any fill should be just another object. Fill should not fill documents but drawn shapes" |
@@ -192,6 +192,16 @@ take the arrow keys (1 px, Shift 10 px).
 
 All brushes paint into the active raster layer with Color 1 (right-drag Color 2), size 1–100 px (default 5), opacity
 1–100 %, Shift for straight segments. Pressure from a tablet scales size (brushes) or opacity (airbrush).
+
+**Sizes follow the picture** (Raph, 2 Dec: "default px sizes should scale with the size of the images so the lines
+are not ridiculously small on big images"). Every size here (brushes, pencil, eraser, pen and arrow width, shape
+outline) is as on a picture 1000 px on its long side. On a larger picture or canvas it draws, shows in the Size slider
+and steps with [ and ] in proportion: longest side / 1000, at most 16 times (a 50 MP photo, 8660 px: the brush starts
+at 43 px, the pen at 17 px, and goes up to 866 px). The smallest size stays as it is. A size chosen is kept divided
+back, so it is the same share of any picture (60 px on that photo is 28 px on a 12 MP one). PDFs keep points; the text
+box keeps its font size. Sizes kept before this (settings version 1) were as drawn: the brushes', pencil's, eraser's
+and outline's go back to their defaults once; the pen's and arrow's stay. An arrow's head is max(4 + 3 x width, 6)
+long, without the old 24 cap, so it stays in proportion.
 
 | Brush | Look (core implements each as a stamp or path model) |
 |---|---|

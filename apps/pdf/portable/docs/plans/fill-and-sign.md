@@ -590,7 +590,7 @@ Fields of a real form do not react while Pen is chosen (the person chose to draw
 colour (at least 3 px), in a white ring.
 
 **Arrow.** Press at the tail, release at the tip; Shift snaps the angle to 15° steps. Shorter than 4 screen points:
-nothing is drawn. Head: an open chevron, each arm `clamp(4 + 3 x width, 6, 24)` pt at ±28° from the shaft, computed in
+nothing is drawn. Head: an open chevron, each arm `max(4 + 3 x width, 6)` pt at ±28° from the shaft, computed in
 the core from tail, tip and width, so it is the same after a move or restyle. Cursor: crosshair.
 
 **Eraser, whole lines (default).** Every pen line or arrow the eraser touches goes. "Touches" = the pointer's path

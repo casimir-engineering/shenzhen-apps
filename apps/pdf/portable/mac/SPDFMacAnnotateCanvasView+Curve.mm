@@ -34,7 +34,7 @@
     [self.points removeAllObjects];
     self.needsDisplay = YES;
     if (points.count < 2) return;
-    NSDictionary* options = [SPDFAnnotateSettings.shared optionsForTool:@"shape"];
+    NSDictionary* options = [self shapeOptions];
     NSMutableDictionary* outline = [@{@"style": @"solid", @"width": @3} mutableCopy];
     if ([options[@"outline"] isKindOfClass:NSDictionary.class]) [outline addEntriesFromDictionary:options[@"outline"]];
     outline[@"color"] = [self colorFor:self.rightButton];

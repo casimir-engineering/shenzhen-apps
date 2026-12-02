@@ -319,7 +319,7 @@ spdf_paint_status spdf_paint_shape_read_args(spdf_paint_call* call, spdf_paint_o
         s.outline.style = style_from_name(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(outline, "style")),
                                           update ? s.outline.style : SPDF_PAINT_STYLE_SOLID);
         read_color(cJSON_GetObjectItemCaseSensitive(outline, "color"), &s.outline.color);
-        if (cJSON_IsNumber(w)) s.outline.width = (float)fmin(fmax(w->valuedouble, 1), 50);
+        if (cJSON_IsNumber(w)) s.outline.width = (float)fmin(fmax(w->valuedouble, 1), 1000);
     }
     if (fill) {
         s.fill.style = style_from_name(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fill, "style")),

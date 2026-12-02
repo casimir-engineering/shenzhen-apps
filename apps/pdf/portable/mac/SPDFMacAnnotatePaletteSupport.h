@@ -62,6 +62,21 @@ FOUNDATION_EXPORT NSDictionary* SPDFAnnotateToolOptions(NSString* tool);
 // Canvas units for sizes: "px" on pictures and canvases, "pt" on PDFs.
 FOUNDATION_EXPORT NSString* SPDFAnnotateUnit(SPDFAnnotateDocumentKind kind);
 
+#pragma mark - Sizes (SPDFMacAnnotateSizes.mm)
+
+// How many canvas units one remembered size unit draws: sizes are kept as on a picture 1000 pixels on its long side,
+// so on a larger picture or canvas they draw in proportion (up to 16 times); 1 on smaller ones and on PDFs (points).
+FOUNDATION_EXPORT double SPDFAnnotateSizeScale(SPDFMacAnnotateSession* _Nullable session);
+// What the tool draws at that scale: the brushes', pencil's and eraser's size, the pen's and arrow's width, the
+// shape's outline width (whole pixels from 10, halves below); 0 for a tool without one.
+FOUNDATION_EXPORT double SPDFAnnotateToolSize(NSString* tool, double scale);
+// SPDFAnnotateToolOptions with that size in place.
+FOUNDATION_EXPORT NSDictionary* SPDFAnnotateDrawnToolOptions(NSString* tool, double scale);
+// A size chosen at that scale (as drawn) as tool.choose's options keep it.
+FOUNDATION_EXPORT NSDictionary* SPDFAnnotateSizeOptions(NSString* tool, double size, double scale);
+// The sizes the palette and [ ] offer at that scale; NO for a tool without a size.
+FOUNDATION_EXPORT BOOL SPDFAnnotateSizeRange(NSString* tool, double scale, double* low, double* high);
+
 #pragma mark - Sending
 
 // Sends one operation for the active tab; afterwards the palette, menus and Layers panel follow. completion may be nil.

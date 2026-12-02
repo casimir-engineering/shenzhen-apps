@@ -214,7 +214,7 @@ int spdf_ink_inside_rect(const spdf_fill_point* points, int count, float half_wi
 
 void spdf_ink_arrow_head(spdf_fill_point tail, spdf_fill_point tip, float width, spdf_fill_point out[3]) {
     float dx = tail.x - tip.x, dy = tail.y - tip.y, len = hypotf(dx, dy);
-    float barb = fminf(fmaxf(4.0f + 3.0f * width, 6.0f), 24.0f);
+    float barb = fmaxf(4.0f + 3.0f * width, 6.0f); /* in proportion to the line, however thick */
     float c = cosf(28.0f * 3.14159265f / 180.0f), s = sinf(28.0f * 3.14159265f / 180.0f);
     if (len < 1e-6f) dx = -1, dy = 0, len = 1;
     dx /= len, dy /= len; /* from the tip back along the shaft */

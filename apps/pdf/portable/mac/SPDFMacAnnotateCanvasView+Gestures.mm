@@ -7,6 +7,7 @@
 
 #import "SPDFMacAnnotateImageIO.h"
 #import "SPDFMacAnnotateIntegration.h"
+#import "SPDFMacAnnotatePaletteSupport.h"
 #import "SPDFMacAnnotateSessionPrivate.h"
 #import "SPDFMacFillController.h"
 #import "SPDFMacFillOverlayView.h"
@@ -25,20 +26,20 @@ static BOOL IsPixelOrShapeTool(SPDFAnnotateTool tool) {
 
 #pragma mark - Settings of the chosen tool
 
+// Sizes as drawn on this picture (SPDFAnnotateSizeScale): in proportion to it, points on a PDF.
 - (NSDictionary*)toolOptions {
-    return [SPDFAnnotateSettings.shared optionsForTool:SPDFAnnotateToolName(self.session.tool, self.session.brush)];
+    SPDFMacAnnotateSession* s = self.session;
+    return SPDFAnnotateDrawnToolOptions(SPDFAnnotateToolName(s.tool, s.brush), SPDFAnnotateSizeScale(s));
+}
+
+- (NSDictionary*)shapeOptions {
+    return SPDFAnnotateDrawnToolOptions(@"shape", SPDFAnnotateSizeScale(self.session));
 }
 
 - (CGFloat)toolSize {
-    CGFloat size = [[self toolOptions][@"size"] doubleValue];
-    if (size > 0) return size;
-    switch (self.session.tool) {
-        case SPDFAnnotateToolPencil: return 1;
-        case SPDFAnnotateToolEraser: return 4;
-        case SPDFAnnotateToolPen:
-        case SPDFAnnotateToolArrow: return 2;
-        default: return 5;
-    }
+    SPDFMacAnnotateSession* s = self.session;
+    double size = SPDFAnnotateToolSize(SPDFAnnotateToolName(s.tool, s.brush), SPDFAnnotateSizeScale(s));
+    return size > 0 ? size : 5;
 }
 
 - (NSString*)colorFor:(BOOL)second {
@@ -336,7 +337,7 @@ static BOOL IsPixelOrShapeTool(SPDFAnnotateTool tool) {
             self.needsDisplay = YES;
             break;
     }
-    if (self.gesture == SPDFAnnotateGestureStroke) [self liveStrokeSync];
+    if (self.gesture == SPDFAnnotateGestureStroke) [self liveStrokeFollow];
     [self notePointer:point page:self.gesturePage inside:YES];
     [self autoscroll:event];
 }
@@ -396,7 +397,7 @@ static BOOL IsPixelOrShapeTool(SPDFAnnotateTool tool) {
                            page:page done:selectAnswer];
                 break;
             }
-            NSDictionary* options = [SPDFAnnotateSettings.shared optionsForTool:@"shape"];
+            NSDictionary* options = [self shapeOptions];
             NSMutableDictionary* outlineStyle = [@{@"style": @"solid", @"width": @3} mutableCopy];
             if ([options[@"outline"] isKindOfClass:NSDictionary.class]) [outlineStyle addEntriesFromDictionary:options[@"outline"]];
             outlineStyle[@"color"] = outline;

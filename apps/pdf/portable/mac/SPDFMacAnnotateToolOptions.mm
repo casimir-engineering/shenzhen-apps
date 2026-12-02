@@ -21,6 +21,7 @@
     __weak SPDFMacFillController* _controller;
     NSStackView* _row;
     NSString* _tool;
+    double _scale;  // SPDFAnnotateSizeScale of the document shown
     SPDFAnnotateValueSlider* _size;
     SPDFAnnotateValueSlider* _opacity;
     SPDFAnnotateValueSlider* _tolerance;
@@ -183,14 +184,6 @@
 
 #pragma mark - Showing a tool's options
 
-static NSArray* SPDFSizeRange(NSString* tool) {
-    if ([tool isEqual:@"pencil"]) return @[ @1, @20 ];
-    if ([tool isEqual:@"eraser"]) return @[ @4, @100 ];
-    if ([tool isEqual:@"shape"]) return @[ @1, @50 ];
-    if ([tool isEqual:@"pen"] || [tool isEqual:@"arrow"]) return @[ @0.5, @20 ];
-    return @[ @1, @100 ];  // brushes
-}
-
 - (void)setSlider:(SPDFAnnotateValueSlider*)s value:(double)value {
     s.slider.doubleValue = value;
     s.value.stringValue = [NSString stringWithFormat:value < 10 && fmod(value, 1) ? @"%.1f %@" : @"%.0f %@", value, s.unit ?: @""];
@@ -216,12 +209,14 @@ static NSArray* SPDFSizeRange(NSString* tool) {
     if ([tool isEqual:@"rect_select"] || [tool isEqual:@"freeform_select"]) [show addObject:_transparent];
     for (NSView* v in _all) v.hidden = ![shown containsObject:v];
     if (!shown.count) return NO;
-    NSArray* range = SPDFSizeRange(tool);
+    // Sizes as drawn on this document: on a large picture in proportion to it (SPDFAnnotateSizeScale).
+    _scale = SPDFAnnotateSizeScale(session);
+    double low = 1, high = 100;
+    SPDFAnnotateSizeRange(tool, _scale, &low, &high);
     _size.unit = SPDFAnnotateUnit(kind);
-    _size.slider.minValue = [range[0] doubleValue];
-    _size.slider.maxValue = [range[1] doubleValue];
-    double size = shape ? [o[@"outline"][@"width"] doubleValue] : line ? [o[@"width"] doubleValue] : [o[@"size"] doubleValue];
-    [self setSlider:_size value:size];
+    _size.slider.minValue = low;
+    _size.slider.maxValue = high;
+    [self setSlider:_size value:SPDFAnnotateToolSize(tool, _scale)];
     [self setSlider:_opacity value:[o[@"opacity"] doubleValue]];
     [self setSlider:_tolerance value:[o[@"tolerance"] doubleValue]];
     _eraserKind.selectedSegment = pixels ? 1 : 0;
@@ -262,7 +257,8 @@ static NSArray* SPDFSizeRange(NSString* tool) {
     NSString* tool = _tool;
     if (!tool.length) return;
     SPDFAnnotateChooseTool(controller, tool, options);
-    if (![tool isEqual:@"shape"] && ![tool isEqual:@"text_box"]) return;
+    BOOL line = [tool isEqual:@"pen"] || [tool isEqual:@"arrow"];
+    if (![tool isEqual:@"shape"] && ![tool isEqual:@"text_box"] && !line) return;
     NSDictionary* state = SPDFAnnotateDocState(controller);
     NSArray* selected = SPDFAnnotateSelectedObjectIds(state);
     if (selected.count != 1) return;
@@ -270,9 +266,22 @@ static NSArray* SPDFSizeRange(NSString* tool) {
     for (NSDictionary* layer in SPDFAnnotateStateEntries(state))
         if ([layer isKindOfClass:[NSDictionary class]] && [layer[@"id"] isEqual:selected[0]])
             kind = [layer[@"object"] isKindOfClass:[NSDictionary class]] ? layer[@"object"][@"kind"] : layer[@"kind"];
-    BOOL matches = [tool isEqual:@"text_box"] ? [kind isEqual:@"text"] : kind && ![kind isEqual:@"text"];
+    BOOL lineKind = [kind isEqual:@"pen"] || [kind isEqual:@"arrow"];
+    BOOL shapeKind = kind && ![kind isEqual:@"text"] && !lineKind;
+    BOOL matches = [tool isEqual:@"text_box"] ? [kind isEqual:@"text"] : line ? lineKind : shapeKind;
     if (!matches) return;
-    NSMutableDictionary* update = [options mutableCopy];
+    // The selected object takes what changed, its size as the tool now draws it.
+    NSDictionary* drawn = SPDFAnnotateDrawnToolOptions(tool, _scale);
+    NSMutableDictionary* update = [NSMutableDictionary dictionary];
+    for (NSString* key in options) {
+        if (![options[key] isKindOfClass:[NSDictionary class]] || ![drawn[key] isKindOfClass:[NSDictionary class]]) {
+            update[key] = drawn[key] ?: options[key];
+            continue;
+        }
+        NSMutableDictionary* nested = [NSMutableDictionary dictionary];
+        for (NSString* part in options[key]) nested[part] = drawn[key][part] ?: options[key][part];
+        update[key] = nested;
+    }
     [update removeObjectForKey:@"shape"];
     if (!update.count) return;
     update[@"op"] = @"object.update";
@@ -294,7 +303,7 @@ static SPDFAnnotateValueSlider* SPDFSliderOf(NSView* view) {
 }
 
 - (double)roundedValue:(double)value {
-    return value < 2 && [_tool isEqual:@"pen"] ? round(value * 2) / 2 : round(value);
+    return value < 2 && ([_tool isEqual:@"pen"] || [_tool isEqual:@"arrow"]) ? round(value * 2) / 2 : round(value);
 }
 
 // A value typed or stepped in a slider's field: kept within the slider's range, then shown and used as a slid one.
@@ -302,8 +311,7 @@ static SPDFAnnotateValueSlider* SPDFSliderOf(NSView* view) {
     if (!s) return;
     value = [self roundedValue:MAX(s.slider.minValue, MIN(s.slider.maxValue, value))];
     [self setSlider:s value:value];
-    if (s == _size && [_tool isEqual:@"shape"]) [self setOptions:@{@"outline" : @{@"width" : @(value)}}];
-    else if (s == _size && ([_tool isEqual:@"pen"] || [_tool isEqual:@"arrow"])) [self setOptions:@{@"width" : @(value)}];
+    if (s == _size) [self setOptions:SPDFAnnotateSizeOptions(_tool, value, _scale)];
     else [self setOptions:@{s.key : @(value)}];
 }
 

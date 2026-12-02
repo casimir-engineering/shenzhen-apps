@@ -41,7 +41,7 @@ static NSCursor* SPDFAnnotateResizeCursor(NSInteger handle) {
     self.gesture = SPDFAnnotateGestureNone;
     [self.points removeAllObjects];
     if (points.count < 3) return;
-    NSDictionary* options = [SPDFAnnotateSettings.shared optionsForTool:@"shape"];
+    NSDictionary* options = [self shapeOptions];
     NSMutableDictionary* outline = [@{@"style": @"solid", @"width": @3} mutableCopy];
     if ([options[@"outline"] isKindOfClass:NSDictionary.class]) [outline addEntriesFromDictionary:options[@"outline"]];
     outline[@"color"] = [self colorFor:NO];
