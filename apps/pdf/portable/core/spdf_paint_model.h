@@ -188,6 +188,8 @@ int spdf_paint_stroke_args_read(spdf_paint_call* call, spdf_paint_stroke_args* a
 int spdf_paint_line_cut(spdf_paint_doc* doc, const spdf_paint_object* o, const spdf_fill_point* swath, int swath_count,
                         float radius, spdf_paint_object*** pieces, int* count);
 void spdf_paint_line_pieces_free(fz_context* ctx, spdf_paint_object** pieces, int count);
+/* spdf_paint_file.c: the project's manifest.json text (malloc'd), as spdf_paint_project_bytes writes it. */
+char* spdf_paint_project_manifest_text(spdf_paint_doc* doc);
 
 #ifdef __cplusplus
 }

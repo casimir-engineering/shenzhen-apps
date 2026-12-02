@@ -55,13 +55,6 @@ spdf_paint_status spdf_paint_render_png(spdf_paint_doc* doc, const spdf_paint_re
 
 /* ---- Writing a project ---- */
 
-static void add_png(fz_context* ctx, fz_zip_writer* zip, const char* name, fz_pixmap* pix) {
-    fz_buffer* png = fz_new_buffer_from_pixmap_as_png(ctx, pix, fz_default_color_params);
-    fz_try(ctx) fz_write_zip_entry(ctx, zip, name, png, 0);
-    fz_always(ctx) fz_drop_buffer(ctx, png);
-    fz_catch(ctx) fz_rethrow(ctx);
-}
-
 static cJSON* manifest(spdf_paint_doc* doc) {
     cJSON* m = cJSON_CreateObject();
     cJSON_AddStringToObject(m, "format", "shenzhen-paint");
@@ -104,58 +97,24 @@ static cJSON* manifest(spdf_paint_doc* doc) {
     return m;
 }
 
+char* spdf_paint_project_manifest_text(spdf_paint_doc* doc) {
+    cJSON* m = manifest(doc);
+    char* json = m ? cJSON_Print(m) : NULL;
+    cJSON_Delete(m);
+    char* copy = json ? strdup(json) : NULL;
+    cJSON_free(json);
+    return copy;
+}
+
+/* The same bytes as a snapshot encoded at once (spdf_paint_project_snapshot.c). */
 spdf_paint_status spdf_paint_project_bytes(spdf_paint_doc* doc, unsigned char** out, size_t* out_len, char* err,
                                            size_t err_len) {
     *out = NULL;
     *out_len = 0;
-    if (!doc || doc->kind == SPDF_PAINT_DOC_PDF) {
-        spdf_paint_set_error(err, err_len, "A PDF page keeps its annotations in the PDF itself.");
-        return SPDF_PAINT_ERR_INVALID_ARGUMENT;
-    }
-    fz_context* ctx = doc->ctx;
-    fz_buffer* buf = NULL;
-    fz_buffer* json_buf = NULL;
-    fz_zip_writer* zip = NULL;
-    char* json = NULL;
-    spdf_paint_status status = SPDF_PAINT_ERR_IO;
-    fz_var(buf);
-    fz_var(json_buf);
-    fz_var(zip);
-    fz_var(json);
-    fz_try(ctx) {
-        buf = fz_new_buffer(ctx, 1 << 16);
-        zip = fz_new_zip_writer_with_output(ctx, fz_new_output_with_buffer(ctx, buf));
-        cJSON* m = manifest(doc);
-        json = cJSON_Print(m);
-        cJSON_Delete(m);
-        if (!json) fz_throw(ctx, FZ_ERROR_SYSTEM, "manifest");
-        json_buf = fz_new_buffer_from_copied_data(ctx, (const unsigned char*)json, strlen(json));
-        fz_write_zip_entry(ctx, zip, "manifest.json", json_buf, 1);
-        for (int i = 0; i < doc->layer_count; i++) {
-            spdf_paint_layer* layer = doc->layers[i];
-            fz_pixmap* pix = layer->pixels;
-            if (!pix && layer->object && layer->object->kind == SPDF_PAINT_OBJ_PICTURE) pix = layer->object->u.picture.pixels;
-            if (!pix) continue;
-            char name[64];
-            snprintf(name, sizeof(name), "layers/%u.png", (unsigned)layer->id);
-            add_png(ctx, zip, name, pix);
-        }
-        fz_close_zip_writer(ctx, zip);
-        unsigned char* data = NULL;
-        size_t len = fz_buffer_storage(ctx, buf, &data);
-        *out = malloc(len ? len : 1);
-        if (!*out) fz_throw(ctx, FZ_ERROR_SYSTEM, "memory");
-        memcpy(*out, data, len);
-        *out_len = len;
-        status = SPDF_PAINT_OK;
-    }
-    fz_always(ctx) {
-        fz_drop_zip_writer(ctx, zip);
-        fz_drop_buffer(ctx, json_buf);
-        fz_drop_buffer(ctx, buf);
-        cJSON_free(json);
-    }
-    fz_catch(ctx) { fz_ignore_error(ctx); spdf_paint_set_error(err, err_len, "The project could not be written."); }
+    spdf_paint_project_snapshot* snap = spdf_paint_project_snapshot_take(doc, err, err_len);
+    if (!snap) return doc && doc->kind != SPDF_PAINT_DOC_PDF ? SPDF_PAINT_ERR_NO_MEMORY : SPDF_PAINT_ERR_INVALID_ARGUMENT;
+    spdf_paint_status status = spdf_paint_project_snapshot_bytes(snap, NULL, out, out_len, err, err_len);
+    spdf_paint_project_snapshot_free(snap);
     return status;
 }
 

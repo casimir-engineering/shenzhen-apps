@@ -343,6 +343,18 @@ spdf_paint_doc* spdf_paint_read_project(const char* path, char* err, size_t err_
 /* The same bytes as a buffer (Collection keeps them; Save As writes them). *out is spdf_paint_free'd. */
 spdf_paint_status spdf_paint_project_bytes(spdf_paint_doc* doc, unsigned char** out, size_t* out_len, char* err,
                                            size_t err_len);
+/* Project snapshots: the same bytes, encoded away from the thread that changes the canvas. _take (on the canvas's
+ * thread) copies the manifest and every layer's pixels; _bytes (any thread, its own MuPDF context; one call at a time
+ * per cache) encodes and zips them, reusing from `cache` (NULL: none) the PNG of a layer whose pixels did not change
+ * since the cache last saw it. *out is free'd with spdf_paint_free. */
+typedef struct spdf_paint_project_snapshot spdf_paint_project_snapshot;
+typedef struct spdf_paint_png_cache spdf_paint_png_cache;
+spdf_paint_project_snapshot* spdf_paint_project_snapshot_take(spdf_paint_doc* doc, char* err, size_t err_len);
+spdf_paint_status spdf_paint_project_snapshot_bytes(spdf_paint_project_snapshot* snap, spdf_paint_png_cache* cache,
+                                                    unsigned char** out, size_t* out_len, char* err, size_t err_len);
+void spdf_paint_project_snapshot_free(spdf_paint_project_snapshot* snap);
+spdf_paint_png_cache* spdf_paint_png_cache_new(void);
+void spdf_paint_png_cache_free(spdf_paint_png_cache* cache);
 /* Writes doc.render's PNG (the same pixels as spdf_paint_render) to `path`. */
 spdf_paint_status spdf_paint_render_png(spdf_paint_doc* doc, const spdf_paint_render_options* options,
                                         const char* path, char* err, size_t err_len);
