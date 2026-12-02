@@ -266,6 +266,12 @@ static NSData *SZFriendsBoostBytes(NSString *hex) {
 
 - (SZFriendsBoostRow *)rowForTransfer:(NSString *)transfer {
     SZFriendsBoostRow *row = [SZFriendsBoostRow new];
+    // Every transfer item of every snapshot asks for its row, and CoreWLAN's name takes about 17 ms (an XPC round
+    // trip to airportd per property): read only for a row that has a stage to word. A conversation of 200 files paid
+    // 3.4 s per snapshot on the helper queue, and Download here waited behind them (2026-12-02).
+    BOOL boosted = [_afterTransfer isEqualToString:transfer];
+    for (SZFriendsBoostEntry *entry in _entries.allValues) boosted |= [entry.transfer isEqualToString:transfer];
+    if (!boosted) return row;
     row.network = _wifi.connectivity.wifiName;
     for (SZFriendsBoostEntry *entry in _entries.allValues) {
         if (![entry.transfer isEqualToString:transfer]) continue;

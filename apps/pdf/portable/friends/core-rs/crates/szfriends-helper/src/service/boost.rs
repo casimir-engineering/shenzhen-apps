@@ -212,6 +212,13 @@ impl State {
 
     /// What a transfer's row says of the boost.
     pub(crate) fn boost_facts(&self, transfer: &str) -> BoostFacts {
+        // Every transfer item of every snapshot asks, and the platform's answers can be slow (on macOS the Wi-Fi name
+        // was an XPC round trip of about 17 ms): only a transfer with a boost, or just after one, has words to fill.
+        let boosted = self.boost.boosts.values().any(|l| l.transfer == transfer)
+            || self.boost.after.as_ref().is_some_and(|(after, _)| after == transfer);
+        if !boosted {
+            return BoostFacts::default();
+        }
         let device = self.boost.platform.as_ref().map(|p| p.device()).unwrap_or_default();
         let system_asks_too = self.boost.platform.as_ref().is_some_and(|p| p.system_asks_too());
         let network = self.boost.platform.as_ref().and_then(|p| p.connectivity().wifi_name);
