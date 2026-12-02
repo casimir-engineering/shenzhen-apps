@@ -24,7 +24,7 @@
                                                             : SPDFAnnotateToolName(session.tool, session.brush);
     if (!self.liveStrokeSeed) self.liveStrokeSeed = arc4random() | 1;
     NSMutableDictionary* stroke = [@{@"op": @"paint.stroke", @"tool": tool,
-                                     @"size": @(MAX(1, MIN(100, [self toolSize]))), @"seed": @(self.liveStrokeSeed)}
+                                     @"size": @(MAX(1, MIN(2000, [self toolSize]))), @"seed": @(self.liveStrokeSeed)}
                                        mutableCopy];
     NSDictionary* options = [self toolOptions];
     if (options[@"opacity"]) stroke[@"opacity"] = options[@"opacity"];
@@ -86,6 +86,22 @@
     self.liveStrokeFed = count;
     self.liveStrokeLastFed = self.points[count - 1].pointValue;
     [self liveStrokeShow:changed page:page];
+}
+
+// A drag's point: drawn now, unless drawing is slow (a large textured brush on a large picture can take longer than the
+// pointer between two drags), the pointer already moved again and the stroke was drawn within a frame. The waiting
+// drags then draw their points at once, so what shows does not fall further and further behind the pointer; the
+// release has every point either way. Only a slow stroke looks for waiting drags: looking costs a fast one a frame.
+- (void)liveStrokeFollow {
+    NSTimeInterval start = NSProcessInfo.processInfo.systemUptime;
+    if (self.liveStrokeCost > 0.004 && start - self.liveStrokeShownAt < 1.0 / 60) {
+        NSEvent* waiting = [NSApp nextEventMatchingMask:NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged
+                                              untilDate:nil inMode:NSEventTrackingRunLoopMode dequeue:NO];
+        if (waiting && waiting.window == self.window) return;
+    }
+    [self liveStrokeSync];
+    self.liveStrokeShownAt = NSProcessInfo.processInfo.systemUptime;  // from its end: the drags waiting meanwhile join
+    self.liveStrokeCost = self.liveStrokeShownAt - start;
 }
 
 // Puts back what the stroke shows (nothing when its release took it), keeping its seed.

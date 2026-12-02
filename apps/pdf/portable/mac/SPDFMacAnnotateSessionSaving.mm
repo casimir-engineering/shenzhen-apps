@@ -54,6 +54,35 @@ static dispatch_queue_t WriteQueue(void) {
     return queue;
 }
 
+// A project's layers as PNGs from the last time it was written (spdf_paint_png_cache): a layer that did not change is
+// not encoded again. Held by the blocks on the write queue, which alone use it, so it outlives a closed session's.
+@interface SPDFAnnotateProjectPNGs : NSObject
+@property(nonatomic, readonly) spdf_paint_png_cache* cache;
+@end
+
+@implementation SPDFAnnotateProjectPNGs
+- (instancetype)init {
+    if ((self = [super init])) _cache = spdf_paint_png_cache_new();
+    return self;
+}
+- (void)dealloc {
+    spdf_paint_png_cache_free(_cache);
+}
+@end
+
+// The project's bytes from a snapshot taken on the main thread, encoded here on the write queue.
+static NSData* ProjectBytes(spdf_paint_project_snapshot* snapshot, SPDFAnnotateProjectPNGs* pngs) {
+    unsigned char* bytes = NULL;
+    size_t length = 0;
+    char err[256];
+    NSData* data = nil;
+    if (spdf_paint_project_snapshot_bytes(snapshot, pngs.cache, &bytes, &length, err, sizeof(err)) == SPDF_PAINT_OK)
+        data = [NSData dataWithBytes:bytes length:length];
+    spdf_paint_free(bytes);
+    spdf_paint_project_snapshot_free(snapshot);
+    return data;
+}
+
 static NSString* UTIForFormat(NSString* format) {
     for (NSDictionary* row in SPDFAnnotateSaveFormats())
         if ([row[@"format"] isEqual:format] || [row[@"uti"] isEqual:format]) return row[@"uti"];
@@ -103,16 +132,16 @@ static NSString* UTIForFormat(NSString* format) {
     NSString* path = [self.path copy];
     NSString* sidecar = [SPDFMacAnnotateSession sidecarPathForPath:path];
     NSString* record = [sidecar.stringByDeletingPathExtension stringByAppendingPathExtension:@"json"];
-    unsigned char* bytes = NULL;
-    size_t length = 0;
     char err[256];
     // A WebP or RAW drawn on keeps its pixels here too until they are saved as a PNG: nothing is lost on quit.
     BOOL copyChanges = self.kind == SPDFAnnotateDocumentPicture && !self.writesInPlace && self.dirty;
-    BOOL keep = ([self hasLayersToKeep] || copyChanges) &&
-                spdf_paint_project_bytes(_canvas, &bytes, &length, err, sizeof(err)) == SPDF_PAINT_OK;
-    NSData* project = keep ? [NSData dataWithBytes:bytes length:length] : nil;
-    spdf_paint_free(bytes);
+    // Taken now (memory copies); encoded on the write queue, so a large picture's layers never hold up drawing.
+    spdf_paint_project_snapshot* snapshot =
+        [self hasLayersToKeep] || copyChanges ? spdf_paint_project_snapshot_take(_canvas, err, sizeof(err)) : NULL;
+    if (!self.projectPNGs) self.projectPNGs = [SPDFAnnotateProjectPNGs new];
+    SPDFAnnotateProjectPNGs* pngs = self.projectPNGs;
     void (^write)(void) = ^{
+        NSData* project = snapshot ? ProjectBytes(snapshot, pngs) : nil;
         if (!project) {  // nothing beyond the picture itself: what was kept before no longer applies
             [NSFileManager.defaultManager removeItemAtPath:sidecar error:nil];
             [NSFileManager.defaultManager removeItemAtPath:record error:nil];
@@ -169,15 +198,13 @@ static NSString* UTIForFormat(NSString* format) {
         return;
     }
     char err[512] = {0};
-    NSData* project = nil;
+    spdf_paint_project_snapshot* project = NULL;  // encoded on the write queue
     __block spdf_bitmap bitmap = {0, 0, 0, NULL};
     BOOL isProject = [uti isEqual:@"com.intuition.shenzhenpdf.szpaint"];
+    if (!self.projectPNGs) self.projectPNGs = [SPDFAnnotateProjectPNGs new];
+    SPDFAnnotateProjectPNGs* pngs = self.projectPNGs;
     if (isProject) {
-        unsigned char* bytes = NULL;
-        size_t length = 0;
-        if (spdf_paint_project_bytes(_canvas, &bytes, &length, err, sizeof(err)) == SPDF_PAINT_OK)
-            project = [NSData dataWithBytes:bytes length:length];
-        spdf_paint_free(bytes);
+        project = spdf_paint_project_snapshot_take(_canvas, err, sizeof(err));
     } else {
         BOOL opaque = [uti isEqual:@"public.jpeg"] || [uti isEqual:@"com.microsoft.bmp"];
         if (spdf_paint_flatten(_canvas, opaque ? 0xFFFFFFFFu : 0, &bitmap, err, sizeof(err)) != SPDF_PAINT_OK)
@@ -194,7 +221,7 @@ static NSString* UTIForFormat(NSString* format) {
     void (^work)(void) = ^{
         @autoreleasepool {
             NSError* error = nil;
-            NSData* data = project ?: SPDFAnnotateEncodePicture(&bitmap, uti, properties, quality, &error);
+            NSData* data = project ? ProjectBytes(project, pngs) : SPDFAnnotateEncodePicture(&bitmap, uti, properties, quality, &error);
             if (!project) spdf_free_bitmap(&bitmap);
             if (!data || !SPDFAnnotateWriteFileAtomically(data, path, &error))
                 failure = error ?: SaveError(@"The picture couldn't be saved.");

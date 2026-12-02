@@ -137,8 +137,10 @@ static void relay(spdf_paint_doc* doc, spdf_paint_live* live, fz_irect box) {
     if (!layer || fz_is_empty_irect(box)) return;
     each_tile(live, box, layer->pixels, 1, 1);
     box = fz_intersect_irect(box, fz_make_irect(0, 0, layer->pixels->w, layer->pixels->h));
-    { /* what the stroke covers, as spdf_paint_brush_lay_mask will find it: only a change at its edge or past it moves
-       * it (the end of a stroke being drawn may draw back) */
+    if (doc->kind == SPDF_PAINT_DOC_PDF) {
+        /* what the stroke covers, as spdf_paint_brush_lay_mask will find it, for the page's reader
+         * (spdf_paint_live_written): only a change at its edge or past it moves it (the end of a stroke being drawn
+         * may draw back). A picture has no reader to tell, and the scan covers the whole stroke's box at each point. */
         fz_irect m = live->marked, scan = fz_is_empty_irect(m) || box.x0 <= m.x0 || box.y0 <= m.y0 || box.x1 >= m.x1 ||
                                                   box.y1 >= m.y1 ? join(m, box) : fz_empty_irect;
         if (!fz_is_empty_irect(scan)) live->marked = fz_empty_irect;

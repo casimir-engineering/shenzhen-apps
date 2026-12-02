@@ -360,7 +360,7 @@ static void AddPath(CGContextRef context, NSBezierPath* path) {
             } else {
                 path = [NSBezierPath bezierPathWithRect:r];
             }
-            NSDictionary* options = [SPDFAnnotateSettings.shared optionsForTool:@"shape"];
+            NSDictionary* options = [self shapeOptions];
             CGFloat width = [options[@"outline"][@"width"] doubleValue] ?: 3;
             path.lineWidth = MAX(1, width * scale);
             [color setStroke];
@@ -369,7 +369,7 @@ static void AddPath(CGContextRef context, NSBezierPath* path) {
         }
         case SPDFAnnotateGestureCurve: {
             NSBezierPath* path = [self curvePreviewOnPage:page];
-            NSDictionary* options = [SPDFAnnotateSettings.shared optionsForTool:@"shape"];
+            NSDictionary* options = [self shapeOptions];
             path.lineWidth = MAX(1, ([options[@"outline"][@"width"] doubleValue] ?: 3) * scale);
             [color setStroke];
             [path stroke];

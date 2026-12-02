@@ -32,11 +32,19 @@ static NSRect TileRect(NSString* scale, int tx, int ty) {
     return NSMakeRect(tx * unit, ty * unit, unit, unit);
 }
 
+// A picture's screen tiles at the scale shown keep their pixels and have those under the change worked out again
+// (patchScreenTile:): a stroke's point on a large picture changes a few screen pixels of tiles that each show
+// millions of the picture's. The others, and those it mostly covers, are drawn again when shown.
 - (void)dropTilesOnPage:(NSInteger)page inRect:(NSRect)rect {
     NSString* prefix = [NSString stringWithFormat:@"%ld:", (long)page];
+    double device = page < 0 && !NSIsEmptyRect(rect) ? [self screenTileScaleForPage:page] : 0;
+    NSString* shown = device > 0 ? [NSString stringWithFormat:@"d%.17g", device] : nil;
     for (NSString* key in _tiles.allKeys) {
         if (![key hasPrefix:prefix]) continue;
         NSArray* parts = [key componentsSeparatedByString:@":"];
+        if ([parts[1] isEqual:shown] &&
+            [self patchScreenTile:key page:page device:device tx:[parts[2] intValue] ty:[parts[3] intValue] changed:rect])
+            continue;
         NSRect tile = TileRect(parts[1], [parts[2] intValue], [parts[3] intValue]);
         if ([parts[1] hasPrefix:@"d"])  // a screen pixel blends the composite's pixels around its centre
             tile = NSInsetRect(tile, -2 * MAX(1.0, 1 / [parts[1] substringFromIndex:1].doubleValue), -2 * MAX(1.0, 1 / [parts[1] substringFromIndex:1].doubleValue));
@@ -99,20 +107,14 @@ static CGImageRef MakeImage(const unsigned char* rgba, int width, int height, si
     return image;
 }
 
-// Screen pixels [tx, ty] x 256 of the canvas shown at `device` screen pixels per canvas pixel. From 100 % each shows
-// the canvas pixel under its centre; below, a blend of the four pixels around its centre in the composite at the
-// power of two at or above it (the canvas's own pixels at most). Worked out from each pixel's own place, never from
-// the part drawn: the same pixel always comes out the same.
-- (CGImageRef)screenTileOnPage:(NSInteger)page device:(double)device tx:(int)tx ty:(int)ty doc:(spdf_paint_doc*)doc {
-    NSString* key = ScreenTileKey(page, device, tx, ty);
-    id cached = _tiles[key];
-    if (cached) return (__bridge CGImageRef)cached;
+// Screen pixels [x0, x1) x [y0, y1) of the canvas shown at `device` screen pixels per canvas pixel, into `out0`. From
+// 100 % each shows the canvas pixel under its centre; below, a blend of the four pixels around its centre in the
+// composite at the power of two at or above it (the canvas's own pixels at most). Worked out from each pixel's own
+// place, never from the part drawn: the same pixel always comes out the same, in a whole tile or a patch of one.
+static BOOL ScreenPixels(spdf_paint_doc* doc, double device, BOOL sharp, long x0, long y0, long x1, long y1,
+                         uint8_t* out0, size_t outStride) {
     int width = 0, height = 0;
     spdf_paint_size(doc, &width, &height);
-    long x0 = (long)tx * kTileSide, y0 = (long)ty * kTileSide;
-    long x1 = MIN(x0 + kTileSide, (long)ceil(width * device - 1e-6)), y1 = MIN(y0 + kTileSide, (long)ceil(height * device - 1e-6));
-    if (x1 <= x0 || y1 <= y0) return NULL;
-    BOOL sharp = [self scaleForPage:page] >= 1.0;
     double source = sharp ? 1.0 : ldexp(1.0, MIN(0, (int)ceil(log2(device) - 1e-9)));  // composite pixels per canvas pixel
     long sw = (long)ceil(width * source - 1e-6), sh = (long)ceil(height * source - 1e-6);
     double k = source / device;  // composite pixels per screen pixel
@@ -136,12 +138,11 @@ static CGImageRef MakeImage(const unsigned char* rgba, int width, int height, si
     options.scale = (float)source;
     spdf_bitmap bitmap = {0, 0, 0, NULL};
     char err[256];
-    if (spdf_paint_render(doc, &options, &bitmap, err, sizeof(err)) != SPDF_PAINT_OK || !bitmap.rgba) return NULL;
-    std::vector<uint8_t> pixels((size_t)w * (size_t)h * 4);
+    if (spdf_paint_render(doc, &options, &bitmap, err, sizeof(err)) != SPDF_PAINT_OK || !bitmap.rgba) return NO;
     for (int j = 0; j < h; ++j) {
         long r0 = MIN(ri[(size_t)j] - cy0, (long)bitmap.height - 1), r1 = MIN(r0 + 1, (long)bitmap.height - 1);
         const uint8_t *a = bitmap.rgba + (size_t)r0 * bitmap.stride, *b = bitmap.rgba + (size_t)r1 * bitmap.stride;
-        uint8_t* out = pixels.data() + (size_t)j * (size_t)w * 4;
+        uint8_t* out = out0 + (size_t)j * outStride;
         float fy = rf[(size_t)j];
         for (int i = 0; i < w; ++i, out += 4) {
             long c0 = MIN(ci[(size_t)i] - cx0, (long)bitmap.width - 1), c1 = MIN(c0 + 1, (long)bitmap.width - 1);
@@ -155,10 +156,57 @@ static CGImageRef MakeImage(const unsigned char* rgba, int width, int height, si
         }
     }
     spdf_free_bitmap(&bitmap);
-    CGImageRef image = MakeImage(pixels.data(), w, h, (size_t)w * 4);
+    return YES;
+}
+
+// Screen pixels [tx, ty] x 256.
+- (CGImageRef)screenTileOnPage:(NSInteger)page device:(double)device tx:(int)tx ty:(int)ty doc:(spdf_paint_doc*)doc {
+    NSString* key = ScreenTileKey(page, device, tx, ty);
+    id cached = _tiles[key];
+    if (cached) return (__bridge CGImageRef)cached;
+    int width = 0, height = 0;
+    spdf_paint_size(doc, &width, &height);
+    long x0 = (long)tx * kTileSide, y0 = (long)ty * kTileSide;
+    long x1 = MIN(x0 + kTileSide, (long)ceil(width * device - 1e-6)), y1 = MIN(y0 + kTileSide, (long)ceil(height * device - 1e-6));
+    if (x1 <= x0 || y1 <= y0) return NULL;
+    std::vector<uint8_t> pixels((size_t)(x1 - x0) * (size_t)(y1 - y0) * 4);
+    if (!ScreenPixels(doc, device, [self scaleForPage:page] >= 1.0, x0, y0, x1, y1, pixels.data(), (size_t)(x1 - x0) * 4))
+        return NULL;
+    CGImageRef image = MakeImage(pixels.data(), (int)(x1 - x0), (int)(y1 - y0), (size_t)(x1 - x0) * 4);
     if (!image) return NULL;
     [self keepTile:image key:key prefix:[NSString stringWithFormat:@"%ld:d%.17g:", (long)page, device]];
     return image;
+}
+
+// The cached screen tile `key` with the pixels a change over `rect` (canvas units) reaches worked out again, and
+// those drawn again on the screen. NO when it is not cached or the change covers most of it: drop it instead.
+- (BOOL)patchScreenTile:(NSString*)key page:(NSInteger)page device:(double)device tx:(int)tx ty:(int)ty
+                changed:(NSRect)rect {
+    spdf_paint_doc* doc = [self docForPage:page];
+    CGImageRef old = (__bridge CGImageRef)_tiles[key];
+    if (!doc || !old) return NO;
+    double reach = 4 * MAX(1.0, 1 / device);  // a screen pixel blends the composite around its centre
+    long left = (long)tx * kTileSide, top = (long)ty * kTileSide;
+    long w = (long)CGImageGetWidth(old), h = (long)CGImageGetHeight(old);
+    long x0 = MAX(left, (long)floor((NSMinX(rect) - reach) * device)), x1 = MIN(left + w, (long)ceil((NSMaxX(rect) + reach) * device));
+    long y0 = MAX(top, (long)floor((NSMinY(rect) - reach) * device)), y1 = MIN(top + h, (long)ceil((NSMaxY(rect) + reach) * device));
+    if (x1 <= x0 || y1 <= y0) return YES;  // not under the change
+    if ((x1 - x0) * (y1 - y0) * 2 > w * h) return NO;
+    CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(old));
+    if (!data) return NO;
+    size_t stride = CGImageGetBytesPerRow(old);
+    std::vector<uint8_t> pixels(CFDataGetBytePtr(data), CFDataGetBytePtr(data) + MIN((size_t)CFDataGetLength(data), stride * (size_t)h));
+    CFRelease(data);
+    if (pixels.size() < stride * (size_t)h ||
+        !ScreenPixels(doc, device, [self scaleForPage:page] >= 1.0, x0, y0, x1, y1,
+                      pixels.data() + (size_t)(y0 - top) * stride + (size_t)(x0 - left) * 4, stride))
+        return NO;
+    CGImageRef image = MakeImage(pixels.data(), (int)w, (int)h, stride);
+    if (!image) return NO;
+    _tiles[key] = CFBridgingRelease(image);
+    NSRect changed = NSMakeRect(x0 / device, y0 / device, (x1 - x0) / device, (y1 - y0) / device);
+    [self setNeedsDisplayInRect:NSInsetRect([self viewRectForCanvasRect:changed page:page], -1, -1)];
+    return YES;
 }
 
 static void DrawImage(CGContextRef context, CGImageRef image, NSRect rect) {

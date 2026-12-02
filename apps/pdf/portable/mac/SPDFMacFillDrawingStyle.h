@@ -11,6 +11,9 @@
 
 @property(nonatomic) NSInteger colorIndex;       // Red (default), Blue, Green, Black
 @property(nonatomic) NSInteger widthIndex;       // Thin, Medium (default), Thick
+@property(nonatomic, readonly) BOOL otherWidth;  // a width set in points that is none of those three
+// A width in points from Annotate's Size: one of the three when it is, else kept as it is (and remembered).
+- (void)setWidthPoints:(CGFloat)points;
 @property(nonatomic) BOOL eraserParts;           // NO: whole lines (default)
 @property(nonatomic) NSInteger eraserSizeIndex;  // Small, Medium (default), Large
 @property(nonatomic, readonly) SPDFFillRGB color;

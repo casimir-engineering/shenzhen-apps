@@ -24,6 +24,8 @@
 // canvas view scales canvas pixels by the page's width over it (the canvas may have been resized since).
 @property(nonatomic) NSSize readerPixelSize;
 @property(nonatomic, copy) NSDictionary* fileStamp;
+// The layers' PNGs from the last project written, used on the write queue only (SPDFMacAnnotateSessionSaving.mm).
+@property(nonatomic, strong) id projectPNGs;
 - (void)noteChange;  // posts SPDFAnnotateSessionDidChangeNotification, schedules the .szpaint autosave
 @end
 

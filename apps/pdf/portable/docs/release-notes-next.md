@@ -11,4 +11,16 @@ published release will notice; never a fix for a bug that was never released.
 
 ## Next release
 
-Nothing yet.
+- Drawing on large photos keeps up with the pointer.
+- Pens, brushes, arrows and shapes start at a size you can see on large photos.
+- Arrows and pen lines follow the size you choose.
+
+### Annotate
+
+- Drawing on large photos keeps up with the pointer, also with the Layers panel open and with large brushes. A line
+  started a moment after the last one no longer appears seconds late.
+- Sizes follow the picture: on a large photo every tool starts at a size you can see, and a size you choose stays the
+  same share of any picture (60 px on a 50-megapixel photo is 28 px on a 12-megapixel one). On PDFs sizes stay in
+  points. Brush, pencil, eraser and shape outline sizes you set before this update start again from the new defaults.
+- Pen lines and arrows draw at the width set in Size, on pictures and PDFs, and an arrow's head grows with its line.
+  With a pen line or arrow selected, changing Size changes it.

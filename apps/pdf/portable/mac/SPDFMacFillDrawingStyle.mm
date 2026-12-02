@@ -20,6 +20,7 @@ static NSInteger SPDFClampIndex(NSInteger index, NSInteger count, NSInteger fall
 
 @implementation SPDFMacFillDrawingStyle {
     BOOL _loading;
+    CGFloat _otherWidth;  // points, from Annotate's Size; 0 while one of kWidths is chosen
 }
 
 + (instancetype)sharedStyle {
@@ -52,6 +53,7 @@ static NSInteger SPDFClampIndex(NSInteger index, NSInteger count, NSInteger fall
     _loading = YES;
     if ([saved[@"color"] isKindOfClass:NSNumber.class]) self.colorIndex = [saved[@"color"] integerValue];
     if ([saved[@"width"] isKindOfClass:NSNumber.class]) self.widthIndex = [saved[@"width"] integerValue];
+    if ([saved[@"otherWidth"] isKindOfClass:NSNumber.class]) [self setWidthPoints:[saved[@"otherWidth"] doubleValue]];
     if ([saved[@"eraser"] isKindOfClass:NSString.class]) self.eraserParts = [saved[@"eraser"] isEqual:@"parts"];
     if ([saved[@"eraserSize"] isKindOfClass:NSNumber.class]) self.eraserSizeIndex = [saved[@"eraserSize"] integerValue];
     _loading = NO;
@@ -63,12 +65,13 @@ static NSInteger SPDFClampIndex(NSInteger index, NSInteger count, NSInteger fall
     NSString* folder = [[self path] stringByDeletingLastPathComponent];
     [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES
                                              attributes:@{NSFilePosixPermissions : @0700} error:nil];
-    NSDictionary* saved = @{
+    NSMutableDictionary* saved = [@{
         @"color" : @(self.colorIndex),
         @"width" : @(self.widthIndex),
         @"eraser" : self.eraserParts ? @"parts" : @"lines",
         @"eraserSize" : @(self.eraserSizeIndex),
-    };
+    } mutableCopy];
+    if (_otherWidth > 0) saved[@"otherWidth"] = @(_otherWidth);
     NSData* data = [NSJSONSerialization dataWithJSONObject:saved options:NSJSONWritingSortedKeys error:nil];
     NSString* path = [self path];
     NSString* temp = [path stringByAppendingFormat:@".%@.tmp", NSUUID.UUID.UUIDString];
@@ -84,8 +87,24 @@ static NSInteger SPDFClampIndex(NSInteger index, NSInteger count, NSInteger fall
 
 - (void)setWidthIndex:(NSInteger)index {
     _widthIndex = SPDFClampIndex(index, [SPDFMacFillDrawingStyle widthCount], 1);
+    _otherWidth = 0;
     [self save];
 }
+
+- (void)setWidthPoints:(CGFloat)points {
+    if (!(points > 0)) return;
+    NSInteger index = [SPDFMacFillDrawingStyle indexOfWidth:points];
+    if (index >= 0) {
+        if (index != _widthIndex || _otherWidth > 0) self.widthIndex = index;
+        return;
+    }
+    CGFloat width = MIN(MAX(points, 0.5), 1000);
+    if (width == _otherWidth) return;
+    _otherWidth = width;
+    [self save];
+}
+
+- (BOOL)otherWidth { return _otherWidth > 0; }
 
 - (void)setEraserParts:(BOOL)parts {
     _eraserParts = parts;
@@ -98,7 +117,7 @@ static NSInteger SPDFClampIndex(NSInteger index, NSInteger count, NSInteger fall
 }
 
 - (SPDFFillRGB)color { return kColors[self.colorIndex]; }
-- (CGFloat)width { return kWidths[self.widthIndex]; }
+- (CGFloat)width { return _otherWidth > 0 ? _otherWidth : kWidths[self.widthIndex]; }
 - (CGFloat)eraserSize { return kEraserSizes[self.eraserSizeIndex]; }
 
 + (NSInteger)colorCount { return sizeof(kColors) / sizeof(kColors[0]); }

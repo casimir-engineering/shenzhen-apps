@@ -67,6 +67,8 @@ typedef NS_ENUM(NSInteger, SPDFAnnotateCanvasHandle) {
 @property(nonatomic) NSPoint liveStrokeLastFed;
 @property(nonatomic) uint32_t liveStrokeSeed;     // the stroke's seed: the same while drawn and on release
 @property(nonatomic) NSRect liveStrokeRect;       // canvas units: all it changed so far
+@property(nonatomic) NSTimeInterval liveStrokeShownAt;  // system uptime of the last drag drawn (liveStrokeFollow)
+@property(nonatomic) NSTimeInterval liveStrokeCost;     // seconds that drawing took
 @property(nonatomic, strong) NSBitmapImageRep* liveStrokePicture;  // a PDF page: the reader's picture, stroke parts
 @property(nonatomic) NSRect liveStrokeCovered;    // what that picture covers (canvas units)
 @property(nonatomic) NSRect liveStrokeArea;       // its pixels the reader will draw again on release
@@ -128,7 +130,8 @@ typedef NS_ENUM(NSInteger, SPDFAnnotateCanvasHandle) {
 
 @interface SPDFMacAnnotateCanvasView (Gestures)
 - (NSDictionary*)toolOptions;        // the chosen tool's settings (SPDFAnnotateSettings)
-- (CGFloat)toolSize;
+- (CGFloat)toolSize;                 // as drawn on this page (SPDFAnnotateToolSize)
+- (NSDictionary*)shapeOptions;       // the Shape tool's, its outline as drawn on this page
 - (NSString*)colorFor:(BOOL)second;  // "#RRGGBB" of Color 2 (YES) or Color 1
 - (NSDictionary*)objectAt:(NSPoint)point page:(NSInteger)page;
 @end
@@ -156,6 +159,7 @@ typedef NS_ENUM(NSInteger, SPDFAnnotateCanvasHandle) {
 @interface SPDFMacAnnotateCanvasView (LiveStroke)
 - (NSMutableDictionary*)strokeOperationRight:(BOOL)right;  // the release's operation, without its points
 - (void)liveStrokeSync;                // gives the core the points it hasn't seen (or starts the stroke over)
+- (void)liveStrokeFollow;              // a drag: liveStrokeSync unless another drag already waits
 - (void)liveStrokeEnded;               // after the release's operation, or a cancel: nothing live any more
 - (void)drawLiveStrokeInRect:(NSRect)dirty;  // a PDF page: the stroke's parts of the reader's picture
 @end

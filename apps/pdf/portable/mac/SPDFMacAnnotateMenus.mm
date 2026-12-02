@@ -266,17 +266,16 @@ static NSString* SPDFAnnotateNext(NSArray<NSString*>* cycle, NSString* current) 
     return cycle[index == NSNotFound ? 0 : (index + 1) % cycle.count];
 }
 
-// [ and ]: the chosen tool's size one step down or up, within its range.
+// [ and ]: the chosen tool's size one step down or up, within its range; on a large picture a step is as much larger
+// as its sizes are (SPDFAnnotateSizeScale).
 static void SPDFAnnotateStepSize(SPDFMacFillController* c, NSString* tool, NSInteger step) {
-    NSDictionary* o = SPDFAnnotateToolOptions(tool);
-    BOOL shape = [tool isEqual:@"shape"], line = [tool isEqual:@"pen"] || [tool isEqual:@"arrow"];
-    double size = shape ? [o[@"outline"][@"width"] doubleValue] : line ? [o[@"width"] doubleValue] : [o[@"size"] doubleValue];
-    double low = [tool isEqual:@"eraser"] ? 4 : line ? 0.5 : 1;
-    double high = [tool isEqual:@"pencil"] ? 20 : shape ? 50 : line ? 20 : 100;
-    if (!o[@"size"] && !shape && !line) return;  // a tool without a size
-    double next = MIN(high, MAX(low, size + step));
+    double scale = SPDFAnnotateSizeScale(SPDFAnnotateCurrentSession(c, NO)), low = 0, high = 0;
+    if (!SPDFAnnotateSizeRange(tool, scale, &low, &high)) return;  // a tool without a size
+    double size = SPDFAnnotateToolSize(tool, scale);
+    double next = size + step * MAX(1.0, round(scale));
+    next = MIN(high, MAX(low, scale > 1 ? round(next) : next));
     if (next == size) return;
-    SPDFAnnotateChooseTool(c, tool, shape ? @{@"outline" : @{@"width" : @(next)}} : line ? @{@"width" : @(next)} : @{@"size" : @(next)});
+    SPDFAnnotateChooseTool(c, tool, SPDFAnnotateSizeOptions(tool, next, scale));
 }
 
 // Delete, Escape and the arrows act on Annotate's selection before the document pages or scrolls.

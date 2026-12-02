@@ -30,7 +30,7 @@ int spdf_ink_touches_rect(const spdf_fill_point* points, int count, float half_w
 int spdf_ink_inside_rect(const spdf_fill_point* points, int count, float half_width, spdf_rect rect);
 
 /* The open head of an arrow drawn `width` thick from tail to tip: out[0] the end of one barb, out[1] the tip, out[2]
- * the end of the other. Each barb is clamp(4 + 3 x width, 6, 24) long, 28 degrees off the shaft. */
+ * the end of the other. Each barb is max(4 + 3 x width, 6) long, 28 degrees off the shaft. */
 void spdf_ink_arrow_head(spdf_fill_point tail, spdf_fill_point tip, float width, spdf_fill_point out[3]);
 
 /* What is left of a line after the eraser passed along `swath`: every point of the line closer than `reach` to the
