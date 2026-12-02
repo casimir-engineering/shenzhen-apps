@@ -335,8 +335,30 @@
     // The lines under the bar say what the status line would (the routes, the amount); its links stay.
     _status.hidden = _byRoute;
     if (_byRoute) _routeLabel.hidden = _routeIcon.hidden = YES;
-    for (SZFriendsButton *button in [self buttonsForActions:SZFArr(item, @"actions")])
+    for (SZFriendsButton *button in [self buttonsForActions:SZFArr(item, @"actions")]) {
         if (button.superview != _card) [_card addSubview:button];
+        if ([button isKindOfClass:SZFriendsActionButton.class]) [self followCopyButton:(SZFriendsActionButton *)button];
+    }
+}
+// Download here and Get again start a copy the next snapshot shows. Until it comes the pressed button is dimmed, so
+// the press shows in the very next frame and a second one sends nothing; a refusal (no room, the file gone) says why
+// on the status line until the next snapshot, and the button can be pressed again.
+- (void)followCopyButton:(SZFriendsActionButton *)button {
+    NSString *action = SZFStr(button.actionObject, @"action");
+    if (![action isEqualToString:@"fetch_from_device"] && ![action isEqualToString:@"fetch_from_friend"]) return;
+    button.disablesOncePressed = YES;
+    __weak SZFriendsTransferItemView *weakSelf = self;
+    button.onReply = ^(NSDictionary *result, SZFriendsLinkError *error) {
+        (void)result;
+        if (error.message.length) [weakSelf showRefusal:error.message];
+    };
+}
+- (void)showRefusal:(NSString *)message {
+    _status.stringValue = message;
+    _status.textColor = self.context.appearance.destructiveColor;
+    _status.hidden = NO;
+    [self.context announce:message];
+    for (NSView *view = self; view; view = view.superview) view.needsLayout = YES;
 }
 - (CGFloat)layoutForWidth:(CGFloat)width apply:(BOOL)apply {
     // Wider with progress by route, so the amount, the percentage and the speed fit beside the time left.
