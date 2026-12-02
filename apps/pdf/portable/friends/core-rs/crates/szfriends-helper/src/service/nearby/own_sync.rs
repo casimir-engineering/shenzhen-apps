@@ -21,9 +21,16 @@ impl State {
     }
 
     pub(super) fn flush_exchange(&mut self, id: u64) {
+        self.flush_exchange_via(id, id);
+    }
+
+    /// The same after blocks were asked on `via`, a lane of `id`'s group (own_lanes.rs): the answer (BLOCKS FOLLOW or
+    /// NONE), the tree and the parts go on that lane, and the serve is known by it; the rest goes on the session.
+    pub(super) fn flush_exchange_via(&mut self, id: u64, via: u64) {
         let messages = self.devices.exchanges.get_mut(&id).map(SyncExchange::take_messages).unwrap_or_default();
         for message in messages {
-            self.send_on(id, &Frame::new(FrameType::Sync).with(tag::SYNC, message));
+            let on = if crate::service::pulls::sync_pull_message(&message).is_some() { via } else { id };
+            self.send_on(on, &Frame::new(FrameType::Sync).with(tag::SYNC, message));
         }
         // Copies by blocks (ADR 0018 § 4): HAVEs for ours, and files the other device asked for by blocks.
         let frames = self.devices.exchanges.get_mut(&id).map(SyncExchange::take_frames).unwrap_or_default();
@@ -33,10 +40,10 @@ impl State {
         let served = self.devices.exchanges.get_mut(&id).map(SyncExchange::take_serve_blocks).unwrap_or_default();
         for blocks in served {
             for frame in blocks.serve.hashes_frames() {
-                self.send_on(id, &frame);
+                self.send_on(via, &frame);
             }
             let serving = crate::service::again::Serving::new(blocks.serve, blocks.path, true, blocks.root);
-            self.again.serving.insert((id, blocks.transfer_id), serving);
+            self.again.serving.insert((via, blocks.transfer_id), serving);
             self.changed(); // the You row says it is being copied
         }
         if !self.devices.engine.take_changes().is_empty() {

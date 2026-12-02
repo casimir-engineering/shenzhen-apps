@@ -9,7 +9,11 @@
 //! the source whose part completed it, which measures each source's rate; a copy the scheduler cancels (the block
 //! arrived from elsewhere) is reported to that source as a HAVE, so it stops. A source that closes or falls silent
 //! gives its blocks back to the others, and the endgame asks a second source for a block only when it would finish
-//! it sooner. Nothing here is on the wire: WANT BLOCKS, HAVE and PART are the ADR's.
+//! it sooner. Every part written to the copy is reported too ([`Pull::part_arrived`]): it keeps a source whose blocks
+//! take many seconds from looking silent, and measures a slow one within a second. The scheduler's request for a
+//! Bluetooth lane reaches the driver ([`PullAction::OpenLane`]), which may dial one to a holder that is one of the
+//! person's own devices; the lane then joins the pull as a source of its own. Nothing here is on the wire: WANT
+//! BLOCKS, HAVE and PART are the ADR's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -18,7 +22,7 @@ use szfriends_wire::RouteMethod;
 
 use super::geometry::Geometry;
 use super::scheduler::{Action, Config, Scheduler};
-use crate::session::lanes::LaneEvent;
+use crate::session::lanes::{LaneEvent, LaneRequest};
 
 /// A source: a session with a device that holds the file, as the driver names it.
 pub type SourceId = u64;
@@ -32,6 +36,9 @@ pub enum PullAction {
     Want { source: SourceId, ranges: Vec<(u32, u32)> },
     /// These blocks arrived from elsewhere: a HAVE, so the source drops what it has not sent of them.
     Have { source: SourceId, ranges: Vec<(u32, u32)> },
+    /// The scheduler asks for a lane on this route (Bluetooth beside slow sources): the driver may open one to a
+    /// holder it can reach there, and adds it as a source once it serves.
+    OpenLane { route: RouteMethod },
 }
 
 #[derive(Debug)]
@@ -46,6 +53,9 @@ pub struct Pull {
     asked_at: BTreeMap<(u32, SourceId), Duration>,
     now: Duration,
     next_index: u8,
+    /// The blocks to fetch, wanted of the scheduler once the first source is up: wanted with no lane at all, the
+    /// scheduler would ask for Bluetooth at once (nothing measured, so nothing beside it is fast).
+    pending: Option<Vec<(u32, u32)>>,
 }
 
 fn ranges(blocks: &BTreeSet<u32>) -> Vec<(u32, u32)> {
@@ -64,8 +74,8 @@ impl Pull {
     pub fn new(geometry: Geometry, missing: &[(u32, u32)], config: Config, now: Duration) -> Self {
         let mut scheduler = Scheduler::new(config);
         scheduler.add_transfer(KEY, geometry);
-        let _ = scheduler.want(KEY, missing, now);
-        Self { scheduler, geometry, asked: BTreeMap::new(), asked_at: BTreeMap::new(), now, next_index: 0 }
+        let pending = Some(missing.to_vec());
+        Self { scheduler, geometry, asked: BTreeMap::new(), asked_at: BTreeMap::new(), now, next_index: 0, pending }
     }
 
     pub fn geometry(&self) -> &Geometry {
@@ -81,6 +91,9 @@ impl Pull {
         let index = self.next_index;
         self.next_index = self.next_index.saturating_add(1);
         self.scheduler.lane_event(LaneEvent::Up { lane: source, index, route }, now);
+        if let Some(missing) = self.pending.take() {
+            let _ = self.scheduler.want(KEY, &missing, now);
+        }
     }
 
     /// A source's session ended: what it was asked for and did not deliver goes to the others.
@@ -95,6 +108,13 @@ impl Pull {
     pub fn heard(&mut self, source: SourceId, now: Duration) {
         self.now = now;
         self.scheduler.heard(source, now);
+    }
+
+    /// `bytes` of a PART from `source` were written to the copy (the receiver's write completion): see
+    /// [`Scheduler::arrived`].
+    pub fn part_arrived(&mut self, source: SourceId, bytes: u64, now: Duration) {
+        self.now = now;
+        self.scheduler.arrived(source, bytes, now);
     }
 
     /// A block completed, checked and written; the part that completed it came from `source`.
@@ -142,13 +162,14 @@ impl Pull {
 
     /// Every block arrived.
     pub fn is_done(&self) -> bool {
-        self.scheduler.is_done(KEY)
+        self.pending.as_ref().is_none_or(|missing| missing.is_empty()) && self.scheduler.is_done(KEY)
     }
 
     /// What to send to whom, one WANT and one HAVE per source at most.
     pub fn take_actions(&mut self) -> Vec<PullAction> {
         let mut wants: BTreeMap<SourceId, BTreeSet<u32>> = BTreeMap::new();
         let mut haves: BTreeMap<SourceId, BTreeSet<u32>> = BTreeMap::new();
+        let mut opens: Vec<RouteMethod> = Vec::new();
         for action in self.scheduler.take_actions() {
             match action {
                 Action::Send { lane, block, .. } => {
@@ -168,8 +189,14 @@ impl Pull {
                         wanted.remove(&block);
                     }
                 }
-                // Sources are the sessions that hold the file; the scheduler's lane requests do not apply.
-                Action::Lane(_) => {}
+                // A lane to a holder: the driver's to open (it becomes a source of its own once it serves). Closing a
+                // silent source is the session's own liveness, not the pull's.
+                Action::Lane(LaneRequest::Open { route } | LaneRequest::OpenBeside { route, .. }) => {
+                    if !opens.contains(&route) {
+                        opens.push(route);
+                    }
+                }
+                Action::Lane(LaneRequest::Close { .. }) => {}
             }
         }
         let mut out = Vec::new();
@@ -179,6 +206,7 @@ impl Pull {
         for (source, blocks) in haves.into_iter().filter(|(_, b)| !b.is_empty()) {
             out.push(PullAction::Have { source, ranges: ranges(&blocks) });
         }
+        out.extend(opens.into_iter().map(|route| PullAction::OpenLane { route }));
         out
     }
 }
@@ -222,6 +250,7 @@ mod tests {
             for action in pull.take_actions() {
                 let source = match &action {
                     PullAction::Want { source, .. } | PullAction::Have { source, .. } => *source,
+                    PullAction::OpenLane { .. } => continue,
                 };
                 requests.push((now + sources[source as usize].delay, action));
             }
@@ -238,6 +267,7 @@ mod tests {
                         let queue = &mut sources[*source as usize].queue;
                         queue.retain(|b| !ranges.iter().any(|&(f, c)| (f..f + c).contains(b)));
                     }
+                    PullAction::OpenLane { .. } => {}
                 }
                 false
             });

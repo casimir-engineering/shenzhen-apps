@@ -228,6 +228,7 @@ impl State {
         if self.pulls.current.is_some() {
             self.reconsider_pulls();
         }
+        self.own_lanes_pass();
     }
 
     pub(super) fn service(&mut self, id: u64) {
@@ -260,7 +261,13 @@ impl State {
                     let head = self.head_of(id);
                     self.part_on(head, id, &frame);
                 }
-                Event::Frame(frame) => self.frame(self.head_of(id), frame),
+                Event::Frame(frame) => {
+                    // On a lane of a group with another of our devices, a copy's frames are the lane's (own_lanes.rs).
+                    let head = self.head_of(id);
+                    if head == id || !self.own_lane_frame(head, id, &frame) {
+                        self.frame(head, frame);
+                    }
+                }
                 Event::Code(result) => self.code_finished(id, result),
                 Event::Closed(error) => {
                     // What it committed and queued (its CLOSE among them) leaves before the session is let go.

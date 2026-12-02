@@ -42,6 +42,10 @@ enum Via {
 struct Holder {
     via: Via,
     route: RouteMethod,
+    /// The device's session: itself, or the one whose group this lane is of (own_lanes.rs).
+    head: u64,
+    /// Bytes of its parts written to the copy, for the log.
+    bytes: u64,
     /// Its BLOCKS FOLLOW named the copy's tree: it serves.
     up: bool,
     /// It answered NONE, or its tree is not the copy's: not asked again in this pull.
@@ -93,8 +97,10 @@ impl PullArea {
     /// computers ("From 2 of your computers").
     pub(crate) fn holders(&self, transfer: &str) -> (u32, u32) {
         self.current.as_ref().filter(|c| c.transfer_id == transfer).map_or((0, 0), |c| {
-            let serving = c.holders.values().filter(|h| h.up && !h.out);
-            serving.fold((0, 0), |(all, own), h| (all + 1, own + u32::from(h.via == Via::Sync)))
+            // A device serving on its session and a lane counts once.
+            let serving: BTreeMap<u64, Via> =
+                c.holders.values().filter(|h| h.up && !h.out).map(|h| (h.head, h.via)).collect();
+            serving.values().fold((0, 0), |(all, own), via| (all + 1, own + u32::from(*via == Via::Sync)))
         })
     }
 }
@@ -311,11 +317,16 @@ impl State {
     /// answers with its tree.
     fn attach_holders(&mut self) {
         let Some(current) = self.pulls.current.as_ref() else { return };
-        let mut found: Vec<(u64, Via)> = Vec::new();
+        let mut found: Vec<(u64, Via, u64)> = Vec::new();
         if let Origin::Own(file) = &current.origin {
             for (id, exchange) in &self.devices.exchanges {
                 if self.pulls_copies(*id) && file.holders.contains(exchange.peer_key()) {
-                    found.push((*id, Via::Sync));
+                    found.push((*id, Via::Sync, *id));
+                    // Its live lanes (own_lanes.rs: Bluetooth beside a slow route) serve as holders of their own.
+                    let group = self.sessions.groups.by_head.get(id).filter(|g| g.device.is_some());
+                    for (lane, ..) in group.into_iter().flat_map(|g| g.lanes.live()).filter(|(lane, ..)| lane != id) {
+                        found.push((lane, Via::Sync, *id));
+                    }
                 }
             }
         }
@@ -323,11 +334,11 @@ impl State {
             let ids: Vec<u64> = self.sessions.map.keys().copied().collect();
             for id in ids {
                 if self.pulls_copies(id) && self.again_session_conversation(id).as_deref() == Some(friend.as_str()) {
-                    found.push((id, Via::Again));
+                    found.push((id, Via::Again, id));
                 }
             }
         }
-        for (id, via) in found {
+        for (id, via, head) in found {
             let Some(current) = self.pulls.current.as_mut() else { return };
             if current.holders.contains_key(&id) {
                 continue;
@@ -336,10 +347,13 @@ impl State {
             let missing = current.copy.missing();
             let probe = nth_block(&missing, current.probes).unwrap_or(0);
             current.probes += 1;
-            current.holders.insert(id, Holder { via, route, up: false, out: false, delivered: 0 });
+            current.holders.insert(id, Holder { via, route, head, bytes: 0, up: false, out: false, delivered: 0 });
             let shift = current.copy.shift();
             let transfer = current.transfer_id.clone();
             self.ask_holder(id, via, &transfer, shift, vec![(probe, 1)]);
+            if head != id {
+                self.trace_own_lane(id, "joins the pull as a holder, asked for one block");
+            }
         }
     }
 
@@ -371,10 +385,14 @@ impl State {
                 .iter()
                 .map(|a| match a {
                     PullAction::Want { ranges, .. } => ranges.iter().map(|r| u64::from(r.1)).sum(),
-                    PullAction::Have { .. } => 0,
+                    PullAction::Have { .. } | PullAction::OpenLane { .. } => 0,
                 })
                 .sum();
-            crate::log!("pull {}: planner asks {wants} blocks in {} actions", &transfer[..transfer.len().min(8)], actions.len());
+            crate::log!(
+                "pull {}: planner asks {wants} blocks in {} actions",
+                &transfer[..transfer.len().min(8)],
+                actions.len()
+            );
         }
         for action in actions {
             match action {
@@ -391,6 +409,7 @@ impl State {
                         }
                     }
                 }
+                PullAction::OpenLane { route } => self.pull_wants_lane(route),
             }
         }
     }

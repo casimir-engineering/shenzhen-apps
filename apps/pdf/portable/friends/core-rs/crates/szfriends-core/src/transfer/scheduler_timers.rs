@@ -17,6 +17,34 @@ impl Scheduler {
         }
     }
 
+    /// A receiver's write completion (a pull, ADR 0018 § 9.6): `bytes` of PARTs from `lane` reached the copy. The lane
+    /// is moving (its progress time is now, and a silent lane recovers), and its rate is sampled from what arrives:
+    /// the bytes since the current sample started over its time, once that is [`ARRIVAL_SAMPLE`] or more, into the
+    /// same 10 s best-of window the HAVEs feed; then a new sample starts. A sample starts when the lane is given a
+    /// block from idle, or at the first arrival otherwise (whose bytes it does not count). So a source sending 20 KB/s
+    /// measures so within about a second, not only when a whole block completed, and one whose blocks take many
+    /// seconds each (Bluetooth beside a slow network) is not silent while its parts keep coming.
+    pub fn arrived(&mut self, lane: LaneId, bytes: u64, now: Duration) {
+        let Some(entry) = self.lanes.get_mut(&lane) else { return };
+        entry.progress_at = now;
+        entry.arrival = match entry.arrival {
+            None => Some((now, 0)),
+            Some((since, sum)) => {
+                let (sum, elapsed) = (sum + bytes, now.saturating_sub(since));
+                if elapsed >= ARRIVAL_SAMPLE {
+                    entry.sample_rate(now, sum as f64 / elapsed.as_secs_f64());
+                    Some((now, 0))
+                } else {
+                    Some((since, sum))
+                }
+            }
+        };
+        if entry.silent {
+            self.recover(lane);
+            self.fill(now);
+        }
+    }
+
     /// The last part of `block` was written on `lane`: its round trip starts.
     pub fn sent(&mut self, lane: LaneId, key: TransferKey, block: u32, now: Duration) {
         self.sent_at(lane, key, block, now, now);

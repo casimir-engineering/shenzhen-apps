@@ -3,6 +3,25 @@
 
 use super::*;
 
+impl PullArea {
+    /// Whether `id` is a holder of the pull running now that may still serve it.
+    pub(crate) fn holds(&self, id: u64) -> bool {
+        self.current.as_ref().is_some_and(|c| c.holders.get(&id).is_some_and(|h| !h.out))
+    }
+
+    /// Whether `frame` (HASHES or a PART) is for the pull running now and `id` is one of its holders, out or not.
+    pub(crate) fn sent_by_holder(&self, id: u64, frame: &Frame) -> bool {
+        let transfer = frame.get(tag::ID).map(hex);
+        self.current.as_ref().is_some_and(|c| Some(&c.transfer_id) == transfer.as_ref() && c.holders.contains_key(&id))
+    }
+
+    /// The sessions of the person's own devices that hold the file being pulled (not their lanes).
+    pub(crate) fn own_heads(&self) -> Vec<u64> {
+        let Some(current) = self.current.as_ref() else { return Vec::new() };
+        current.holders.iter().filter(|(id, h)| h.via == Via::Sync && h.head == **id).map(|(id, _)| *id).collect()
+    }
+}
+
 impl State {
     /// AGAIN or SYNC messages for the file being pulled: BLOCKS FOLLOW (a holder's tree) or NONE (it cannot serve).
     /// `true` when it was one.
@@ -122,18 +141,26 @@ impl State {
                 let (offset, data) =
                     (frame.integer(tag::OFFSET).unwrap_or(0), frame.get(tag::DATA).unwrap_or_default());
                 let part = current.copy.part(offset, data);
+                if matches!(part, CopyPart::Pending | CopyPart::Written(_) | CopyPart::Complete) {
+                    // The receiver's write completion: the holder is moving, and its rate shows within a second.
+                    current.holders.get_mut(&id).expect("checked").bytes += data.len() as u64;
+                    if let Some(pull) = current.pull.as_mut() {
+                        pull.part_arrived(id, data.len() as u64, now);
+                    }
+                }
                 let since = current.logged.0.elapsed().as_secs_f64();
                 if since >= 2.0 {
                     let received = current.copy.received_bytes();
                     crate::log!(
-                        "pull {} after {:.1} s: {:.1} MB of {:.1} MB here ({:.2} MB/s lately), {} WANTs for {} blocks",
+                        "pull {} after {:.1} s: {:.1} MB of {:.1} MB here ({:.2} MB/s lately), {} WANTs for {} blocks; {}",
                         &current.transfer_id[..current.transfer_id.len().min(8)],
                         current.started.elapsed().as_secs_f64(),
                         received as f64 / 1e6,
                         current.copy.size() as f64 / 1e6,
                         received.saturating_sub(current.logged.1) as f64 / 1e6 / since,
                         current.wants,
-                        current.asked_blocks
+                        current.asked_blocks,
+                        current.holder_lines(),
                     );
                     current.logged = (std::time::Instant::now(), received);
                 }
@@ -190,8 +217,9 @@ impl State {
             .values()
             .map(|h| {
                 format!(
-                    "{} {}{}",
+                    "{} on {:?} {}{}",
                     if h.via == Via::Again { "friend" } else { "own device" },
+                    h.route,
                     h.delivered,
                     if h.out { " (out)" } else { "" }
                 )
@@ -233,7 +261,10 @@ impl State {
     /// A session ended: a holder of the pull leaves, and its blocks go to the others.
     pub(crate) fn pull_session_closed(&mut self, id: u64) {
         let Some(current) = self.pulls.current.as_mut() else { return };
-        if current.holders.remove(&id).is_some() {
+        if let Some(holder) = current.holders.remove(&id) {
+            if holder.head != id {
+                crate::log!("pull: the {:?} lane #{id} of own device #{} left the pull", holder.route, holder.head);
+            }
             if let Some(pull) = current.pull.as_mut() {
                 pull.source_down(id, monotonic_now());
             }
@@ -313,5 +344,31 @@ impl State {
         let current = self.pulls.current.as_ref().filter(|c| c.transfer_id == transfer)?;
         let size = current.copy_size();
         Some(if size > 0 { current.copy.arrived_bytes() as f64 / size as f64 } else { 0.0 })
+    }
+}
+
+impl PullCopy {
+    /// Each holder's share so far for the progress line: who, on which route, and how much.
+    fn holder_lines(&self) -> String {
+        let lines: Vec<String> = self
+            .holders
+            .iter()
+            .map(|(id, h)| {
+                let who = match (h.via, h.head == *id) {
+                    (Via::Again, _) => format!("friend #{id}"),
+                    (Via::Sync, true) => format!("own device #{id}"),
+                    (Via::Sync, false) => format!("own device #{} lane #{id}", h.head),
+                };
+                let state = if h.out {
+                    " (out)"
+                } else if !h.up {
+                    " (asked)"
+                } else {
+                    ""
+                };
+                format!("{who} on {:?} {:.2} MB{state}", h.route, h.bytes as f64 / 1e6)
+            })
+            .collect();
+        lines.join(", ")
     }
 }

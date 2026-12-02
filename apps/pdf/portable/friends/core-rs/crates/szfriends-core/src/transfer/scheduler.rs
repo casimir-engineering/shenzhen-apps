@@ -34,7 +34,8 @@
 //!
 //! The driver turns [`Action::Send`] into PARTs with the lane's part size, reading the block through
 //! [`BlockServe`](super::BlockServe)'s leaf check, and reports back with [`Scheduler::written`], [`Scheduler::sent`],
-//! [`Scheduler::have`] and [`Scheduler::heard`]. `sim.rs` drives it with emulated lanes.
+//! [`Scheduler::have`] and [`Scheduler::heard`]. A receiver that drives it (a pull, `pull.rs`) also reports the parts
+//! that reached it with [`Scheduler::arrived`]. `sim.rs` drives it with emulated lanes.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
@@ -79,6 +80,8 @@ pub const HELPS_FROM_SHARE: f64 = 0.03;
 /// A lane slower than the fastest holds at most what the fastest sends in this long (one block at least), so what a
 /// lost lane leaves the fastest to send again is little.
 const SLOWER_LANE_SECONDS: f64 = 1.0;
+/// A pull samples a source's rate from the parts that arrived once a sample spans at least this long.
+pub const ARRIVAL_SAMPLE: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Config {
@@ -199,6 +202,8 @@ struct Lane {
     holds: BTreeMap<u64, (TransferKey, u32)>,
     /// Whether it degraded (scheduler_health.rs).
     health: health::Health,
+    /// A pull's arrivals from it ([`Scheduler::arrived`]): when the current rate sample started, and the bytes since.
+    arrival: Option<(Duration, u64)>,
 }
 
 /// The scheduler of one group: every transfer this side sends to that device, over every lane of the group.
@@ -313,6 +318,7 @@ impl Scheduler {
                         unused,
                         holds: BTreeMap::new(),
                         health: health::Health::default(),
+                        arrival: None,
                     },
                 );
                 self.health_lane_up(lane, route, now);

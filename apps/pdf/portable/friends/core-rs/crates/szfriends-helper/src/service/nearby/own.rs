@@ -98,7 +98,7 @@ impl State {
         self.sessions.map.get(&id).filter(|s| !s.channel.is_closed()).map(|_| id)
     }
 
-    fn own_device_options(&self, device: &[u8; 32], route: RouteMethod) -> Option<HandshakeOptions> {
+    pub(crate) fn own_device_options(&self, device: &[u8; 32], route: RouteMethod) -> Option<HandshakeOptions> {
         let root = self.own_root()?;
         let static_key = devices::static_key_for_device(self.store.connection(), device, &root).ok().flatten()?;
         let mut options = HandshakeOptions::new(Pattern::IK, route);
@@ -293,6 +293,8 @@ impl State {
         self.devices.engine.capture_local_changes(&self.store);
         exchange.start(&self.devices.engine, &self.store);
         self.devices.exchanges.insert(id, exchange);
+        // A group like a friend's (ADR 0018 § 6), so a copy can add a Bluetooth lane beside a slow route (own_lanes.rs).
+        self.form_group_with(id, Some(remote));
         self.flush_exchange(id);
         self.reconsider_pulls();
         self.changed();
@@ -300,6 +302,12 @@ impl State {
 
     /// CHAIN and SYNC on a session with another of our devices; `false` for anything else.
     pub(crate) fn own_device_frame(&mut self, id: u64, frame: &Frame) -> bool {
+        self.own_device_frame_via(id, id, frame)
+    }
+
+    /// The same for a frame that came on `via`, the session itself or a lane of its group (own_lanes.rs): a holder's
+    /// answer there is that lane's, and blocks asked there are served there.
+    pub(crate) fn own_device_frame_via(&mut self, id: u64, via: u64, frame: &Frame) -> bool {
         if !self.devices.exchanges.contains_key(&id) {
             return false;
         }
@@ -309,7 +317,9 @@ impl State {
                 let message = frame.get(tag::SYNC).unwrap_or_default().to_vec();
                 // A holder's answer to a pull from several holders (pulls.rs).
                 if let Some((transfer, answer)) = crate::service::pulls::sync_pull_message(&message) {
-                    if self.pull_message(id, &transfer, answer) {
+                    if self.pull_message(via, &transfer, answer)
+                        || (via != id && self.pull_message(id, &transfer, answer))
+                    {
                         return true;
                     }
                 }
@@ -319,24 +329,30 @@ impl State {
                 if let Some(CopyMessage::WantBlocks { id: transfer, ranges, shift }) =
                     CopyMessage::decode_sync(&message)
                 {
-                    if let Some(serving) = self.again.serving.get_mut(&(id, transfer.clone())) {
+                    if let Some(serving) = self.again.serving.get_mut(&(via, transfer.clone())) {
                         if serving.serve.geometry().shift == shift && serving.serve.want(&ranges).is_ok() {
                             serving.heard();
                             let (hashes, root) = (serving.serve.hashes_frames(), serving.root);
                             if let Some(bytes) = (CopyMessage::BlocksFollow { id: transfer, root, shift }).encode_sync()
                             {
-                                self.send_on(id, &Frame::new(FrameType::Sync).with(tag::SYNC, bytes));
+                                self.send_on(via, &Frame::new(FrameType::Sync).with(tag::SYNC, bytes));
                             }
                             for frame in hashes {
-                                self.send_on(id, &frame);
+                                self.send_on(via, &frame);
                             }
                             return true;
                         }
                     }
+                } else if via != id {
+                    return false; // anything else on a lane is the session's own (sessions.rs hands it over)
+                }
+                // What the exchange had to say before goes on the session; the answer to blocks asked on a lane, there.
+                if via != id {
+                    self.flush_exchange(id);
                 }
                 let exchange = self.devices.exchanges.get_mut(&id).expect("checked");
                 let result = exchange.receive(&mut self.devices.engine, &self.store, &message);
-                self.flush_exchange(id);
+                self.flush_exchange_via(id, via);
                 if let Err(error) = result {
                     let left = error == SyncError::Inactive;
                     log!("sync with one of our devices {}: {error}", if left { "ended" } else { "failed" });

@@ -200,9 +200,10 @@ impl Scheduler {
         self.seq += 1;
         let lane = self.lanes.get_mut(&lane_id).expect("eligible");
         if lane.in_flight == 0 {
-            // From idle, measure from now, not from the last delivery.
+            // From idle, measure from now, not from the last delivery (nor the last arrival).
             lane.delivered_at = now;
             lane.progress_at = now;
+            lane.arrival = Some((now, 0));
         }
         let placement = Placement {
             lane: lane_id,

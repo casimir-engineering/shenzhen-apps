@@ -11,6 +11,9 @@
 //! rules: Bluetooth only while the others measure below 4 MB/s, direct Wi-Fi only where it keeps the device on its
 //! network). Another lane on the same route is never opened here: the helper decrypts on one thread, so it would add
 //! no core, and nothing reports `cpu_bound`.
+//!
+//! The sync session with another of the person's own devices forms a group too; its lanes (Bluetooth only, dialed by
+//! either side for a copy) are `own_lanes.rs`'s.
 
 use std::collections::HashMap;
 
@@ -27,7 +30,7 @@ use crate::log;
 
 /// A route whose lane failed or closed is dialed again after this long; while the relay carries the group's first
 /// session, after [`RELAY_PROBE_SECONDS`] (ADR 0020).
-const REDIAL_SECONDS: f64 = 10.0;
+pub(crate) const REDIAL_SECONDS: f64 = 10.0;
 
 /// One group's scheduler (or the first session's alone), and the transfers it knows by key.
 pub struct Schedule {
@@ -65,7 +68,11 @@ impl Schedule {
 /// One group: the core's bookkeeping, and when each route was last dialed.
 pub struct Group {
     pub lanes: LaneGroup,
-    dialed: HashMap<RouteMethod, f64>,
+    pub(crate) dialed: HashMap<RouteMethod, f64>,
+    /// A group with another of the person's own devices (`own_lanes.rs`): that device's key.
+    pub device: Option<[u8; 32]>,
+    /// Own-device groups: when a pull or a serve last used each lane this side dialed.
+    pub(crate) used_at: HashMap<u64, std::time::Instant>,
 }
 
 #[derive(Default)]
@@ -84,6 +91,8 @@ pub struct Groups {
     /// Each lane's first session (dialing lanes under a provisional id until their session exists).
     pub head_of: HashMap<u64, u64>,
     next_provisional: u64,
+    /// When `own_lanes.rs` last looked at the own-device groups.
+    pub(crate) own_checked: Option<std::time::Instant>,
 }
 
 impl Groups {
@@ -132,6 +141,12 @@ impl State {
 
     /// A first session just adopted: a group, when it negotiated fast transfers.
     pub(crate) fn form_group(&mut self, id: u64) {
+        self.form_group_with(id, None);
+    }
+
+    /// The same for a friend's session, or for the sync session with another of the person's own devices (`device`,
+    /// `own_lanes.rs`), whose lanes either side may open.
+    pub(crate) fn form_group_with(&mut self, id: u64, device: Option<[u8; 32]>) {
         if !self.lanes || self.sessions.groups.by_head.contains_key(&id) {
             return;
         }
@@ -140,12 +155,16 @@ impl State {
         let (Some(h), Some(identity)) = (channel.handshake_hash().copied(), channel.remote_identity().copied()) else {
             return;
         };
-        if !channel.fast_transfers() || session.conversation.is_none() {
+        if !channel.fast_transfers() || (session.conversation.is_none() && device.is_none()) {
             return;
         }
         let route = session.meta.race_route(channel);
-        let lanes = LaneGroup::new(id, identity, channel.is_initiator(), route, |i| lane_token(&h, i));
-        self.sessions.groups.by_head.insert(id, Group { lanes, dialed: HashMap::new() });
+        let mut lanes = LaneGroup::new(id, identity, channel.is_initiator(), route, |i| lane_token(&h, i));
+        if device.is_some() {
+            lanes.admit_crossed_lanes();
+        }
+        let group = Group { lanes, dialed: HashMap::new(), device, used_at: HashMap::new() };
+        self.sessions.groups.by_head.insert(id, group);
     }
 
     /// The first session ended or lost the race: its lanes close with it.
@@ -212,7 +231,9 @@ impl State {
     pub(crate) fn lane_closed(&mut self, id: u64) {
         if self.sessions.groups.by_head.contains_key(&id) {
             let superseded = self.sessions.map.get(&id).is_none_or(|s| s.meta.superseded);
-            if superseded || !self.promote_lane(id) {
+            // An own-device group ends with its sync session: its lanes carry copies only, never the sync.
+            let own = self.sessions.groups.by_head.get(&id).is_some_and(|g| g.device.is_some());
+            if superseded || own || !self.promote_lane(id) {
                 self.end_group(id);
             }
             return;
@@ -221,6 +242,7 @@ impl State {
         if let Some(group) = self.sessions.groups.by_head.get_mut(&head) {
             let route = group.lanes.route_of(id);
             group.lanes.lane_down(id);
+            group.used_at.remove(&id);
             if let Some(route) = route {
                 group.dialed.insert(route, unix_now());
             }

@@ -151,7 +151,12 @@ impl State {
 
     /// As [`State::again_block_frame`], for a frame that came on `lane` of `id`'s group.
     pub(crate) fn again_block_frame_on(&mut self, id: u64, lane: u64, frame: &Frame) -> bool {
-        let handled = self.copy_or_pull_frame(id, frame);
+        // A lane that serves the pull as a holder of its own (own_lanes.rs): its parts are its own, never its session's.
+        let handled = if lane != id && self.pulls.sent_by_holder(lane, frame) {
+            self.pull_frame(lane, frame) || frame.frame_type == FrameType::Part
+        } else {
+            self.copy_or_pull_frame(id, frame)
+        };
         if handled && frame.frame_type == FrameType::Part {
             self.acknowledge_pieces_of_part(lane, frame);
         }

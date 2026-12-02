@@ -30,7 +30,8 @@ pub enum Purpose {
     Join,
     /// IK to another of our own devices, to sync.
     OwnDevice,
-    /// IK to a friend's device we have a live first session with: one more lane of its group (ADR 0018 § 6).
+    /// IK to a friend's device, or another of our own (own_lanes.rs), we have a live first session with: one more lane
+    /// of its group (ADR 0018 § 6).
     Lane,
 }
 
@@ -172,7 +173,12 @@ impl State {
             dial_key: Some(plan.dial_key.clone()),
             request_token: plan.request_token,
             attempt_key: plan.attempt_key.clone(),
-            race_name: if plan.purpose == Purpose::OwnDevice { plan.conversation.clone() } else { None },
+            // Another of our devices, or a lane to one (own_lanes.rs): the name the log knows it by.
+            race_name: if matches!(plan.purpose, Purpose::OwnDevice | Purpose::Lane) {
+                plan.conversation.clone()
+            } else {
+                None
+            },
             created_at: unix_now(),
             // The session that creates a friendship runs the code exchange: our XX request, or our IK callback.
             creates_friendship: plan.purpose == Purpose::Request

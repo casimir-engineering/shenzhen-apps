@@ -93,6 +93,9 @@ pub struct LaneGroup {
     tokens: [[u8; 16]; LANE_INDEX_MAX as usize],
     lanes: BTreeMap<u8, Lane>,
     events: Vec<LaneEvent>,
+    /// Both sides may open lanes (a group with one of the person's own devices): a lane the other side opened on a
+    /// one-lane route while ours there is being opened or live is admitted, so two dialed at once both stand.
+    crossed: bool,
 }
 
 impl std::fmt::Debug for LaneGroup {
@@ -119,7 +122,12 @@ impl LaneGroup {
         let mut lanes = BTreeMap::new();
         lanes.insert(0, Lane { id: first, route, live: true, outbound: false });
         let events = vec![LaneEvent::Up { lane: first, index: 0, route }];
-        Self { identity, odd: initiator, tokens, lanes, events }
+        Self { identity, odd: initiator, tokens, lanes, events, crossed: false }
+    }
+
+    /// See [`LaneGroup`]'s `crossed`: for a group whose both sides open lanes.
+    pub fn admit_crossed_lanes(&mut self) {
+        self.crossed = true;
     }
 
     pub fn identity(&self) -> &[u8; 32] {
@@ -170,7 +178,12 @@ impl LaneGroup {
         if self.lanes.contains_key(&found) {
             return Err(LaneRefusal::InUse);
         }
-        if self.route_taken(route) {
+        let taken = if self.crossed {
+            one_lane_only(route) && self.lanes.values().any(|l| l.route == route && !l.outbound)
+        } else {
+            self.route_taken(route)
+        };
+        if taken {
             return Err(LaneRefusal::Full);
         }
         self.lanes.insert(found, Lane { id: lane, route, live: false, outbound: false });

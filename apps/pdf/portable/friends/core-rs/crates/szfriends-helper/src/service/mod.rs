@@ -48,6 +48,7 @@ mod online;
 #[cfg(not(feature = "online"))]
 #[path = "online_off.rs"]
 mod online;
+mod own_lanes;
 pub(crate) mod pulls;
 mod radio_pace;
 pub mod reset;

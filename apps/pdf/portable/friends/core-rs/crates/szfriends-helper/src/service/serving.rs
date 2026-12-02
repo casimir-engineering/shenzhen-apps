@@ -34,13 +34,26 @@ pub struct Serving {
     pub(crate) logged: (Instant, u64),
     /// The blocks asked next, read and checked on a thread of their own (`again.rs`'s `pump_again`).
     pub(crate) reader: ReadAhead,
+    /// While it has blocks to send: since when, and the bytes sent then (`own_lanes.rs` weighs its rate by it).
+    pub(crate) busy_mark: Option<(Instant, u64)>,
 }
 
 impl Serving {
     pub fn new(serve: BlockServe, path: PathBuf, sync: bool, root: [u8; 32]) -> Self {
         let now = Instant::now();
         let reader = ReadAhead::new(Some(path), *serve.geometry());
-        Self { serve, sync, root, heard_at: now, shown: sync, started: now, sent_bytes: 0, logged: (now, 0), reader }
+        Self {
+            serve,
+            sync,
+            root,
+            heard_at: now,
+            shown: sync,
+            started: now,
+            sent_bytes: 0,
+            logged: (now, 0),
+            reader,
+            busy_mark: None,
+        }
     }
 
     /// The other side asked for blocks or acknowledged some.
