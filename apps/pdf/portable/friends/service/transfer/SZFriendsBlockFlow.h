@@ -53,6 +53,8 @@ typedef NS_ENUM(NSInteger, SZFriendsPartOutcome) {
 - (NSData *)missingBlocksBesidesPartial;
 // Blocks partly received now (at most SZFriendsBlocksInFlightMax).
 @property(nonatomic, readonly) NSUInteger partialCount;
+// Bytes that arrived in those blocks, not checked yet: progress between whole blocks on a slow route.
+@property(nonatomic, readonly) uint64_t partialArrivedBytes;
 - (NSData *)missingPieces;
 - (NSData *)takeArrivedPieces;
 @end

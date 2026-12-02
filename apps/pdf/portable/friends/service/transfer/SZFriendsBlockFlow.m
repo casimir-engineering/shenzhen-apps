@@ -197,6 +197,12 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
     return _partial.count;
 }
 
+- (uint64_t)partialArrivedBytes {
+    uint64_t bytes = 0;
+    for (SZFriendsPartialBlock *partial in _partial.allValues) bytes += partial.filled;
+    return bytes;
+}
+
 - (NSData *)missingBlocksBesidesPartial {
     SZFriendsBlockSet *wanted = [_complete copy];
     for (NSNumber *block in _partial) [wanted insert:block.unsignedIntValue];

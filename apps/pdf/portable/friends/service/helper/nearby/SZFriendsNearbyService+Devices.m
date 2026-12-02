@@ -217,6 +217,7 @@ NSString *SZFriendsDeviceIDForKey(NSData *deviceKey) {
     if (![engine requestFile:transferID error:NULL]) return @"internal";
     [self pumpSyncExchanges];
     [self scheduleReconsider]; // the computer holding it is dialed, nearby or online
+    [self reconsiderPulls];    // a live session with it starts the copy now, as the Rust helper does
     [self changed];
     return nil;
 }

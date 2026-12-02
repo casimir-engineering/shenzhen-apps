@@ -238,7 +238,11 @@ impl State {
                 pull.source_down(id, monotonic_now());
             }
             if current.holders.values().all(|h| h.out) {
-                self.pull_gives_up();
+                // No holder right now: the next session with one starts the copy again at once (the tick, or the
+                // session coming up). Waiting NOT_NOW here held it 5 s after every change of route, though nobody
+                // had refused it.
+                self.stop_pull();
+                return;
             }
         }
         self.drive_pull();
@@ -308,6 +312,6 @@ impl State {
     pub(crate) fn pull_fraction(&self, transfer: &str) -> Option<f64> {
         let current = self.pulls.current.as_ref().filter(|c| c.transfer_id == transfer)?;
         let size = current.copy_size();
-        Some(if size > 0 { current.copy.received_bytes() as f64 / size as f64 } else { 0.0 })
+        Some(if size > 0 { current.copy.arrived_bytes() as f64 / size as f64 } else { 0.0 })
     }
 }

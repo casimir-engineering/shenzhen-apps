@@ -439,9 +439,18 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     if (holder == nil) return;
     [current.holders removeObject:holder];
     [current.pull sourceDown:holder.source now:SZFriendsPullNow()];
+    // The session that replaced this one (a race lost, a better route) serves at once, with what arrived kept.
+    [self attachHolders];
     BOOL anyLeft = NO;
     for (SZFriendsPullHolder *other in current.holders) anyLeft |= !other.out;
-    if (!anyLeft) [self pullGivesUp];
+    if (!anyLeft) {
+        // No holder right now: the next session with one starts the copy again at once. Waiting SZFriendsPullNotNow
+        // here held it 5 s after every change of route (2026-12-02), though nobody had refused it.
+        [current.blockCopy pause];
+        self.pullCurrent = nil;
+        [self changed];
+        return;
+    }
     [self drivePull];
 }
 
@@ -460,7 +469,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
 - (BOOL)pullFractionOfTransfer:(NSString *)transferID fraction:(double *)fraction {
     SZFriendsPullCopy *current = self.currentPull;
     if (![current.transferID isEqualToString:transferID]) return NO;
-    if (fraction) *fraction = current.size > 0 ? (double)current.blockCopy.receivedBytes / (double)current.size : 0;
+    if (fraction) *fraction = current.size > 0 ? (double)current.blockCopy.arrivedBytes / (double)current.size : 0;
     return YES;
 }
 

@@ -253,6 +253,11 @@ static SZFriendsBlockSet *SZFriendsCopyRecheck(int fd, SZFriendsBlockGeometry ge
     return bytes;
 }
 
+- (uint64_t)arrivedBytes {
+    if (_assembly.leaves == nil) return 0;
+    return MIN(_size, self.receivedBytes + _assembly.partialArrivedBytes);
+}
+
 // A durability batch: the blocks, then the map's bitmap, both flushed.
 - (BOOL)flush {
     if (_mapFD < 0 || _unsynced.count == 0) return YES;

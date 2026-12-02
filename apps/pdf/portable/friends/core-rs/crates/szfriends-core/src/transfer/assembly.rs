@@ -133,6 +133,11 @@ impl BlockAssembly {
         self.complete.is_full()
     }
 
+    /// Bytes that arrived in blocks partly received now, not checked yet: progress between whole blocks.
+    pub fn partial_arrived_bytes(&self) -> u64 {
+        self.partial.values().map(|p| p.filled() as u64).sum()
+    }
+
     /// What to WANT: every block not complete.
     pub fn missing_ranges(&self) -> Vec<(u32, u32)> {
         let mut wanted = self.complete.clone();

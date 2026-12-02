@@ -250,11 +250,18 @@ impl BlockCopy {
         self.unreported.len()
     }
 
-    /// Bytes of the blocks here, for the item's progress.
+    /// Bytes of the blocks here, checked.
     pub fn received_bytes(&self) -> u64 {
         let Some(assembly) = &self.assembly else { return 0 };
         let geometry = assembly.geometry();
         assembly.complete().iter().map(|b| geometry.span(b).1 as u64).sum()
+    }
+
+    /// Those, and the bytes that arrived in blocks still missing some, for the item's progress: on a slow route a
+    /// block of 1 MiB takes a minute, and whole blocks alone held the item at 0% that long.
+    pub fn arrived_bytes(&self) -> u64 {
+        let Some(assembly) = &self.assembly else { return 0 };
+        (self.received_bytes() + assembly.partial_arrived_bytes()).min(self.size)
     }
 
     /// Blocks written since the last HAVE.

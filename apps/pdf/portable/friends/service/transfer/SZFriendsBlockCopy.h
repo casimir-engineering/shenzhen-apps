@@ -42,8 +42,11 @@ typedef NS_ENUM(NSInteger, SZFriendsCopyPart) {
 // Blocks written and not yet in a HAVE, and those blocks as packed pairs (taken).
 @property(nonatomic, readonly) NSUInteger unreportedCount;
 - (NSData *)takeHave;
-// Bytes of the blocks here, for the row's progress.
+// Bytes of the blocks here, checked.
 @property(nonatomic, readonly) uint64_t receivedBytes;
+// Those, and the bytes that arrived in blocks still missing some, for the row's progress: on a slow route a block of
+// 1 MiB takes a minute, and whole blocks alone held the row at 0% that long.
+@property(nonatomic, readonly) uint64_t arrivedBytes;
 // The whole file read back: its path when its tree is the announced one and its digest the known one (the map goes),
 // nil when it is not (the copy is deleted).
 - (nullable NSString *)finish;
