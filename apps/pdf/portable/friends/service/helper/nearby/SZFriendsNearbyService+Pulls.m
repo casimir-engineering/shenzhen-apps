@@ -248,7 +248,13 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
                 ![link.conversationID isEqualToString:current.friendConversation]) {
                 continue;
             }
-            if ([self againExchangeForLink:link] != nil) [found addObject:@[ link, @NO, link ]];
+            if ([self againExchangeForLink:link] == nil) continue;
+            [found addObject:@[ link, @NO, link ]];
+            // Its group's live lanes (+OwnLanes: one the pull asked for, or one a transfer opened) serve as holders of
+            // their own; a released helper answers on the session instead.
+            for (SZFriendsPeerLink *lane in link.blocks != nil ? link.lanes.allObjects : @[]) {
+                if (lane.live && !lane.closed) [found addObject:@[ lane, @NO, link ]];
+            }
         }
     }
     for (NSArray *entry in found) {
@@ -305,6 +311,9 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     NSData *wire = SZFriendsLinkBytesFromHex(current.transferID);
     for (SZFriendsPullHolder *holder in current.holders) {
         if (holder.out || holder.link == nil || holder.link.closed || wire == nil) continue;
+        // Not a lane that never served: a released helper answers a lane's ask on its session, and this helper took a
+        // HAVE on a friend's lane it serves nothing on for an error.
+        if (!holder.up && holder.head != holder.link) continue;
         for (SZFriendsFrame *frame in SZFriendsHaveFrames(wire, SZFriendsRange(0, blocks), [NSData data])) {
             [holder.link.channel sendFrame:frame];
         }
@@ -501,8 +510,8 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     SZFriendsPullHolder *holder = [self holderOfLink:link];
     if (holder == nil) return;
     if (holder.headTraceID != holder.traceID) {
-        SZFriendsHelperLog(@"pull: the %@ lane #%llu of own device #%llu left the pull",
-                           SZFriendsTraceRouteName(holder.route), (unsigned long long)holder.traceID,
+        SZFriendsHelperLog(@"pull: the %@ lane #%llu of %@ #%llu left the pull", SZFriendsTraceRouteName(holder.route),
+                           (unsigned long long)holder.traceID, holder.sync ? @"own device" : @"friend",
                            (unsigned long long)holder.headTraceID);
     }
     [current.holders removeObject:holder];
@@ -540,10 +549,10 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
 - (NSString *)holderLinesOfPull:(SZFriendsPullCopy *)current {
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     for (SZFriendsPullHolder *holder in current.holders) {
-        NSString *who = !holder.sync ? [NSString stringWithFormat:@"friend #%llu", (unsigned long long)holder.traceID]
-                        : holder.headTraceID == holder.traceID
-                            ? [NSString stringWithFormat:@"own device #%llu", (unsigned long long)holder.traceID]
-                            : [NSString stringWithFormat:@"own device #%llu lane #%llu",
+        NSString *kind = holder.sync ? @"own device" : @"friend";
+        NSString *who = holder.headTraceID == holder.traceID
+                            ? [NSString stringWithFormat:@"%@ #%llu", kind, (unsigned long long)holder.traceID]
+                            : [NSString stringWithFormat:@"%@ #%llu lane #%llu", kind,
                                                          (unsigned long long)holder.headTraceID,
                                                          (unsigned long long)holder.traceID];
         NSString *state = holder.out ? @" (out)" : !holder.up ? @" (asked)" : @"";
@@ -562,6 +571,14 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     SZFriendsPullCopy *current = self.currentPull;
     NSString *transferID = SZFriendsLinkHex([frame dataForTag:SZFriendsFieldID] ?: [NSData data]);
     return current != nil && [current.transferID isEqualToString:transferID] && [self holderOfLink:link] != nil;
+}
+
+- (NSArray<SZFriendsPeerLink *> *)pullFriendHeads {
+    NSMutableArray<SZFriendsPeerLink *> *heads = [NSMutableArray array];
+    for (SZFriendsPullHolder *holder in self.currentPull.holders) {
+        if (!holder.sync && holder.link != nil && holder.head == holder.link) [heads addObject:holder.link];
+    }
+    return heads;
 }
 
 - (NSArray<SZFriendsPeerLink *> *)pullOwnHeads {

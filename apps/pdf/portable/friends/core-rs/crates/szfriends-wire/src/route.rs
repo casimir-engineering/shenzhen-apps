@@ -31,6 +31,25 @@ impl RouteMethod {
             _ => Self::None,
         }
     }
+
+    /// The route's name in helper.log, as the Mac's helper writes it (`SZFriendsTraceRouteName`), so both logs read
+    /// alike side by side.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Lan => "LAN",
+            Self::PeerToPeerWifi => "PeerToPeerWiFi",
+            Self::Bluetooth => "Bluetooth",
+            Self::Internet => "Internet",
+            Self::Relay => "Relay",
+        }
+    }
+}
+
+impl std::fmt::Display for RouteMethod {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
 }
 
 /// The owner's order, which every comparison between routes uses: LAN, peer-to-peer Wi-Fi, Internet, Bluetooth,

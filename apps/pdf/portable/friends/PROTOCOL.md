@@ -1587,6 +1587,15 @@ client capability.
   (the sender no longer has it, or it changed), with today's words and Try again.
 - **Getting a file again and copies from the person's own computers** (§ Getting a file again, § Devices) resume from
   the blocks they already have in the same way: "Copying from Mei Lin · 90%" carries on at 90 %.
+- **Lanes for pulls** ([ADR 0025](docs/adr/0025-lanes-for-pulls.md); helpers only, nothing for views). When Download
+  here or Get again moves under 4 MB/s, the pulling helper dials a lane on another route beside the session: Bluetooth
+  to another of the person's devices, or a friend's lane by ADR 0018 § 6's rules (never the relay beside a direct
+  route, one lane on Bluetooth or the relay, direct Wi-Fi only under ADR 0022). With an own device either side dials,
+  Bluetooth only; the group is the sync session's (same Lane token, the lane authenticates as that device), lanes
+  crossing on a one-lane route are both admitted, and the group ends with the sync session. Each lane is a holder of
+  its own in the pull. WANT BLOCKS asked on a lane is served on it, and its BLOCKS FOLLOW or NONE, HASHES, PARTs and
+  HAVEs stay on that lane; every other frame is handled as on the session. The side that dialled closes the lane after
+  30 s unused. Progress by route shows the lane's route as any other (`routes`, `segments`).
 - **Wi-Fi Direct boost** ([ADR 0019](docs/adr/0019-wifi-direct-boost.md), under the rule of
   [ADR 0022](docs/adr/0022-direct-wifi-only-off-wifi.md)). When the two devices met only over Bluetooth, are not on the
   same network, each is on no Wi-Fi network or is a phone on mobile data, and the file would take at least 20 s longer
@@ -2854,6 +2863,7 @@ follows. Every path in the code that exists only for a protocol 1 peer carries t
 | Piece HAVEs on Bluetooth copies (ADR 0018 § 3) | The Rust helper names no pieces for a copy or a pull (the Mac's helper always did) | Every helper names the pieces each PART completes, on Bluetooth, to a peer that sets bit 3 | Sends piece HAVEs to it (a protocol 1 peer sets bit 3 and reads Pieces); serving a copy to a protocol 1 Rust helper over Bluetooth, hears none within 1 s and leaves that link unpaced, as before the pace |
 | Bluetooth dial between a Mac and an Android phone | The Mac dials at once; the phone dials with 27-byte packets | The phone asks for full-size packets and the 2M PHY before the channel opens; the Mac waits 8 s for a phone whose last session here set bit 8 | A Mac dials a protocol 1 phone at once (its own dial is faster than that phone's); a protocol 2 phone and a protocol 1 Mac may both dial, and the race keeps one session |
 | Copies between one person's computers (ADR 0023) | A computer pulls files up to 25 MB, and You files of any size, by itself | Nothing copies until the person presses Download here on that computer | Serves every pull the protocol 1 computer makes, as before; pulls nothing from it until Download here. No bit: a copy is always the receiver's request |
+| Lanes for pulls (ADR 0025) | No lane with an own device; Get again only on the session (so too the protocol 2 releases up to 26.11.29-1) | The puller dials a lane when the pull is slow; WANT BLOCKS on a lane is served there | Its CLOSE `lane refused` leaves an own-device copy on the sync session; it serves an AGAIN WANT BLOCKS on a lane as the session's, which the pull counts as the session's; no stop HAVE goes to a lane that never came up |
 
 ## Changing this protocol
 

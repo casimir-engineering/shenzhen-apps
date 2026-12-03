@@ -28,6 +28,29 @@ pub(crate) fn short(conversation: &str) -> &str {
     conversation.get(..8).unwrap_or(conversation)
 }
 
+/// "seen on [LAN, Bluetooth], live LAN; notes": the routes line, as the Mac's helper writes it.
+pub(crate) fn routes_line(sighted: &[RouteMethod], live: RouteMethod, notes: &[String]) -> String {
+    let seen: Vec<&str> = sighted.iter().map(|r| r.name()).collect();
+    let notes = if notes.is_empty() { String::new() } else { format!("; {}", notes.join("; ")) };
+    format!("seen on [{}], live {live}{notes}", seen.join(", "))
+}
+
+/// A link's purpose as both helpers log it (`SZFTracePurposeName`): a lane by the purpose of its group's first
+/// session (a friend's, or one of our own devices').
+pub(crate) fn purpose_name(purpose: Purpose, own: bool) -> &'static str {
+    match purpose {
+        Purpose::Incoming => "Incoming",
+        Purpose::Friend => "Friend",
+        Purpose::Browse => "Browse",
+        Purpose::Request => "Request",
+        Purpose::ById => "ByID",
+        Purpose::Join => "Join",
+        Purpose::OwnDevice => "OwnDevice",
+        Purpose::Lane if own => "OwnDevice",
+        Purpose::Lane => "Friend",
+    }
+}
+
 /// Who a link is with: a friend's conversation, another of our devices, or nobody known yet.
 pub(crate) fn who(purpose: Purpose, conversation: Option<&str>) -> String {
     match (purpose, conversation) {
@@ -152,13 +175,25 @@ impl Trace {
 }
 
 impl State {
-    /// A dial started, could not start, or got no stream.
+    /// A lane's group's first session's conversation (a friend's lane has none of its own), as the log names who.
+    fn head_conversation(&self, id: u64) -> Option<String> {
+        let head = self.head_of(id);
+        (head != id).then(|| self.sessions.map.get(&head)).flatten().and_then(|s| s.conversation.clone())
+    }
+
+    /// A dial started, could not start, or got no stream: "dial own device via Bluetooth (OwnDevice, lane of #3):
+    /// opening a lane", word for word as the Mac's helper writes it; the dial's number, when given, ends the line.
     pub(crate) fn trace_dial(&mut self, plan: &DialPlan, dial: Option<u64>, what: &str) {
-        let who = who(plan.purpose, plan.conversation.as_deref());
-        let number = dial.map_or(String::new(), |d| format!(" #{d}"));
+        // A friend's lane is dialed with no conversation of its own: its first session's.
+        let head_conversation =
+            plan.lane.and_then(|(head, _)| self.sessions.map.get(&head)).and_then(|s| s.conversation.clone());
+        let who = who(plan.purpose, plan.conversation.as_deref().or(head_conversation.as_deref()));
+        let purpose = purpose_name(plan.purpose, who == "own device");
         let probe = if plan.probe { ", probe" } else { "" };
-        let line = format!("dial{number} {who} via {:?} ({:?}{probe}): {what}", plan.route, plan.purpose);
-        let key = format!("dial|{who}|{:?}|{:?}", plan.route, plan.purpose);
+        let lane = plan.lane.map_or(String::new(), |(head, _)| format!(", lane of #{head}"));
+        let number = dial.map_or(String::new(), |d| format!(" (dial #{d})"));
+        let line = format!("dial {who} via {} ({purpose}{probe}{lane}): {what}{number}", plan.route);
+        let key = format!("dial|{who}|{}|{purpose}", plan.route);
         self.nearby.trace.say(&key, line);
     }
 
@@ -166,7 +201,8 @@ impl State {
     pub(crate) fn trace_up(&mut self, id: u64) {
         let Some(s) = self.sessions.map.get(&id) else { return };
         let meta = &s.meta;
-        let mut who = who(meta.purpose, s.conversation.as_deref().or(meta.race_name.as_deref()));
+        let head = self.head_conversation(id);
+        let mut who = who(meta.purpose, s.conversation.as_deref().or(meta.race_name.as_deref()).or(head.as_deref()));
         if !s.channel.is_initiator() && s.conversation.is_none() && meta.race_name.is_none() {
             // Someone dialed us: who they are is known once their handshake is, before the session is attached. A
             // phone in the background, which cannot scan, is reached only this way.
@@ -189,9 +225,11 @@ impl State {
             1
         };
         let aes = if s.channel.aes_session() { ", AES session" } else { "" };
+        let head = self.head_of(id);
+        let (kind, of) = if head != id { ("lane", format!("lane of #{head}, ")) } else { ("session", String::new()) };
         let line = format!(
-            "session up #{id} ({:?}, {:?}, {side}) {who}: Friends protocol {protocol}{aes}",
-            meta.purpose,
+            "{kind} up #{id} ({}, {}, {side}) {who}: {of}Friends protocol {protocol}{aes}",
+            purpose_name(meta.purpose, who.starts_with("own device")),
             meta.race_route(&s.channel)
         );
         self.nearby.trace.say(&format!("up|{who}"), line);
@@ -205,18 +243,19 @@ impl State {
         conversation: Option<&str>,
         error: Option<&SessionError>,
     ) {
-        let who = who(meta.purpose, conversation.or(meta.race_name.as_deref()));
+        let head = self.head_conversation(id);
+        let who = who(meta.purpose, conversation.or(meta.race_name.as_deref()).or(head.as_deref()));
         let live = match meta.live_at {
             Some(at) => format!("live {:.1} s", unix_now() - at),
             None => "handshaking".to_owned(),
         };
         let line = format!(
-            "session ended #{id} (purpose {:?}, route {:?}, {live}) {who}: {}",
+            "session ended #{id} (purpose {:?}, route {}, {live}) {who}: {}",
             meta.purpose,
             meta.dialed_route,
             end_text(error, meta.our_close)
         );
-        self.nearby.trace.say(&format!("end|{who}|{:?}", meta.dialed_route), line);
+        self.nearby.trace.say(&format!("end|{who}|{}", meta.dialed_route), line);
     }
 
     /// The session race for a conversation, and what came of it.
@@ -224,7 +263,7 @@ impl State {
         let describe = |state: &State, link: u64| -> String {
             state.sessions.map.get(&link).map_or(format!("#{link}"), |s| {
                 let side = if s.channel.is_initiator() { "ours" } else { "theirs" };
-                format!("#{link} ({:?}, {side})", s.meta.race_route(&s.channel))
+                format!("#{link} ({}, {side})", s.meta.race_route(&s.channel))
             })
         };
         let conversation = self.sessions.map.get(&id).and_then(|s| s.conversation.clone()).unwrap_or_default();
@@ -282,7 +321,7 @@ impl State {
             let seconds = unix_now() - run.started;
             let moved = done.saturating_sub(run.from);
             let line = format!(
-                "transfer {} {} friend {} via {:?} #{id}: {outcome} after {seconds:.1} s, {moved} of {} bytes this run, \
+                "transfer {} {} friend {} via {} #{id}: {outcome} after {seconds:.1} s, {moved} of {} bytes this run, \
                  average {}",
                 short(&transfer),
                 if run.outgoing { "to" } else { "from" },
@@ -305,7 +344,7 @@ impl State {
             let record = self.store.transfer(&transfer).ok().flatten();
             let (size, from) = record.as_ref().map_or((0, 0), |r| (r.size, r.verified_bytes));
             let line = format!(
-                "transfer {} {} friend {} via {:?} #{id}: started at {from} of {size} bytes",
+                "transfer {} {} friend {} via {} #{id}: started at {from} of {size} bytes",
                 short(&transfer),
                 if outgoing { "to" } else { "from" },
                 short(&conversation),
@@ -368,7 +407,7 @@ impl State {
             let waiting = self.has_deliverable(&person)
                 || !self.store.unfinished_incoming_transfers(&person.conversation_id).unwrap_or_default().is_empty();
             match live_route {
-                Some(route) if !is_better(RouteMethod::Internet, route) => not.push(format!("{c} (live on {route:?})")),
+                Some(route) if !is_better(RouteMethod::Internet, route) => not.push(format!("{c} (live on {route})")),
                 _ if !waiting => not.push(format!("{c} (nothing waiting)")),
                 _ => asked.push(c),
             }
@@ -400,9 +439,7 @@ impl State {
     pub(crate) fn trace_online_stream(&mut self, friend: &[u8; 32], route: RouteMethod, initiator: bool) {
         let who = self.online_who(friend);
         let side = if initiator { "we start the handshake" } else { "they start it" };
-        self.nearby
-            .trace
-            .say(&format!("online|stream|{who}"), format!("online stream with {who} via {route:?}: {side}"));
+        self.nearby.trace.say(&format!("online|stream|{who}"), format!("online stream with {who} via {route}: {side}"));
     }
 
     fn online_who(&self, key: &[u8; 32]) -> String {

@@ -157,6 +157,8 @@ NSData *_Nullable SZFriendsLinkBytesFromHex(NSString *_Nullable hex); // nil unl
 @property(nonatomic, strong, nullable) SZFriendsLaneGroup *ownLanes;
 @property(nonatomic) double ownLaneDialedAt;
 @property(nonatomic) double ownLaneUsedAt;
+// A friend's group: the lanes this side dialed for a pull (+OwnLanes closes them once no copy uses them).
+@property(nonatomic, strong, nullable) NSMutableIndexSet *pullLaneSerials;
 @property(nonatomic) BOOL pumpScheduled;
 // Chunk pacing (SZFriendsHelperTestHooks.chunkBytesPerSecond): bytes handed out since paceStart.
 @property(nonatomic) CFAbsoluteTime paceStart;

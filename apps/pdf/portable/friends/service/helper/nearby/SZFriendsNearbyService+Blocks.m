@@ -244,6 +244,7 @@ uint64_t SZFriendsTakeLaneSerial(void) {
         if (route != SZFriendsRouteMethodNone) head.ownLaneDialedAt = NSProcessInfo.processInfo.systemUptime;
         return;
     }
+    [head.pullLaneSerials removeIndex:(NSUInteger)serial];
     [head.blocks laneDown:serial];
 }
 
@@ -286,6 +287,11 @@ uint64_t SZFriendsTakeLaneSerial(void) {
 // Peer-to-peer Wi-Fi only under the owner's rule (ADR 0022, +PeerToPeer): the lane is dialed once the friend shows up
 // there.
 - (BOOL)openLaneOfLink:(SZFriendsPeerLink *)head route:(SZFriendsRouteMethod)route {
+    return [self openLaneOfLink:head route:route serial:NULL];
+}
+
+// The same, with the lane's id in its group (`*serial`) when one is dialed (+OwnLanes: a pull's lane to a friend).
+- (BOOL)openLaneOfLink:(SZFriendsPeerLink *)head route:(SZFriendsRouteMethod)route serial:(nullable uint64_t *)reserved {
     SZFriendsPersonRecord *person = [self.services.store personWithConversationID:head.conversationID];
     if (head.closed || person.staticKey == nil || person.identityKey == nil) return NO;
     BOOL peerToPeer = route == SZFriendsRouteMethodPeerToPeerWiFi;
@@ -327,7 +333,10 @@ uint64_t SZFriendsTakeLaneSerial(void) {
             plan.laneSerial = serial;
             // Pinned when it is not the sighting's best route (peer-to-peer Wi-Fi beside the LAN).
             if (route != sighting.route) plan.laneRoute = route;
-            if ([self dial:plan]) return YES;
+            if ([self dial:plan]) {
+                if (reserved) *reserved = serial;
+                return YES;
+            }
             [head.blocks laneDown:serial];
             return NO;
         }

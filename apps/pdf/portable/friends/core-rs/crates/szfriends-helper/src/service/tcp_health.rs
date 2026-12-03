@@ -63,7 +63,7 @@ impl State {
             let Some(schedule) = self.sessions.groups.schedules.get_mut(&head) else { continue };
             for v in schedule.scheduler.take_verdicts() {
                 log!(
-                    "lane {} on {:?} {}: the group moved {:.1} MB/s before it, {:.1} MB/s with it",
+                    "lane {} on {} {}: the group moved {:.1} MB/s before it, {:.1} MB/s with it",
                     v.lane,
                     v.route,
                     if v.kept { "helps, kept" } else { "did not help, closed" },

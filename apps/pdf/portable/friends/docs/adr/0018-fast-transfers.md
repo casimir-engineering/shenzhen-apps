@@ -9,7 +9,7 @@ schema change), the transfer engine in both helpers (Objective-C `service/transf
 contract: PROTOCOL.md § Fast transfers. Measurements, every idea weighed and the work packages: the journal,
 `portable/docs/journals/shenzhen-friends/2026-10-29-fast-transfers.md`. Amended by ADR 0020 (the relay, last resort
 only): the relay takes no block while a direct lane reaches the peer, gives back what it holds when one comes up, and a
-transfer's leaves go on the best-ranked lane.
+transfer's leaves go on the best-ranked lane. Amended by ADR 0025 (lanes for pulls): § 6 and § 9.6 below.
 
 ## Context
 
@@ -228,6 +228,10 @@ room (LAN, direct Wi-Fi, 10 GbE, a fast Internet path). Never more than one on t
 their own cipher state and thread, which is how one transfer uses several cores. Data channels in one peer connection
 share one SCTP association and so one congestion controller: more of them add cores, not shares of the path.
 
+**Amended by ADR 0025.** The sync session with another of the person's devices forms a group too (Bluetooth lanes
+only, either side dials, crossed lanes admitted, no promotion), and a pull dials lanes to its holders; WANT BLOCKS
+asked on a lane is served on that lane, and its answers, HASHES, PARTs and HAVEs stay on it.
+
 ### 7. Scheduling across lanes and the congestion-control choice
 
 The scheduler's unit is a **slice**: 256 KiB, a quarter of a 1 MiB block (16 pieces, § 3); "block" below means a
@@ -408,7 +412,9 @@ Each with its cost and benefit; the journal keeps the full list, including those
    The receiver drives § 7's scheduler with each holder as a lane (`transfer/pull.rs`): a block it gives a holder is
    asked of it (WANT BLOCKS), a block that completes is credited to the holder whose part completed it, a copy the
    scheduler cancels is reported to that holder in a HAVE, and a holder that leaves gives its blocks back. Every
-   holder must announce the same root in BLOCKS FOLLOW. Nothing new on the wire.
+   holder must announce the same root in BLOCKS FOLLOW. Nothing new on the wire. Amended by ADR 0025: when the
+   scheduler asks for a lane, the puller dials one (Bluetooth to an own device, by § 6's rules to a friend), and each
+   live lane of a holder's group is a holder of its own.
 7. **Apple's peer-to-peer Wi-Fi (kept, tuned in WP3).** AWDL is already used where available. It shares the radio with
    the infrastructure network by time-slicing, so a lane on each rarely beats one: the scheduler measures, and an AWDL
    lane is opened beside a LAN lane only when the LAN lane is below 25 MB/s. Wi-Fi Aware on iPhone and Android is noted

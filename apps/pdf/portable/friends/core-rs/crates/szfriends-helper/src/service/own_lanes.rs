@@ -1,15 +1,22 @@
-//! Lanes with the person's own devices (ADR 0018 § 6 and § 9.6): the sync session with another of the person's
-//! devices forms a group like a friend's first session (`lanes.rs`, `nearby/own.rs`), and a copy pulled over a slow
-//! route gets a Bluetooth lane beside it. Either side dials it: the puller when its pull's scheduler asks for
-//! Bluetooth (its holders measure under 4 MB/s together), the holder when its serve moves under 4 MB/s for 3 s, as one
-//! may see the other on Bluetooth when the other cannot (a phone's scans are held in the background while its
+//! Lanes that carry copies (ADR 0018 § 6 and § 9.6). With the person's own devices: the sync session with another of
+//! the person's devices forms a group like a friend's first session (`lanes.rs`, `nearby/own.rs`), and a copy pulled
+//! over a slow route gets a Bluetooth lane beside it. Either side dials it: the puller when its pull's scheduler asks
+//! for Bluetooth (its holders measure under 4 MB/s together), the holder when its serve moves under 4 MB/s for 3 s, as
+//! one may see the other on Bluetooth when the other cannot (a phone's scans are held in the background while its
 //! advertising goes on). Bluetooth only, to where the device is seen on it; never the session race, never the sync.
 //!
-//! On such a lane a copy's own frames are the lane's: blocks asked there (SYNC WANT BLOCKS) are served there, by a serve
-//! known by the lane, and its HAVEs reach that serve; the answer (BLOCKS FOLLOW or NONE), HASHES and PARTs that come
-//! there are the lane's holder's, which the pull counts as a holder of its own. Everything else on it is handled as
-//! on the sync session. The side that dialed a lane closes it once no pull and no serve used it for 30 s; the
-//! session's end ends its lanes. A released helper refuses such a lane (CLOSE `LaneRefused`).
+//! With a friend (Get again, a pull from the friend who sent the file): the puller acts on its pull's lane requests
+//! by the friends' lane rules (`lanes.rs`'s `open_lane`: where the friend's device is seen, never the relay, one lane
+//! on Bluetooth, direct Wi-Fi only under ADR 0022), and the group's live lanes join the pull as holders of their own.
+//! The friend's helper serves AGAIN WANT BLOCKS asked on a lane there; a released helper answers on the session
+//! instead, which the pull takes as the session's answer, so the copy still finishes there.
+//!
+//! On such a lane a copy's own frames are the lane's: blocks asked there (SYNC or AGAIN WANT BLOCKS) are served there,
+//! by a serve known by the lane, and its HAVEs reach that serve; the answer (BLOCKS FOLLOW or NONE), HASHES and PARTs
+//! that come there are the lane's holder's, which the pull counts as a holder of its own. Everything else on it is
+//! handled as on the first session. The side that dialed a lane for a copy closes it once no pull and no serve used
+//! it for 30 s (a friend's lane, also while no file moves by blocks in the group); the first session's end ends its
+//! lanes. A released helper refuses an own-device lane (CLOSE `LaneRefused`).
 
 use std::time::{Duration, Instant};
 
@@ -35,14 +42,14 @@ impl State {
         self.sessions.groups.by_head.get(&head).and_then(|g| g.device)
     }
 
-    /// A frame on `lane` of an own-device group whose first session is `head`: `true` when it was the lane's own (a
-    /// copy asked, answered or served there); `false` hands it to the session as any lane's frame.
-    pub(crate) fn own_lane_frame(&mut self, head: u64, lane: u64, frame: &Frame) -> bool {
-        if self.own_group_device(head).is_none() {
-            return false;
-        }
+    /// A frame on `lane` of the group whose first session is `head`: `true` when it was the lane's own (a copy asked,
+    /// answered or served there); `false` hands it to the first session as any lane's frame.
+    pub(crate) fn copy_lane_frame(&mut self, head: u64, lane: u64, frame: &Frame) -> bool {
+        let Some(group) = self.sessions.groups.by_head.get(&head) else { return false };
+        let own = group.device.is_some();
         match frame.frame_type {
-            FrameType::Sync => self.own_device_frame_via(head, lane, frame),
+            FrameType::Sync if own => self.own_device_frame_via(head, lane, frame),
+            FrameType::Again if !own => self.again_frame_via(head, lane, frame),
             FrameType::Have => {
                 let Some(transfer) = frame.get(tag::ID).map(hex) else { return false };
                 self.again.serving.contains_key(&(lane, transfer)) && self.again_block_frame(lane, frame)
@@ -56,13 +63,35 @@ impl State {
     }
 
     /// The running pull's scheduler asked for a lane on `route`: a Bluetooth lane to each of the person's own devices
-    /// that holds the file and has none. Other routes are not opened for own devices.
+    /// that holds the file and has none (other routes are not opened for own devices), and to the friend's device it
+    /// is pulled from, a lane on that route by the friends' rules (`open_lane`).
     pub(crate) fn pull_wants_lane(&mut self, route: RouteMethod) {
-        if route != RouteMethod::Bluetooth {
-            return;
-        }
-        for head in self.pulls.own_heads() {
-            self.open_own_lane(head, "the pull's holders move under 4 MB/s");
+        for (head, own) in self.pulls.holder_heads() {
+            if own {
+                if route == RouteMethod::Bluetooth {
+                    self.open_own_lane(head, "the pull's holders move under 4 MB/s");
+                }
+                continue;
+            }
+            let who = self
+                .sessions
+                .map
+                .get(&head)
+                .and_then(|s| s.conversation.as_deref())
+                .map_or("friend".to_owned(), |c| format!("friend {}", super::nearby::short(c)));
+            // The Mac's helper's words for a lane the scheduler asks for (`-traceLaneWanted:`).
+            let what = match self.open_lane_id(head, route) {
+                Some(lane) => {
+                    if let Some(group) = self.sessions.groups.by_head.get_mut(&head) {
+                        group.copy_lanes.insert(lane);
+                    }
+                    "dialling a lane for the pull".to_owned()
+                }
+                None => "not dialled: not seen on that route, a lane there already, or dialled within 10 s".to_owned(),
+            };
+            self.nearby
+                .trace
+                .say(&format!("lane|{who}|{route}"), format!("lane wanted {who} via {route} beside #{head}: {what}"));
         }
     }
 
@@ -135,13 +164,20 @@ impl State {
         self.nearby.trace.say(&format!("lane|{who}"), line);
     }
 
-    /// A lane of an own-device group, for the log.
-    pub(crate) fn trace_own_lane(&mut self, lane: u64, what: &str) {
+    /// A lane that carries copies (an own device's or a friend's), for the log.
+    pub(crate) fn trace_copy_lane(&mut self, lane: u64, what: &str) {
         let head = self.head_of(lane);
         let route = self.sessions.groups.route_of(head, lane).unwrap_or(RouteMethod::None);
-        let who =
-            self.own_group_device(head).map_or("own device".to_owned(), |d| format!("own device {}", &hex(&d)[..8]));
-        log!("lane #{lane} ({route:?}) of {who}, session #{head}: {what}");
+        let who = match self.own_group_device(head) {
+            Some(d) => format!("own device {}", &hex(&d)[..8]),
+            None => self
+                .sessions
+                .map
+                .get(&head)
+                .and_then(|s| s.conversation.as_deref())
+                .map_or("friend".to_owned(), |c| format!("friend {}", super::nearby::short(c))),
+        };
+        log!("lane #{lane} ({route}) of {who}, session #{head}: {what}");
     }
 
     /// Four times a second at most: serves on a slow route ask for a Bluetooth lane, and lanes nobody uses close.
@@ -182,28 +218,43 @@ impl State {
             let rate = serving.sent_bytes.saturating_sub(bytes) as f64 / elapsed.as_secs_f64();
             serving.busy_mark = Some((now, serving.sent_bytes));
             if rate < BLUETOOTH_HELPS_BELOW {
-                self.open_own_lane(key.0, &format!("serving {:.0} KB/s on {route:?}", rate / 1e3));
+                self.open_own_lane(key.0, &format!("serving {:.0} KB/s on {route}", rate / 1e3));
             }
         }
     }
 
-    /// Lanes this side dialed to the person's devices close once no pull and no serve used them for 30 s.
+    /// Lanes this side dialed to the person's devices, or to a friend's for a pull, close once no pull and no serve
+    /// used them for 30 s (a friend's, also while no file moves by blocks in the group).
     fn close_idle_own_lanes(&mut self, now: Instant) {
-        let heads: Vec<u64> =
-            self.sessions.groups.by_head.iter().filter(|(_, g)| g.device.is_some()).map(|(h, _)| *h).collect();
+        let heads: Vec<u64> = self
+            .sessions
+            .groups
+            .by_head
+            .iter()
+            .filter(|(_, g)| g.device.is_some() || !g.copy_lanes.is_empty())
+            .map(|(h, _)| *h)
+            .collect();
         let mut idle = Vec::new();
         for head in heads {
-            let lanes: Vec<u64> = self.sessions.groups.by_head[&head]
+            let group = &self.sessions.groups.by_head[&head];
+            let own = group.device.is_some();
+            // A friend's group: only the lanes dialed for a pull, and not while a file moves by blocks either way.
+            let transfers = self
+                .sessions
+                .map
+                .get(&head)
+                .is_some_and(|s| !own && (!s.block_senders.is_empty() || !s.block_receivers.is_empty()));
+            let lanes: Vec<u64> = group
                 .lanes
                 .live()
                 .map(|(lane, ..)| lane)
-                .filter(|lane| *lane != head)
+                .filter(|lane| *lane != head && (own || group.copy_lanes.contains(lane)))
                 .filter(|lane| {
                     self.sessions.map.get(lane).is_some_and(|s| s.channel.is_initiator() && s.meta.our_close.is_none())
                 })
                 .collect();
             for lane in lanes {
-                let used = self.pulls.holds(lane) || self.again.serving.keys().any(|(on, _)| *on == lane);
+                let used = transfers || self.pulls.holds(lane) || self.again.serving.keys().any(|(on, _)| *on == lane);
                 let group = self.sessions.groups.by_head.get_mut(&head).expect("listed");
                 let at = group.used_at.entry(lane).or_insert(now);
                 if used {
@@ -214,7 +265,7 @@ impl State {
             }
         }
         for lane in idle {
-            self.trace_own_lane(lane, "closed: no copy used it for 30 s");
+            self.trace_copy_lane(lane, "closed: no copy used it for 30 s");
             self.close(lane, CloseReason::Normal);
         }
     }

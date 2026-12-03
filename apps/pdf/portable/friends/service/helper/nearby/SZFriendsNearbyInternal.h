@@ -474,6 +474,10 @@ void SZFriendsNearbyRecordEvent(SZFriendsStore *store, NSString *eventKind, NSSt
 - (void)joinLane:(SZFriendsPeerLink *)link toHead:(SZFriendsPeerLink *)head;
 // The scheduler asks for a lane on `route` beside `head`: dialed when the friend is sighted there (+Blocks); NO if not.
 - (BOOL)openLaneOfLink:(SZFriendsPeerLink *)head route:(SZFriendsRouteMethod)route;
+// The same, with the dialed lane's id in its group in `*serial`.
+- (BOOL)openLaneOfLink:(SZFriendsPeerLink *)head
+                 route:(SZFriendsRouteMethod)route
+                serial:(nullable uint64_t *)serial;
 // The head is closing while lanes live (ADR 0018 § 6: the group goes on): its lowest live lane takes the group, as the
 // link to adopt in its place; nil when none can (the caller ends the group as before).
 - (nullable SZFriendsPeerLink *)handOverGroupOfLink:(SZFriendsPeerLink *)head;
@@ -496,9 +500,12 @@ uint64_t SZFriendsTakeLaneSerial(void);
 // A frame on `lane` of an own-device group: YES when it was the lane's own (a copy asked, answered or served there);
 // NO hands it to the head as any lane's frame.
 - (BOOL)ownLane:(SZFriendsPeerLink *)lane receivedFrame:(SZFriendsFrame *)frame;
+// The same on a lane of a friend's group (Get again pulled on lanes): AGAIN WANT BLOCKS served there, a holder's answer,
+// HASHES and PARTs there the lane's, HAVEs to the serve on the lane.
+- (BOOL)friendLane:(SZFriendsPeerLink *)lane receivedFrame:(SZFriendsFrame *)frame;
 // The running pull's scheduler asked for a lane on `route`.
 - (void)pullWantsLane:(SZFriendsRouteMethod)route;
-// A lane of an own-device group, for the log.
+// A lane that carries copies (an own device's or a friend's), for the log.
 - (void)traceOwnLane:(SZFriendsPeerLink *)lane what:(NSString *)what;
 @end
 

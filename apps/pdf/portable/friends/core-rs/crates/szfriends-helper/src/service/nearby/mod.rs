@@ -54,6 +54,7 @@ use szfriends_core::wire::Fields;
 pub use by_id::AnswerAttestation;
 pub(crate) use facts::view_route;
 pub use links::{LinkMeta, Purpose};
+pub(crate) use trace::short;
 
 use super::{Input, State};
 use crate::nearby::{Adapter, Event};

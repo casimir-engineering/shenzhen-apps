@@ -58,6 +58,10 @@ void SZFriendsRemoveCopy(NSString *path);
 // The same checks as a WANT's (one file at a time, -servePath): the path to serve and its size, marked as the file
 // being served; nil after answering NONE.
 - (nullable NSString *)beginServingBlocks:(NSString *)transferID size:(uint64_t *)size;
+// The same without answering: nil with `*answer` set, for blocks asked on a lane of the session, answered there.
+- (nullable NSString *)beginServingBlocks:(NSString *)transferID
+                                     size:(uint64_t *)size
+                                   answer:(SZFriendsAgainAnswer *)answer;
 // A file served by blocks is done (every block acknowledged, or the serve ended): another may be served at once.
 - (void)finishedServing:(NSString *)transferID;
 // NONE for that file (0 not here, 1 not now).

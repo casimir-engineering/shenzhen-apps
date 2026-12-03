@@ -38,6 +38,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)pullHolderLink:(SZFriendsPeerLink *)link sentFrame:(SZFriendsFrame *)frame;
 // The sync sessions with our own devices that hold the file being pulled (not their lanes).
 - (NSArray<SZFriendsPeerLink *> *)pullOwnHeads;
+// The sessions with the friend the file is pulled from (not their lanes).
+- (NSArray<SZFriendsPeerLink *> *)pullFriendHeads;
 @end
 
 // Get again and own-device copies served by blocks (ADR 0018 § 4; SZFriendsNearbyService+Copies.m).
@@ -51,11 +53,15 @@ NS_ASSUME_NONNULL_BEGIN
                   shift:(uint8_t)shift
                  ranges:(NSData *)ranges
                    sync:(BOOL)sync;
+// A file served by blocks on this link is done or given up (its session or lane ended, every block acknowledged).
+- (void)endServe:(NSString *)transferID onLink:(SZFriendsPeerLink *)link;
 // A HAVE for a file served by blocks on this link: YES when it was one.
 - (BOOL)link:(SZFriendsPeerLink *)link receivedCopyHave:(SZFriendsFrame *)frame;
 // HASHES or a PART of a file this side copies by blocks on this link (Get again, or from another of our devices): YES
 // when it was one.
 - (BOOL)link:(SZFriendsPeerLink *)link receivedCopyFrame:(SZFriendsFrame *)frame;
+// A friend's AGAIN WANT BLOCKS that came on `lane` of their group: served there, or NONE there.
+- (void)lane:(SZFriendsPeerLink *)lane againWantBlocks:(NSString *)transferID shift:(uint8_t)shift ranges:(NSData *)ranges;
 // Copies served on the sync session with one of our devices, off Bluetooth, that had blocks to send for
 // SZFriendsOwnLaneServeWeighedOver and moved under 4 MB/s over it: (that session, why) each (+OwnLanes asks for a lane).
 - (NSArray<NSArray *> *)ownCopiesServedSlowly:(double)now;
