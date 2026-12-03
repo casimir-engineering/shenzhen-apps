@@ -488,7 +488,12 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     double fraction = file ? file.fraction : [facts.youCopying[transferID] doubleValue];
     long percent = MIN(100L, MAX(0L, (long)floor(fraction * 100.0)));
     values[@"percent"] = [NSString stringWithFormat:@"%ld", percent];
-    if (file != nil && !file.fetching) {
+    if (you && item.changedSinceSent && !(file != nil && file.fetching)) {
+        // Here, changed since it was sent: it opens here, and the line says what changed rather than where else it is.
+        state = @"delivered";
+        status = [s text:@"you.transfer.status.changed"];
+        actions = transfer[@"actions"] ?: @[];
+    } else if (file != nil && !file.fetching) {
         state = @"on_device";
         status = [s text:@"transfer.status.on_device" values:values];
         actions = @[ [self action:@"fetch_from_device" label:[s text:@"transfer.action.fetch"] style:@"primary"] ];

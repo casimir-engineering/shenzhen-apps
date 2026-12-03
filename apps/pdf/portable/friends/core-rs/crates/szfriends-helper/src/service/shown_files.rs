@@ -1,8 +1,8 @@
 //! Files the open conversations show, watched (`SZFriendsFileWatch.m`): a file received here, a copy from another
-//! device, or the file one was sent from, moved, deleted or put back changes what its item says ("Moved or deleted",
-//! "Here and on …", "Not here or on …") and what our other devices hear we hold. Nothing else marks the views
-//! changed then, so each of those paths is looked at once a second while a conversation that shows it is subscribed,
-//! and never otherwise: not before a client subscribes, not after its views go away.
+//! device, or the file one was sent from, moved, deleted or put back changes what its item says ("Moved or
+//! deleted", "Here and on …", "Changed since you sent it") and what our other devices hear we hold. Nothing else
+//! marks the views changed then, so each of those paths is looked at once a second while a conversation that shows
+//! it is subscribed, and never otherwise: not before a client subscribes, not after its views go away.
 
 use std::collections::BTreeSet;
 use std::path::Path;

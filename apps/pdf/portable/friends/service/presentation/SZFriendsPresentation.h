@@ -209,6 +209,9 @@ typedef NS_ENUM(NSInteger, SZFriendsAgainState) {
 // person moved or deleted it (PROTOCOL.md § Getting a file again). localPath is nil then. Where it can come from is
 // SZFriendsDevicesFacts.files (another computer) or the `again` facts below (the friend who sent it).
 @property(nonatomic) BOOL fileMissing;
+// A file the person sent to You from here (or copied here from another of their devices) that is still here but
+// changed since it was sent: here, with Open and Show, and none of their devices can download it from this one.
+@property(nonatomic) BOOL changedSinceSent;
 // Get again on a friend's file (fetch_from_friend): asked and waiting or copying, or answered that they no longer
 // have it; whether a session with that friend is live, so it copies now; and how much arrived.
 @property(nonatomic) SZFriendsAgainState again;

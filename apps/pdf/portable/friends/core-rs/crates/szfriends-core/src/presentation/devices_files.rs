@@ -153,6 +153,11 @@ impl SnapshotBuilder {
         let mut note = None;
         let state = transfer.get("state").cloned().unwrap_or(Value::Null);
         let (state, status) = match file {
+            // Here, changed since it was sent: it opens here, and the line says what changed rather than where else it is.
+            _ if you && item.changed_since_sent && !file.is_some_and(|f| f.fetching) => {
+                actions = transfer.get("actions").cloned().unwrap_or(json!([]));
+                ("delivered", s.text("you.transfer.status.changed"))
+            }
             Some(file) if !file.fetching => {
                 actions = json!([self.action("fetch_from_device", s.text("transfer.action.fetch"), "primary")]);
                 ("on_device", s.text_with("transfer.status.on_device", &values))

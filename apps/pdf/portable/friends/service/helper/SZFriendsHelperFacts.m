@@ -1,6 +1,8 @@
 // Store records to presentation facts, computed once per publish pass (SZFriendsHelperFacts.h).
 
 #import "service/helper/SZFriendsHelperFacts.h"
+
+#include <sys/stat.h>
 #import "service/helper/SZFriendsHelperLinks.h"
 #import "service/store/SZFriendsStoreLinks.h"
 #import "service/store/SZFriendsStoreSync.h"
@@ -85,7 +87,24 @@ SZFriendsItemFacts *SZFriendsItemFactsFromRecord(SZFriendsItemRecord *record, SZ
             // for the person's other computers and Get there, is SZFriendsSyncLocalPathOfTransfer's own question. A
             // received document is its folder now, no longer the archive's bytes: here while its document is.
             BOOL receivedHere = !transfer.outgoing && SZFriendsReceivedDocumentIsHere(transfer.receivedPath);
-            if (copyHere && !receivedHere && SZFriendsSyncLocalPathOfTransfer(transfer) == nil) {
+            // One of the person's own You files is here the same way while a file is where its copy was saved or where
+            // it was sent from (followed above), edited or not: it opens there. Edited, it no longer holds the bytes as
+            // sent, which only their other devices' Download here needs.
+            NSString *ownHere = nil;
+            if (you) {
+                for (NSString *path in @[ transfer.receivedPath ?: @"", transfer.sourcePath ?: @"" ]) {
+                    struct stat info;
+                    if (path.length && lstat(path.fileSystemRepresentation, &info) == 0 && S_ISREG(info.st_mode)) {
+                        ownHere = path;
+                        break;
+                    }
+                }
+                if (ownHere != nil) {
+                    facts.localPath = ownHere;
+                    facts.changedSinceSent = SZFriendsSyncLocalPathOfTransfer(transfer) == nil;
+                }
+            }
+            if (copyHere && !receivedHere && ownHere == nil && SZFriendsSyncLocalPathOfTransfer(transfer) == nil) {
                 facts.fileMissing = YES;
                 facts.localPath = nil;
                 facts.savedToDownloads = NO;

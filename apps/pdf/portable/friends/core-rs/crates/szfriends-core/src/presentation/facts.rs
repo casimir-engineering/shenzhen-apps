@@ -328,6 +328,9 @@ pub struct ItemFacts {
     /// has: the person moved or deleted it. `local_path` is None then. Where it can come from is the devices facts'
     /// `files` (another computer) or the `again` facts below (the friend who sent it).
     pub file_missing: bool,
+    /// A file the person sent to You from here (or copied here from another of their devices) that is still here but
+    /// changed since it was sent: here, with Open and Show, and none of their devices can download it from this one.
+    pub changed_since_sent: bool,
     /// Get again on a friend's file (fetch_from_friend): asked and waiting or copying, or answered that they no longer
     /// have it; whether a session with that friend is live, so it copies now; and how much arrived.
     pub again: AgainState,

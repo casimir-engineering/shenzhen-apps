@@ -108,11 +108,15 @@ NSDictionary<NSString *, NSString *> *SZFriendsEnglishCatalogDevices(void) {
         @"you.transfer.status.listed.phones" : @"Ready to download on your other computers and phones",
         @"you.transfer.status.delivered.one" : @"Here and on {device}",
         @"you.transfer.status.delivered.phones" : @"On all your computers and phones",
-        // A You file none of the person's computers holds anymore (moved, deleted or changed where it was sent from,
-        // and never downloaded elsewhere): nothing can bring it back.
-        @"you.transfer.status.gone" : @"Not on any of your computers",
-        @"you.transfer.status.gone.one" : @"Not here or on {device}",
-        @"you.transfer.status.gone.phones" : @"Not on any of your computers or phones",
+        // A file the person sent to You that is still here but changed since (edited where it was sent from, or the
+        // copy here edited): it opens here; the version sent is not here anymore.
+        @"you.transfer.status.changed" : @"Changed since you sent it",
+        // A You file whose copy as sent none of the person's devices holds anymore (moved off the disk, deleted, or
+        // changed on another device, and never downloaded elsewhere): nothing can bring it back. Said of the copy
+        // sent, not the file: another device may still have the file, changed.
+        @"you.transfer.status.gone" : @"None of your computers has the copy you sent",
+        @"you.transfer.status.gone.one" : @"Not here · {device} doesn’t have the copy you sent",
+        @"you.transfer.status.gone.phones" : @"None of your computers or phones has the copy you sent",
         // The You row's route tooltip: each of the person's other computers connected now, one per line, with how
         // it is connected ({route} is a route label, "Nearby, on your network"); read aloud joined by "; ".
         @"you.route.device" : @"{device} · {route}",

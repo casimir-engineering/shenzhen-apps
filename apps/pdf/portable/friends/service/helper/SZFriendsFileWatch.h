@@ -1,8 +1,8 @@
 // The files the open conversations show and their folders, watched (DISPATCH_SOURCE_TYPE_VNODE): a file received
-// here, a copy from another device, or the file one was sent from, moved, edited, deleted or put back changes what its
-// item says ("Moved or deleted", "Here and on …", "Not here or on …") and what our other devices hear we hold, and
-// nothing else would bring the views up to date then. Internal to the helper; the Rust helper looks at the same paths
-// once a second (core-rs szfriends-helper service/shown_files.rs).
+// here, a copy from another device, or the file one was sent from, moved, edited, deleted or put back changes what
+// its item says ("Moved or deleted", "Here and on …", "Changed since you sent it") and what our other devices hear
+// we hold, and nothing else would bring the views up to date then. Internal to the helper; the Rust helper looks at
+// the same paths once a second (core-rs szfriends-helper service/shown_files.rs).
 //
 // One source per shown file (written in place, size or dates changed, moved, deleted) and one per folder holding
 // them (entries added, removed or renamed, or the folder itself moved or deleted). A folder that is not there is

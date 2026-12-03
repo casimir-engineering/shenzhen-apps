@@ -206,7 +206,24 @@ impl State {
                     .received_path
                     .as_deref()
                     .is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()));
-            if kept && !received_here && synced.is_some_and(|t| !holds_transfer(&self.store, &t)) {
+            // One of the person's own You files is here the same way while a file is where its copy was saved or where
+            // it was sent from, edited or not: it opens there. Edited, it no longer holds the bytes as sent, which only
+            // their other devices' Download here needs.
+            let own_here = you
+                .then(|| {
+                    [transfer.received_path.as_deref(), transfer.source_path.as_deref()]
+                        .into_iter()
+                        .flatten()
+                        .find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
+                        .map(|p| p.to_string_lossy().into_owned())
+                })
+                .flatten();
+            if let Some(path) = &own_here {
+                item.local_path = Some(path.clone());
+                item.changed_since_sent = synced.as_ref().is_some_and(|t| !holds_transfer(&self.store, t));
+            }
+            if kept && !received_here && own_here.is_none() && synced.is_some_and(|t| !holds_transfer(&self.store, &t))
+            {
                 item.file_missing = true;
                 item.local_path = None;
                 item.saved_in = None;
