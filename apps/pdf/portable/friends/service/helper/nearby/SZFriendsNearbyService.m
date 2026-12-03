@@ -39,6 +39,7 @@ static const NSTimeInterval SZFriendsShutdownFlush = 1.0;
         _retryAfter = [NSMutableDictionary dictionary];
         _failures = [NSMutableDictionary dictionary];
         _keptElsewhere = [NSMutableDictionary dictionary];
+        _repeatedDials = [NSMutableDictionary dictionary];
         _byIDSenders = [NSMutableDictionary dictionary];
         _callbackBroadcasts = [NSMutableDictionary dictionary];
         if (_adapters.count > 0) {

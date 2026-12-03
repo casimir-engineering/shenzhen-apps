@@ -9,6 +9,10 @@ static const NSTimeInterval SZFriendsDialBackoffFirst = 1;
 static const NSTimeInterval SZFriendsDialBackoffMax = 300;
 // A session that stayed up this long was healthy: its end starts the backoff afresh.
 static const NSTimeInterval SZFriendsHealthySession = 30;
+// A device's dials beside a live session with it: the first two settle as the race says (two crossing dials are
+// normal), every later one is refused until this long has passed without one.
+static const NSUInteger SZFriendsRepeatedDialsSettled = 2;
+static const NSTimeInterval SZFriendsRepeatedDialMemory = 600;
 
 @implementation SZFriendsNearbyService (Backoff)
 
@@ -49,6 +53,33 @@ static const NSTimeInterval SZFriendsHealthySession = 30;
     NSTimeInterval delay = MIN(SZFriendsDialBackoffMax, SZFriendsDialBackoffFirst * pow(2, MIN(count - 1, 10u)));
     self.retryAfter[conversationID] = [NSDate dateWithTimeIntervalSinceNow:delay];
     [self scheduleReconsiderAfter:delay];
+}
+
+// A helper that dials a device again and again while a session with it is live (an older one comparing our device's
+// route with a session it keeps with another of our devices, ADR 0016) redials at once after each superseded close:
+// 25 dials a second, for hours. CLOSE superseded never backs it off, any other reason does, so from the third such
+// dial the new session closes with "repeated dial" and the session already live carries on.
+- (BOOL)refuseRepeatedDialOnLink:(SZFriendsPeerLink *)link against:(SZFriendsPeerLink *)current {
+    NSData *device = link.channel.remoteIdentityKey;
+    if (link.channel.isInitiator || device == nil) return NO;
+    NSString *key = SZFriendsLinkHex(device);
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    NSArray<NSNumber *> *before = self.repeatedDials[key];
+    BOOL recent = before != nil && now - before[1].doubleValue < SZFriendsRepeatedDialMemory;
+    NSUInteger count = (recent ? (NSUInteger)before[0].unsignedIntegerValue : 0) + 1;
+    self.repeatedDials[key] = @[ @(count), @(now) ];
+    if (count <= SZFriendsRepeatedDialsSettled) return NO;
+    NSString *outcome =
+        [NSString stringWithFormat:@"refused: their dial %lu beside it, %.1f s after the last (they back off)",
+                                   (unsigned long)count, now - before[1].doubleValue];
+    [self traceKey:[@"refused|" stringByAppendingString:key]
+              line:[NSString stringWithFormat:@"race %@: #%llu against #%llu: %@", [self traceWhoOfLink:link],
+                                              (unsigned long long)link.traceID, (unsigned long long)current.traceID,
+                                              outcome]];
+    link.superseded = YES; // our decision, never a failure of theirs to reach
+    link.adopted = NO;
+    [link.channel closeWithReason:SZFriendsCloseReasonRepeatedDial];
+    return YES;
 }
 
 - (void)noteDialToEndpoint:(nullable NSString *)endpointID

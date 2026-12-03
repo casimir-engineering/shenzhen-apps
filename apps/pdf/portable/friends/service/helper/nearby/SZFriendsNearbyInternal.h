@@ -48,6 +48,8 @@ extern const NSTimeInterval SZFriendsNearbyConnectingTimeout;
 @property(nonatomic, readonly) NSMutableDictionary<NSString *, NSNumber *> *failures; // conversation -> count
 // conversation -> how many sessions in a row the friend closed for one it holds with another of our computers
 @property(nonatomic, readonly) NSMutableDictionary<NSString *, NSNumber *> *keptElsewhere;
+// device key hex -> @[count, uptime of the last]: their dials that lost to, or doubled, a live session (+Backoff)
+@property(nonatomic, readonly) NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *repeatedDials;
 @property(nonatomic, readonly) NSMutableDictionary<NSString *, NSDate *> *byIDSenders; // sender key hex -> last
 // Add by ID: when REQUEST_BY_ID last went to a device, by request token (hex), with that day's callback secret. Only
 // in memory: after a restart nothing is advertised until the next broadcast, which no device could match before.
@@ -246,6 +248,9 @@ NSString *SZFriendsTraceShort(NSString *_Nullable hex); // a conversation or tra
 - (void)noteEndOfLink:(SZFriendsPeerLink *)link;
 // The friend closed our live session for the one it holds with another of our computers, and none replaces it here.
 - (void)noteSessionKeptElsewhereForConversation:(NSString *)conversationID;
+// A session they dialed lost the race to, or doubled, `current`, a live session with the same device: YES when it was
+// one dial too many and is closed here (CLOSE repeated dial), so their helper backs off instead of dialing again.
+- (BOOL)refuseRepeatedDialOnLink:(SZFriendsPeerLink *)link against:(SZFriendsPeerLink *)current;
 // How an IK dial to a person ended before going live, per endpoint (SZFriendsRouteRacer's endpoint backoff): a
 // device re-advertising a captured tag learns who dials it, so a failing endpoint is dialed rarely for that person.
 - (void)noteDialToEndpoint:(nullable NSString *)endpointID

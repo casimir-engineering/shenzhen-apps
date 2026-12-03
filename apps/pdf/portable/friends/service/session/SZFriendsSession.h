@@ -182,6 +182,7 @@ typedef NS_ENUM(uint8_t, SZFriendsCloseReason) {
     SZFriendsCloseReasonShuttingDown = 4,  // helper exit, handover or Friends turned off
     SZFriendsCloseReasonCodeMismatch = 5,  // comparison-code commitment failed
     SZFriendsCloseReasonLaneRefused = 6,   // a lane the responder would not admit (ADR 0018 § 6)
+    SZFriendsCloseReasonRepeatedDial = 7,  // a device dialing again and again beside a live session with it (ADR 0001)
 };
 
 #pragma mark - Frames (pure codec)
