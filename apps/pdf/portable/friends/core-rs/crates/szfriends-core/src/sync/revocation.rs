@@ -279,10 +279,13 @@ impl SyncEngine {
             return BTreeSet::new(); // a device that never said what it holds holds nothing we know of
         };
         let origins = sync_history::origins_in_conversation(&store.conn, conversation).unwrap_or_default();
+        // A device holds what it wrote itself, before it next says what it holds.
         origins
             .into_iter()
             .filter(|(_, origins)| {
-                held.iter().all(|v| origins.iter().any(|(author, seq)| vector_covers(v, author, *seq)))
+                others.iter().zip(&held).all(|(device, v)| {
+                    origins.iter().any(|(author, seq)| author == device || vector_covers(v, author, *seq))
+                })
             })
             .map(|(item, _)| item)
             .collect()

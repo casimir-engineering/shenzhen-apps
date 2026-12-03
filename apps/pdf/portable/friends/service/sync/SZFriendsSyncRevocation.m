@@ -261,10 +261,12 @@ static NSData *SZFriendsSyncSeqValue(uint64_t seq) {
     NSDictionary<NSString *, NSArray<NSArray *> *> *origins = [self.store syncOriginsInConversation:conversationID];
     for (NSString *itemID in origins) {
         BOOL all = YES;
-        for (SZFriendsSyncVector *vector in held) {
+        for (NSUInteger i = 0; i < held.count; i++) {
             BOOL has = NO;
+            // A device holds what it wrote itself, before it next says what it holds.
             for (NSArray *origin in origins[itemID]) {
-                has = has || SZFriendsSyncVectorCovers(vector, origin[0], [origin[1] unsignedLongLongValue]);
+                has = has || [origin[0] isEqual:others[i]] ||
+                      SZFriendsSyncVectorCovers(held[i], origin[0], [origin[1] unsignedLongLongValue]);
             }
             all = all && has;
         }
