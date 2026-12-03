@@ -103,7 +103,9 @@ impl SnapshotBuilder {
             said.push(spoken);
         }
         said.push(s.time_accessibility_label(person.last_interaction_at, now));
-        let route = self.spoken_route_for_person(person);
+        // A row whose `found` names every way the friend is seen nearby keeps its route to the session's own way.
+        let found_shown = self.shows_found() && person.relation == Relation::Friend && !person.found_methods.is_empty();
+        let route = self.spoken_route_for_person_ways(person, !found_shown);
         if waits {
             said.push(s.text("list.spoken.waiting"));
         } else if let Some(route) = route.filter(|r| !explains_route && !r.is_empty()) {
@@ -127,7 +129,7 @@ impl SnapshotBuilder {
             "title": title,
             "subtitle": subtitle,
             "time_label": s.time_label(person.last_interaction_at, now),
-            "route": self.route_for_person(person),
+            "route": self.route_for_person_ways(person, !found_shown),
             "unread": person.unread_count > 0,
             "waiting": if waits { json!({"kind": waiting_kind, "label": s.text("list.waiting")}) } else { Value::Null },
             "blocked": person.relation == Relation::Blocked,

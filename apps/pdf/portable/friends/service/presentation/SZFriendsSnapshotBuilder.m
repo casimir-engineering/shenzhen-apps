@@ -312,7 +312,10 @@ static const NSInteger SZFriendsBlockArmSeconds = 4;
     if (person.unreadCount > 0) [said addObject:[_strings text:@"list.spoken.unread"]];
     if (spoken.length) [said addObject:spoken];
     [said addObject:[_strings timeAccessibilityLabelForDate:person.lastInteractionAt now:now]];
-    NSString *route = [self spokenRouteForPerson:person];
+    // A row whose "found" names every way the friend is seen nearby keeps its route to the session's own way.
+    BOOL friend = person.relation == SZFriendsPersonRelationFriend;
+    BOOL allWays = !([self showsFound] && friend && person.foundMethods.count > 0);
+    NSString *route = [self spokenRouteForPerson:person allWays:allWays];
     if (waits) [said addObject:[_strings text:@"list.spoken.waiting"]];
     else if (!explainsRoute && route.length) [said addObject:route];
     BOOL confirmed = person.friendsIDConfirmed && person.friendsID.length > 0;
@@ -324,7 +327,7 @@ static const NSInteger SZFriendsBlockArmSeconds = 4;
         @"title" : title,
         @"subtitle" : subtitle,
         @"time_label" : [_strings timeLabelForDate:person.lastInteractionAt now:now],
-        @"route" : [self routeForPerson:person],
+        @"route" : [self routeForPerson:person allWays:allWays],
         @"unread" : SZFriendsBool(person.unreadCount > 0),
         @"waiting" : waits ? @{@"kind" : waitingKind, @"label" : [_strings text:@"list.waiting"]} : [NSNull null],
         @"blocked" : SZFriendsBool(person.relation == SZFriendsPersonRelationBlocked),

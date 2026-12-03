@@ -95,11 +95,18 @@ impl SnapshotBuilder {
     }
 
     pub(crate) fn route_label_for_person(&self, person: &PersonFacts) -> Option<String> {
+        self.route_label_for_person_ways(person, true)
+    }
+
+    /// With `all_ways` false, the session's own way alone: for a row whose `found` already names every way the
+    /// friend is seen nearby (nearby.found), so the row neither says the ways twice nor reads aloud more than it shows.
+    pub(crate) fn route_label_for_person_ways(&self, person: &PersonFacts, all_ways: bool) -> Option<String> {
         let s = &self.strings;
+        let found: &[RouteMethod] = if all_ways { &person.found_methods } else { &[] };
         Some(match self.shown_route(person) {
             ShownRoute::None => return None,
-            ShownRoute::Local => self.live_route_label(person.route_method, false, &person.found_methods),
-            ShownRoute::Online => self.live_route_label(person.route_method, true, &person.found_methods),
+            ShownRoute::Local => self.live_route_label(person.route_method, false, found),
+            ShownRoute::Online => self.live_route_label(person.route_method, true, found),
             ShownRoute::Connecting => {
                 s.text_with("route.connecting", &[("first", &self.first_name_for_person(person))])
             }
@@ -111,12 +118,17 @@ impl SnapshotBuilder {
 
     /// PROTOCOL.md type.route for this person.
     pub(crate) fn route_for_person(&self, person: &PersonFacts) -> Value {
+        self.route_for_person_ways(person, true)
+    }
+
+    /// The same, with route_label_for_person_ways's `all_ways`.
+    pub(crate) fn route_for_person_ways(&self, person: &PersonFacts, all_ways: bool) -> Value {
         match self.shown_route(person) {
             shown @ (ShownRoute::Local | ShownRoute::Online) => {
                 // The icon is the session's own way; the words name every way (live_route_label).
                 let kind = if shown == ShownRoute::Online { RouteKind::Online } else { RouteKind::Local };
                 let mut route = self.route_for_kind(kind, person.route_method);
-                route["label"] = json!(self.route_label_for_person(person));
+                route["label"] = json!(self.route_label_for_person_ways(person, all_ways));
                 route
             }
             ShownRoute::None => self.route_for_kind(RouteKind::None, person.route_method),
@@ -130,7 +142,12 @@ impl SnapshotBuilder {
     }
 
     pub(crate) fn spoken_route_for_person(&self, person: &PersonFacts) -> Option<String> {
-        let label = self.route_label_for_person(person).filter(|l| !l.is_empty())?;
+        self.spoken_route_for_person_ways(person, true)
+    }
+
+    /// The same, with route_label_for_person_ways's `all_ways`.
+    pub(crate) fn spoken_route_for_person_ways(&self, person: &PersonFacts, all_ways: bool) -> Option<String> {
+        let label = self.route_label_for_person_ways(person, all_ways).filter(|l| !l.is_empty())?;
         // "connecting to Mei" inside a longer sentence: the ellipsis would read as a pause in the middle of it.
         let label = label.strip_suffix('…').unwrap_or(&label);
         Some(self.strings.spoken_fragment(label))

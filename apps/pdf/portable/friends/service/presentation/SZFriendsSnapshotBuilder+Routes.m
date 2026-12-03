@@ -60,14 +60,19 @@
 }
 
 - (NSString *)routeLabelForPerson:(SZFriendsPersonFacts *)person {
+    return [self routeLabelForPerson:person allWays:YES];
+}
+
+- (NSString *)routeLabelForPerson:(SZFriendsPersonFacts *)person allWays:(BOOL)allWays {
     SZFriendsStrings *s = self.strings;
+    NSArray<NSNumber *> *found = allWays ? person.foundMethods : nil;
     switch ([self shownRouteForPerson:person]) {
     case SZFriendsShownRouteNone:
         return nil;
     case SZFriendsShownRouteLocal:
-        return [self liveRouteLabelForMethod:person.routeMethod online:NO found:person.foundMethods];
+        return [self liveRouteLabelForMethod:person.routeMethod online:NO found:found];
     case SZFriendsShownRouteOnline:
-        return [self liveRouteLabelForMethod:person.routeMethod online:YES found:person.foundMethods];
+        return [self liveRouteLabelForMethod:person.routeMethod online:YES found:found];
     case SZFriendsShownRouteConnecting:
         return [s text:@"route.connecting" values:@{@"first" : [self firstNameForPerson:person]}];
     case SZFriendsShownRouteUnreachable:
@@ -80,13 +85,17 @@
 }
 
 - (NSDictionary<NSString *, id> *)routeForPerson:(SZFriendsPersonFacts *)person {
+    return [self routeForPerson:person allWays:YES];
+}
+
+- (NSDictionary<NSString *, id> *)routeForPerson:(SZFriendsPersonFacts *)person allWays:(BOOL)allWays {
     SZFriendsShownRoute shown = [self shownRouteForPerson:person];
     if (shown == SZFriendsShownRouteLocal || shown == SZFriendsShownRouteOnline) {
         // The icon is the session's own way; the words name every way (-liveRouteLabelForMethod:online:found:).
         BOOL online = shown == SZFriendsShownRouteOnline;
         SZFriendsRouteKind kind = online ? SZFriendsRouteKindOnline : SZFriendsRouteKindLocal;
         NSMutableDictionary *route = [[self routeForKind:kind method:person.routeMethod] mutableCopy];
-        route[@"label"] = [self routeLabelForPerson:person];
+        route[@"label"] = [self routeLabelForPerson:person allWays:allWays];
         return route;
     }
     if (shown == SZFriendsShownRouteNone) return [self routeForKind:SZFriendsRouteKindNone method:person.routeMethod];
@@ -114,7 +123,11 @@
 }
 
 - (NSString *)spokenRouteForPerson:(SZFriendsPersonFacts *)person {
-    NSString *label = [self routeLabelForPerson:person];
+    return [self spokenRouteForPerson:person allWays:YES];
+}
+
+- (NSString *)spokenRouteForPerson:(SZFriendsPersonFacts *)person allWays:(BOOL)allWays {
+    NSString *label = [self routeLabelForPerson:person allWays:allWays];
     if (!label.length) return nil;
     // "connecting to Mei" inside a longer sentence: the ellipsis would read as a pause in the middle of it.
     if ([label hasSuffix:@"…"]) label = [label substringToIndex:label.length - 1];
