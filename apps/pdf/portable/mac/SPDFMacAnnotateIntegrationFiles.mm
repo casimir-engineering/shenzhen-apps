@@ -10,6 +10,7 @@
 #import "SPDFMacAnnotateCanvasView.h"
 #import "SPDFMacAnnotateImageIO.h"
 #import "SPDFMacAnnotateOperations.h"
+#import "SPDFMacAnnotatePaletteSupport.h"
 #import "SPDFMacAnnotateSessionPrivate.h"
 #import "SPDFMacFillController.h"
 #import "SPDFMacModels.h"
@@ -285,6 +286,23 @@ static const CGFloat kSPDFAnnotateLayersSlotWidth = 252;
     [self setMinimapActuallyVisible:shown ? YES : _minimapPreferredVisible];
     _minimapView.alphaValue = shown ? 0 : 1;  // the panel is what shows in the slot
     dispatch_async(dispatch_get_main_queue(), ^{ [self annotateRefit]; });  // once the panel has its size
+}
+
+// While Annotate is on, the right panel is the Layers panel's place: its hide button and View > Hide/Show act on it.
+- (BOOL)annotateRightPanelHoldsLayers {
+    SPDFMacFillController* controller = [self existingFillController];
+    SPDFAnnotateDocumentKind kind = SPDFAnnotateCurrentKind(controller);
+    return [controller isShowing] && kind != SPDFAnnotateDocumentNone && kind != SPDFAnnotateDocumentText;
+}
+
+- (BOOL)annotateRightPanelShowsLayers {
+    return SPDFAnnotateLayersPanelShown([self existingFillController]);
+}
+
+- (void)annotateShowLayersInRightPanel:(BOOL)show {
+    SPDFMacFillController* controller = [self existingFillController];
+    if (!controller || SPDFAnnotateLayersPanelShown(controller) == show) return;
+    SPDFAnnotateToggleLayersPanel(controller);
 }
 
 - (NSView*)annotateLayersSlot {

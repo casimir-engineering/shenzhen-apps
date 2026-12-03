@@ -122,6 +122,11 @@ FOUNDATION_EXPORT NSString* _Nullable SPDFAnnotateRecentPath(NSString* _Nullable
 // The Layers panel sits in the minimap's place while it shows (SPDFMacAnnotateIntegrationFiles.mm): the slot it sits
 // in (nil while it doesn't show), and the minimap's own width, which is what is kept in the settings meanwhile.
 - (nullable NSView*)annotateLayersSlot;
+// The right panel's hide button and View menu item (-toggleMinimap:): while Annotate is on a document with layers,
+// the right panel is the Layers panel's place, so they hide and show the Layers panel there.
+- (BOOL)annotateRightPanelHoldsLayers;
+- (BOOL)annotateRightPanelShowsLayers;
+- (void)annotateShowLayersInRightPanel:(BOOL)show;
 - (CGFloat)persistedMinimapWidth;
 // After Done's write: the reader shows the written file, then the canvas stops covering the page.
 - (void)annotateShowWrittenPictureOfSession:(SPDFMacAnnotateSession*)session;
