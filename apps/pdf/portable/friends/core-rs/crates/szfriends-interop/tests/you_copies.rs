@@ -1,7 +1,7 @@
 //! The You row on the computer a file is copied from, between whole Rust helpers on the loopback test network, with
-//! copies by blocks: once the other computer presses Download here, "Copying to your other computers · N%" while it
-//! copies it, rising, then "On all your computers" once it has it; and when the other computer goes away mid-copy,
-//! the row stops saying it copies.
+//! copies by blocks: once the other computer presses Download here, "Copying to <it> · N%" while it copies it, rising,
+//! then "Here and on <it>" once it has it; and when the other computer goes away mid-copy, the row stops saying it
+//! copies.
 //! (The Mac helper's row stayed at "Copying… 0%" after copies by blocks came, 18e999d8.)
 
 use std::cell::Cell;
@@ -34,7 +34,7 @@ fn download_here(second: &mut Client, chat: &str, transfer: &str) {
     second.send("fetch_from_device", json!({"transfer_id": transfer}));
 }
 
-/// Waits on `first`'s You chat until the row is "Copying to your other computers" with more than `above` of the file
+/// Waits on `first`'s You chat until the row is "Copying to <the other computer>" with more than `above` of the file
 /// there; returns how far.
 fn copying_past(first: &mut Client, chat: &str, transfer: &str, above: f64) -> f64 {
     let seen = Cell::new(0.0);
@@ -42,7 +42,7 @@ fn copying_past(first: &mut Client, chat: &str, transfer: &str, above: f64) -> f
         let Some(i) = item(d, transfer) else { return false };
         let fraction = i.pointer("/progress/fraction").and_then(Value::as_f64).unwrap_or(0.0);
         if i["state"] == "sending" {
-            assert!(i["status_label"].as_str().is_some_and(|s| s.starts_with("Copying to your other computers")));
+            assert!(i["status_label"].as_str().is_some_and(|s| s.starts_with("Copying to ") && s.contains(" · ")));
             seen.set(fraction);
         }
         i["state"] == "sending" && fraction > above
@@ -68,7 +68,7 @@ fn the_you_row_follows_a_copy_by_blocks_and_clears() {
     first.snapshot(&chat, "the copy done", |d| {
         item(d, &transfer).is_some_and(|i| {
             assert!(i["state"] != "sending" || i.pointer("/progress/fraction").and_then(Value::as_f64) >= Some(some));
-            i["state"] == "delivered" && i["status_label"] == "On all your computers"
+            i["state"] == "delivered" && i["status_label"].as_str().is_some_and(|s| s.starts_with("Here and on "))
         })
     });
 
@@ -80,5 +80,5 @@ fn the_you_row_follows_a_copy_by_blocks_and_clears() {
     let waiting =
         first.snapshot(&chat, "the copy stopped", |d| item(d, &transfer).is_some_and(|i| i["state"] != "sending"));
     let row = item(&waiting, &transfer).expect("checked");
-    assert_eq!(row["status_label"], "Ready to download on your other computers", "{row}");
+    assert!(row["status_label"].as_str().is_some_and(|s| s.starts_with("Ready to download on ")), "{row}");
 }

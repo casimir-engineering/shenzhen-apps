@@ -85,6 +85,15 @@ NSDictionary<NSString *, NSString *> *SZFriendsEnglishCatalogDevices(void) {
         @"you.transfer.status.sending" : @"Copying to your other computers · {percent}%",
         @"you.transfer.status.listed" : @"Ready to download on your other computers",
         @"you.transfer.status.delivered" : @"On all your computers",
+        // The same with one other computer, named ({device}), and once one of them is a phone.
+        @"you.transfer.status.queued.one" : @"Shows on {device} when it connects",
+        @"you.transfer.status.queued.phones" : @"Shows on your other computers and phones when they connect",
+        @"you.transfer.status.sending.one" : @"Copying to {device} · {percent}%",
+        @"you.transfer.status.sending.phones" : @"Copying to your other computers and phones · {percent}%",
+        @"you.transfer.status.listed.one" : @"Ready to download on {device}",
+        @"you.transfer.status.listed.phones" : @"Ready to download on your other computers and phones",
+        @"you.transfer.status.delivered.one" : @"Here and on {device}",
+        @"you.transfer.status.delivered.phones" : @"On all your computers and phones",
         // The You row's route tooltip: each of the person's other computers connected now, one per line, with how
         // it is connected ({route} is a route label, "Nearby, on your network"); read aloud joined by "; ".
         @"you.route.device" : @"{device} · {route}",
@@ -109,6 +118,9 @@ NSDictionary<NSString *, NSString *> *SZFriendsEnglishCatalogDevices(void) {
                                               @"{percent} percent",
         @"you.transfer.spoken.sending" : @"You are copying {file}, {kind}, {size}, to your other computers, "
                                          @"{percent} percent",
+        @"you.transfer.spoken.sending.one" : @"You are copying {file}, {kind}, {size}, to {device}, {percent} percent",
+        @"you.transfer.spoken.sending.phones" : @"You are copying {file}, {kind}, {size}, to your other computers and "
+                                                @"phones, {percent} percent",
         @"you.transfer.spoken.queued" : @"You sent {file}, {kind}, {size}. {status}.",
         // A file the person moved or deleted here (PROTOCOL.md § Getting a file again), and Get again from the friend
         // who sent it when none of their computers has it. {name} is that friend's display name.

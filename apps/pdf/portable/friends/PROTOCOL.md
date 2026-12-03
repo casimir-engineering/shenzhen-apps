@@ -1266,8 +1266,11 @@ work as to a friend. A message's `status` is `queued` "Waiting for your other co
 then `delivered` "On all your computers"; a file is `queued` ("Shows on your other computers when they connect") until
 every other computer lists it, then `delivered` ("Ready to download on your other computers", with Open and Show),
 `sending` ("Copying to your other computers · 40%") while one of them downloads it, and `delivered` ("On all your
-computers") once every one has it. On the other computers a file in You is listed like any file another computer holds
-(§ Files another computer holds) and copies only after Download here ([ADR 0023](docs/adr/0023-download-here.md)).
+computers") once every one has it. With one other computer these name it ("Shows on Raph’s POCO F7 when it connects",
+"Ready to download on …", "Copying to … · 40%", "Here and on …"); once one of them is a phone they say "computers and
+phones", and on a phone "devices" ("On all your devices"). On the other computers a file in You is listed like any file
+another computer holds (§ Files another computer holds) and copies only after Download here
+([ADR 0023](docs/adr/0023-download-here.md)).
 
 **Files another computer holds.** A file one of the person's other computers received or sent (in You or to a friend)
 is in the history here at once, and waits on the computer that has it, whatever its size: nothing copies here by itself
