@@ -629,7 +629,17 @@ export class Viewer {
       (this.rayTraceState?.status === "unsupported" ||
         this.rayTraceState?.status === "error");
     if (sceneChanged || !this.rayTraceEnabled || retry) {
-      this.cancelRayTracing();
+      if (sceneChanged && this.rayTraceEnabled && !retry) {
+        // Same worker and GPU device for the new scene (prepare() sends it over); only the pending pass stops.
+        window.clearTimeout(this.rayTraceTimer);
+        this.rayTraceTimer = 0;
+        this.rayTraceGeneration++;
+        this.rayTraceAbort?.abort();
+        this.rayTraceAbort = undefined;
+        this.rayTraceMoving = true;
+        this.rayTraceState = undefined;
+        this.rayTracer?.setMoving(true);
+      } else this.cancelRayTracing();
       this.rayTraceEnabled = true;
       const generation = this.rayTraceGeneration;
       const abort = (this.rayTraceAbort = new AbortController());

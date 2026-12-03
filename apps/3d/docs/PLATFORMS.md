@@ -57,6 +57,8 @@ node scripts/platform-build.mjs android --debug --apk --target aarch64 x86_64
 
 The platform script initializes missing native projects. Committed Android project settings use API 36. Debug APKs are signed with the machine's development key and can be installed using `adb install -r path/to/app.apk`. Release APK/AAB signing requires the product's private keystore. Do not commit keystores or passwords. Native projects ignore `key.properties`, `keystore.properties`, local SDK paths and generated binaries. See [Android signing](https://v2.tauri.app/distribute/sign/android/).
 
+Boox tablets leave a sideloaded app "disabled until used" after `adb install`, so a launch from adb can fail; run `adb shell pm enable com.shenzhen3d.viewer` (or open the app once from the launcher) first.
+
 APK/AAB outputs are under `src-tauri/gen/android/app/build/outputs/`. Use NDK 28+ for 16 KB native library page alignment. The platform script prefers Rust's rustup toolchain so mobile standard libraries are found even when Homebrew Rust is also installed.
 
 ## iOS and iPadOS
