@@ -115,6 +115,7 @@ void SZFriendsConfigureCheckInMembership(SZFriendsCheckInClient *client, SZFrien
     SZFriendsCheckInClient *_releasing;
     SZFriendsIDStatus *_claim; // the ID most recently claimed in this connection's run of collisions
     SZFriendsHostState _state;
+    NSString *_unreachableReason; // the last reason logged by -checkInCouldNotReachHost:, nil once checked in
     BOOL _preJoinReleaseTried; // once per launch: a host that does not answer is asked again at the next start
     BOOL _wanted;              // started and not stopped since: a release that finishes later checks in only then
 }
@@ -296,8 +297,28 @@ static BOOL SZFriendsCheckInIDIsShared(SZFriendsStore *store, NSData *localKey) 
 
 - (void)checkInStateDidChange:(SZFriendsHostState)state {
     // Quiet by design: an unreachable host changes nothing the person sees (Nearby is unaffected).
-    if (state == SZFriendsHostStateConnected && _state != state) SZFriendsHelperLog(@"checked in");
+    if (state == SZFriendsHostStateConnected && _state != state) {
+        SZFriendsHelperLog(@"checked in");
+        _unreachableReason = nil;
+    }
     _state = state;
+}
+
+// Why the host could not be reached, once per reason until a check-in succeeds: without it an expired certificate on
+// the host (2026-12-02) left only "checking in" and silence, and no signalling, so no Internet route, on any device.
+- (void)checkInCouldNotReachHost:(NSError *)error {
+    NSString *reason;
+    if ([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorServerCertificateHasBadDate) {
+        reason = @"its certificate has expired or is not yet valid";
+    } else if ([error.domain isEqualToString:NSURLErrorDomain] && error.code <= NSURLErrorSecureConnectionFailed &&
+               error.code >= NSURLErrorClientCertificateRequired) {
+        reason = [NSString stringWithFormat:@"its certificate was not accepted (%@ %ld)", error.domain, (long)error.code];
+    } else {
+        reason = [NSString stringWithFormat:@"%@ %ld", error.domain, (long)error.code];
+    }
+    if ([reason isEqualToString:_unreachableReason]) return;
+    _unreachableReason = reason;
+    SZFriendsHelperLog(@"online: could not reach the Friends host: %@", reason);
 }
 
 // An ID the host hands back becomes the person's own shareable ID and appears in the notice they read, so it must be
