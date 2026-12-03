@@ -49,12 +49,14 @@ impl WriteRate {
         }
     }
 
-    /// One write's size, a quarter of the budget: the largest before anything is measured.
+    /// One write's size, a quarter of the budget: the smallest before anything is measured. A link of unknown speed
+    /// holds 256 KiB at first, which a fast one measures within its first 200 ms; holding 1 MiB at once, a 25 KB/s
+    /// route held 40 s of a file nobody could take back (blocks another source then sent again).
     pub fn write_size(&self) -> usize {
         let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let budget = match state.samples.iter().map(|(_, r)| *r).reduce(f64::max) {
             Some(rate) => ((rate * BUDGET_TIME) as usize).clamp(BUDGET_MIN, BUDGET_MAX),
-            None => BUDGET_MAX,
+            None => BUDGET_MIN,
         };
         budget / 4
     }

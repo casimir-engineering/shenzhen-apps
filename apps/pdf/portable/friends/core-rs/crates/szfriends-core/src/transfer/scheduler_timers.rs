@@ -18,24 +18,31 @@ impl Scheduler {
     }
 
     /// A receiver's write completion (a pull, ADR 0018 § 9.6): `bytes` of PARTs from `lane` reached the copy. The lane
-    /// is moving (its progress time is now, and a silent lane recovers), and its rate is sampled from what arrives:
-    /// the bytes since the current sample started over its time, once that is [`ARRIVAL_SAMPLE`] or more, into the
-    /// same 10 s best-of window the HAVEs feed; then a new sample starts. A sample starts when the lane is given a
+    /// is moving (its progress time is now, and a silent lane recovers), they count toward the blocks it holds, and its
+    /// rate is sampled from what arrives: every [`ARRIVAL_SAMPLE`] or more, the bytes since the run of arrivals
+    /// started over its time, into the same 10 s best-of window the HAVEs feed. A run starts when the lane is given a
     /// block from idle, or at the first arrival otherwise (whose bytes it does not count). So a source sending 20 KB/s
-    /// measures so within about a second, not only when a whole block completed, and one whose blocks take many
-    /// seconds each (Bluetooth beside a slow network) is not silent while its parts keep coming.
-    pub fn arrived(&mut self, lane: LaneId, bytes: u64, now: Duration) {
+    /// measures so within about a second, not only when a whole block completed, and one whose blocks take many seconds
+    /// each (Bluetooth beside a slow network) is not silent while its parts keep coming. Over the run, not per second:
+    /// the best of one-second samples of a paced radio read 95 KB/s where it moved 80, and a slow network lane was then
+    /// refused a block it would have finished in time. Bytes of a block that completed elsewhere meanwhile (`held`
+    /// false) count for the rate and the progress, not toward what it holds.
+    pub fn arrived(&mut self, lane: LaneId, bytes: u64, held: bool, now: Duration) {
         let Some(entry) = self.lanes.get_mut(&lane) else { return };
         entry.progress_at = now;
+        if held {
+            entry.arriving = (entry.arriving + bytes).min(entry.in_flight);
+        }
         entry.arrival = match entry.arrival {
-            None => Some((now, 0)),
-            Some((since, sum)) => {
-                let (sum, elapsed) = (sum + bytes, now.saturating_sub(since));
-                if elapsed >= ARRIVAL_SAMPLE {
+            None => Some((now, 0, now)),
+            Some((since, sum, sampled)) => {
+                let sum = sum + bytes;
+                if now.saturating_sub(sampled) >= ARRIVAL_SAMPLE {
+                    let elapsed = now.saturating_sub(since).max(Duration::from_micros(100));
                     entry.sample_rate(now, sum as f64 / elapsed.as_secs_f64());
-                    Some((now, 0))
+                    Some((since, sum, now))
                 } else {
-                    Some((since, sum))
+                    Some((since, sum, sampled))
                 }
             }
         };
@@ -43,6 +50,22 @@ impl Scheduler {
             self.recover(lane);
             self.fill(now);
         }
+    }
+
+    /// A pull's bytes from `lane`'s peer reached this side, before any part they carry is whole: the lane is heard
+    /// and moving (a silent one recovers). Over a 25 KB/s route a 48 KiB part takes two seconds whole, longer than a
+    /// lane may go without progress; its bytes arrive all the while. `true` when it was silent.
+    pub fn moving(&mut self, lane: LaneId, now: Duration) -> bool {
+        let Some(entry) = self.lanes.get_mut(&lane) else { return false };
+        entry.heard_at = now;
+        entry.unheard_noted = false;
+        entry.progress_at = now;
+        if !entry.silent {
+            return false;
+        }
+        self.recover(lane);
+        self.fill(now);
+        true
     }
 
     /// The last part of `block` was written on `lane`: its round trip starts.

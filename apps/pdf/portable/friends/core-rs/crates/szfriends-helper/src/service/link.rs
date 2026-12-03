@@ -106,6 +106,8 @@ enum WriterMessage {
 
 /// One TCP write gathers the writes already waiting, up to this many bytes: fewer, larger system calls.
 const GATHER_BYTES: usize = 1 << 20;
+/// A test home's emulated route writes this much at a time, each piece once the one before is carried.
+const EMULATED_PIECE: usize = 8 * 1024;
 
 /// The writes waiting behind `first` (until `Finish`, kept for after them), sealed here on the writer's thread into
 /// one buffer: the session's thread only decided their order and nonces. How many writes it holds, and whether
@@ -292,12 +294,18 @@ impl Link {
                 let started = Instant::now();
                 let WriterMessage::Write(first) = message else { break };
                 let (writes, finish) = gather(first, &inbox, &mut buffer);
-                Pace::silenced(&pace);
-                if out.write_all(&buffer).is_err() {
-                    let _ = events.send(wrap(LinkEvent::Eof(id)));
-                    return;
+                // An emulated route carries a write piece by piece, each written once the one before is carried: so
+                // its bytes reach the peer at the route's rate, not a megabyte at once followed by a long wait.
+                let paced = pace.as_ref().is_some_and(|p| p.bytes_per_second.is_finite());
+                let piece = if paced { EMULATED_PIECE } else { buffer.len().max(1) };
+                for bytes in buffer.chunks(piece) {
+                    Pace::silenced(&pace);
+                    if out.write_all(bytes).is_err() {
+                        let _ = events.send(wrap(LinkEvent::Eof(id)));
+                        return;
+                    }
+                    Pace::carried(&mut pace, bytes.len());
                 }
-                Pace::carried(&mut pace, buffer.len());
                 if let Some(written) = &written {
                     written.wrote(buffer.len(), started, started.duration_since(waiting) >= write_rate::IDLE);
                 }

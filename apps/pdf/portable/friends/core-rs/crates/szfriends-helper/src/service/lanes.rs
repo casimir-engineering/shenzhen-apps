@@ -361,6 +361,9 @@ impl State {
 
     /// A write on a session's link completed, or bytes arrived from its peer: the scheduler of its group hears it.
     pub(crate) fn lane_written(&mut self, id: u64, heard: bool) {
+        if heard {
+            self.pull_bytes_from(id);
+        }
         let head = self.head_of(id);
         // A write counts as the lane moving only while it carries parts: a PING's (sent every second while a file
         // moves) would keep a lane whose route went silent looking alive until the session's own 8 or 12 s.

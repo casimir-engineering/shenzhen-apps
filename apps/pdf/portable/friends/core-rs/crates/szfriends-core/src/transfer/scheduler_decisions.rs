@@ -4,8 +4,19 @@
 use super::*;
 
 impl Lane {
+    /// What it holds and has still to deliver: a pull's bytes already arrived toward its blocks are not counted.
+    pub(super) fn outstanding(&self) -> u64 {
+        self.in_flight - self.arriving.min(self.in_flight)
+    }
+
     pub(super) fn eta(&self, bytes: u64) -> f64 {
-        (self.in_flight + bytes) as f64 / self.rate + self.rtt.as_secs_f64()
+        (self.outstanding() + bytes) as f64 / self.rate + self.rtt.as_secs_f64()
+    }
+
+    /// A block of `bytes` it held is no longer its to send.
+    pub(super) fn drop_bytes(&mut self, bytes: u64) {
+        self.in_flight -= bytes;
+        self.arriving = self.arriving.min(self.in_flight);
     }
 
     pub(super) fn silent_after(&self) -> Duration {
@@ -76,10 +87,15 @@ impl Scheduler {
         // journal).
         let faster = self.lanes.values().any(|l| l.working() && l.rate > lane.rate * 2.0);
         let slow = faster && block_bytes as f64 / lane.rate.max(1.0) > SLOW_BLOCK_SECONDS;
-        // The floor before anything is measured: 8 units on a network route (with 256 KiB slices, 2 MiB, about a
-        // 40 MB/s Wi-Fi's 12 ms of bandwidth-delay product twice over), 2 on Bluetooth and the relay.
+        // The floor: 8 units on a network route (with 256 KiB slices, 2 MiB, about a 40 MB/s Wi-Fi's 12 ms of
+        // bandwidth-delay product twice over), 2 on Bluetooth and the relay. Once a network lane is measured, no more
+        // than it moves in FLOOR_SECONDS (2 units at least): a 25 KB/s route holding eight 1 MiB blocks would sit on
+        // five minutes of the file that faster lanes could have had.
         let blocks = if slow {
             1
+        } else if network && lane.measured {
+            let units = (lane.rate * FLOOR_SECONDS / block_bytes.max(1) as f64) as u64;
+            units.clamp(2, NETWORK_FLOOR_UNITS)
         } else if network {
             NETWORK_FLOOR_UNITS
         } else {
@@ -122,7 +138,7 @@ impl Scheduler {
             .iter()
             .map(|id| {
                 let l = &self.lanes[id];
-                (l.in_flight as f64 / l.rate + l.rtt.as_secs_f64(), l.rate)
+                (l.outstanding() as f64 / l.rate + l.rtt.as_secs_f64(), l.rate)
             })
             .collect();
         if starts.is_empty() {
@@ -180,6 +196,7 @@ impl Scheduler {
     pub(super) fn fill(&mut self, now: Duration) {
         self.relay_steps_aside(now);
         let eligible = self.eligible(now);
+        self.give_back(&eligible);
         let mut unassigned = self.unassigned_bytes();
         while let Some((at, block)) = self.next_block() {
             let (bytes, block_bytes) = (self.transfers[at].bytes(block), self.transfers[at].geometry.block_bytes());
@@ -203,7 +220,8 @@ impl Scheduler {
             // From idle, measure from now, not from the last delivery (nor the last arrival).
             lane.delivered_at = now;
             lane.progress_at = now;
-            lane.arrival = Some((now, 0));
+            lane.arrival = Some((now, 0, now));
+            lane.arriving = 0;
         }
         let placement = Placement {
             lane: lane_id,
@@ -239,22 +257,20 @@ impl Scheduler {
                 q.sent_at.is_none().then_some(q.bytes)
             })
             .sum();
-        now.as_secs_f64() + ahead as f64 / lane.rate + rtt
+        // A pull's bytes already arrived went to its oldest blocks, which are ahead of (or are) this one.
+        now.as_secs_f64() + ahead.saturating_sub(lane.arriving) as f64 / lane.rate + rtt
     }
 
     /// Nothing unassigned: lanes with room take second copies of the blocks that would otherwise finish last. The
     /// fastest lane takes them whatever it expects to gain: it has nothing else to do, and a lane that went quiet with
     /// a block all written (in its socket's buffer, as far as this side can tell) looks on time until its silence is
-    /// noticed, seconds later. So the transfer ends no later than on the fastest lane alone.
+    /// noticed, seconds later. So the transfer ends no later than on the fastest lane alone. Bluetooth helps here as
+    /// anywhere it is eligible (beside lanes under 4 MB/s): beside a 25 KB/s network it is the fastest, and the last
+    /// block left on the network would otherwise take 40 s while Bluetooth idles.
     pub(super) fn endgame(&mut self, eligible: &[LaneId], now: Duration) {
         let fastest =
             eligible.iter().copied().reduce(|a, b| if self.lanes[&b].rate > self.lanes[&a].rate { b } else { a });
-        let only_bluetooth = eligible.iter().all(|id| self.lanes[id].route == RouteMethod::Bluetooth);
-        let helpers: Vec<LaneId> = eligible
-            .iter()
-            .copied()
-            .filter(|id| only_bluetooth || self.lanes[id].route != RouteMethod::Bluetooth)
-            .collect();
+        let helpers = eligible;
         loop {
             let mut best: Option<(f64, usize, u32, LaneId)> = None;
             for (at, t) in self.transfers.iter().enumerate() {
@@ -265,7 +281,7 @@ impl Scheduler {
                         continue;
                     }
                     let finish = self.expected(live[0], now);
-                    for &id in &helpers {
+                    for &id in helpers {
                         let lane = &self.lanes[&id];
                         if id == live[0].lane || !self.room(lane, t.bytes(block), t.geometry.block_bytes()) {
                             continue;
@@ -305,7 +321,9 @@ impl Scheduler {
     /// Bluetooth beside slow lanes; direct Wi-Fi where the group has no LAN lane and the owner's rule allows it (ADR
     /// 0022). Never beside a LAN for speed: direct Wi-Fi beside a Wi-Fi network takes airtime from it (ADR 0021).
     pub(super) fn ask_for_lanes(&mut self, eligible: &[LaneId], now: Duration) {
-        let left = self.unassigned_bytes();
+        // The work left counts what the lanes hold too: a slow network lane given the whole file before its rate was
+        // known leaves nothing unassigned, and Bluetooth would never be asked for beside it.
+        let left = self.unassigned_bytes() + self.lanes.values().map(Lane::outstanding).sum::<u64>();
         if left == 0 {
             return;
         }
@@ -343,12 +361,48 @@ impl Scheduler {
             let lane = self.lanes.get_mut(&id).expect("listed");
             let holds = std::mem::take(&mut lane.holds);
             lane.in_flight = 0;
+            lane.arriving = 0;
             for (seq, (key, block)) in holds {
                 if let Some(transfer) = self.transfers.iter_mut().find(|t| t.key == key) {
                     if let Some(placements) = transfer.open.get_mut(&block) {
                         placements.retain(|p| p.seq != seq);
                     }
                 }
+                self.actions.push(Action::Cancel { lane: id, transfer: key, block });
+                self.release_if_unplaced(key, block);
+            }
+        }
+    }
+
+    /// A lane holding more than its cap gives back its newest blocks not yet sent whole, while another lane may take
+    /// them (ADR 0018 § 7): what a slow network lane took before its rate was measured (eight units), or before a
+    /// faster lane came up (one block beside it), would otherwise wait behind it while the others idle. It keeps its
+    /// oldest block, the one it is sending. Each goes back to the unassigned (and the lane hears to drop it).
+    pub(super) fn give_back(&mut self, eligible: &[LaneId]) {
+        if eligible.len() < 2 {
+            return;
+        }
+        for &id in eligible {
+            loop {
+                let lane = &self.lanes[&id];
+                let Some((&seq, &(key, block))) = lane.holds.last_key_value() else { break };
+                let Some(at) = self.transfers.iter().position(|t| t.key == key) else { break };
+                let t = &self.transfers[at];
+                if lane.holds.len() <= 1 || lane.in_flight <= self.cap(lane, t.geometry.block_bytes()) {
+                    break;
+                }
+                let Some(p) = t.open.get(&block).and_then(|ps| ps.iter().find(|p| p.seq == seq)).copied() else {
+                    break;
+                };
+                if p.sent_at.is_some() {
+                    break;
+                }
+                if let Some(placements) = self.transfers[at].open.get_mut(&block) {
+                    placements.retain(|q| q.seq != seq);
+                }
+                let lane = self.lanes.get_mut(&id).expect("eligible");
+                lane.holds.remove(&seq);
+                lane.drop_bytes(p.bytes);
                 self.actions.push(Action::Cancel { lane: id, transfer: key, block });
                 self.release_if_unplaced(key, block);
             }

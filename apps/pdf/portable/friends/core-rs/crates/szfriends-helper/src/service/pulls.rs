@@ -52,6 +52,8 @@ struct Holder {
     out: bool,
     /// Blocks it completed.
     delivered: u32,
+    /// The block it was first asked for (which brings its tree), and when: the planner counts it as asked.
+    probe: Option<(u32, Duration)>,
 }
 
 /// How long a pull waits on silent holders before it asks them again (unstick_pull), doubled for each round nobody
@@ -347,10 +349,14 @@ impl State {
             let missing = current.copy.missing();
             let probe = nth_block(&missing, current.probes).unwrap_or(0);
             current.probes += 1;
-            current.holders.insert(id, Holder { via, route, head, bytes: 0, up: false, out: false, delivered: 0 });
+            let probe = Some((probe, monotonic_now()));
+            current
+                .holders
+                .insert(id, Holder { via, route, head, bytes: 0, up: false, out: false, delivered: 0, probe });
             let shift = current.copy.shift();
             let transfer = current.transfer_id.clone();
-            self.ask_holder(id, via, &transfer, shift, vec![(probe, 1)]);
+            let block = probe.map_or(0, |(block, _)| block);
+            self.ask_holder(id, via, &transfer, shift, vec![(block, 1)]);
             if head != id {
                 self.trace_own_lane(id, "joins the pull as a holder, asked for one block");
             }

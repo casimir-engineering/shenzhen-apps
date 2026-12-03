@@ -13,15 +13,18 @@
 //!   is not the best overall (the best has no room) gets it only if it would finish it before the other lanes could
 //!   finish everything still unassigned without it: so slower lanes add their share while there is plenty left, and
 //!   the last blocks never wait behind a slow one.
-//! - In flight per lane: 2 × rate × round trip, at least two blocks, at most 32 MiB (8 MiB on phones); per transfer
-//!   § 3's 64 blocks and 64 MiB that are assigned and not complete.
+//! - In flight per lane: 2 × rate × round trip, at least two blocks (eight on a network route until it is measured,
+//!   then what it moves in 2 s, two to eight), at most 32 MiB (8 MiB on phones); per transfer § 3's 64 blocks and
+//!   64 MiB that are assigned and not complete. A lane holding more than that, beside another that may take blocks,
+//!   gives back its newest blocks not yet sent whole.
 //! - A lane that closes gives its blocks back at once; a lane with blocks that for max(3 round trips, 1 s) (2 s on
 //!   Bluetooth) neither completed one nor finished a write is silent: its blocks go to the others at once, it gets
 //!   nothing new until it moves again, and it is closed after 10 s without a byte from the peer.
 //! - Endgame: when nothing is unassigned, a lane with room takes a second copy of the in-flight block whose lane would
 //!   finish it last, when it would finish it sooner; the first copy to complete wins and the other is cancelled. The
 //!   fastest lane takes such copies whatever it expects to gain, so it never waits on another lane: a transfer is
-//!   never slower with more lanes than on its fastest lane alone (the owner's rule).
+//!   never slower with more lanes than on its fastest lane alone (the owner's rule). Bluetooth takes them too when it
+//!   may take blocks at all.
 //! - Bluetooth carries blocks only while the other lanes together measure below 4 MB/s, or alone; the relay only while
 //!   no direct lane reaches the peer. Direct Wi-Fi is asked for (and kept) only where it leaves the device on its
 //!   Wi-Fi network.
@@ -35,7 +38,8 @@
 //! The driver turns [`Action::Send`] into PARTs with the lane's part size, reading the block through
 //! [`BlockServe`](super::BlockServe)'s leaf check, and reports back with [`Scheduler::written`], [`Scheduler::sent`],
 //! [`Scheduler::have`] and [`Scheduler::heard`]. A receiver that drives it (a pull, `pull.rs`) also reports the parts
-//! that reached it with [`Scheduler::arrived`]. `sim.rs` drives it with emulated lanes.
+//! that reached it with [`Scheduler::arrived`] (they count toward the blocks the lane holds, and its rate is the
+//! run's mean) and bytes still arriving with [`Scheduler::moving`]. `sim.rs` drives it with emulated lanes.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
@@ -63,6 +67,8 @@ pub const UNHEARD_AFTER_BLUETOOTH: Duration = Duration::from_millis(3_500);
 pub const CLOSE_SILENT_AFTER: Duration = Duration::from_secs(10);
 /// Units (blocks, or slices with pieces) a network lane may hold before its rate is measured (ADR 0018 § 7).
 pub const NETWORK_FLOOR_UNITS: u64 = 8;
+/// Once measured, a network lane's floor is what it moves in this long (two units at least, eight at most).
+const FLOOR_SECONDS: f64 = 2.0;
 /// A lane slower than this many seconds per block holds one block at a time.
 const SLOW_BLOCK_SECONDS: f64 = 1.0;
 /// In flight per lane at most.
@@ -202,8 +208,12 @@ struct Lane {
     holds: BTreeMap<u64, (TransferKey, u32)>,
     /// Whether it degraded (scheduler_health.rs).
     health: health::Health,
-    /// A pull's arrivals from it ([`Scheduler::arrived`]): when the current rate sample started, and the bytes since.
-    arrival: Option<(Duration, u64)>,
+    /// A pull's arrivals from it ([`Scheduler::arrived`]): when the current run of arrivals started, the bytes since,
+    /// and when the last rate sample was taken.
+    arrival: Option<(Duration, u64, Duration)>,
+    /// A pull's bytes arrived toward the blocks it holds, not yet complete (at most `in_flight`): what is left of them
+    /// is what its expected finish counts, so a slow source half way through a block is not taken for one at its start.
+    arriving: u64,
 }
 
 /// The scheduler of one group: every transfer this side sends to that device, over every lane of the group.
@@ -287,42 +297,7 @@ impl Scheduler {
     /// A lane went live or closed (`LaneGroup::take_events`).
     pub fn lane_event(&mut self, event: LaneEvent, now: Duration) {
         match event {
-            LaneEvent::Up { lane, index, route } => {
-                let (rate, rtt) = typical(route);
-                // The first session is wherever the route racer put it; only a lane can be refused.
-                let unused = route == RouteMethod::PeerToPeerWifi
-                    && !self.config.direct_wifi
-                    && !self.direct_wifi_allowed
-                    && index != 0;
-                if unused {
-                    self.actions.push(Action::Lane(LaneRequest::Close { lane }));
-                }
-                self.lanes.insert(
-                    lane,
-                    Lane {
-                        index,
-                        route,
-                        rates: VecDeque::new(),
-                        rtts: VecDeque::new(),
-                        rate,
-                        rtt,
-                        measured: false,
-                        in_flight: 0,
-                        delivered: 0,
-                        delivered_at: now,
-                        progress_at: now,
-                        heard_at: now,
-                        silent: false,
-                        unheard_noted: false,
-                        closing: unused,
-                        unused,
-                        holds: BTreeMap::new(),
-                        health: health::Health::default(),
-                        arrival: None,
-                    },
-                );
-                self.health_lane_up(lane, route, now);
-            }
+            LaneEvent::Up { lane, index, route } => self.add_lane(lane, index, route, now),
             LaneEvent::Down { lane } => {
                 if let Some(gone) = self.lanes.remove(&lane) {
                     for (key, block) in gone.holds.into_values() {
@@ -336,6 +311,79 @@ impl Scheduler {
             }
         }
         self.fill(now);
+    }
+
+    /// A lane that comes up already asked for `asked` (a pull's first ask of a holder, which brings its tree): it holds
+    /// that block first, as the oldest of its blocks (the one the holder sends first), then takes others as any lane.
+    /// The [`Action::Send`] for it is not to be acted on again. `true` when the lane holds it (it was wanted).
+    pub fn lane_up_asked(
+        &mut self,
+        lane: LaneId,
+        index: u8,
+        route: RouteMethod,
+        asked: Option<(TransferKey, u32)>,
+        now: Duration,
+    ) -> bool {
+        self.add_lane(lane, index, route, now);
+        let placed = asked.is_some_and(|(key, block)| self.place_asked(lane, key, block, now));
+        self.fill(now);
+        placed
+    }
+
+    /// Whether `lane` holds a copy of `block` of `key`.
+    pub fn holds(&self, lane: LaneId, key: TransferKey, block: u32) -> bool {
+        self.transfers
+            .iter()
+            .find(|t| t.key == key)
+            .and_then(|t| t.open.get(&block))
+            .is_some_and(|ps| ps.iter().any(|p| p.lane == lane))
+    }
+
+    fn place_asked(&mut self, lane: LaneId, key: TransferKey, block: u32, now: Duration) -> bool {
+        let Some(at) = self.transfers.iter().position(|t| t.key == key) else { return false };
+        let t = &self.transfers[at];
+        let working = self.lanes.get(&lane).is_some_and(Lane::working);
+        if !working || block >= t.geometry.blocks || !t.wanted[block as usize] || self.holds(lane, key, block) {
+            return self.holds(lane, key, block);
+        }
+        self.assign(at, block, lane, now);
+        true
+    }
+
+    fn add_lane(&mut self, lane: LaneId, index: u8, route: RouteMethod, now: Duration) {
+        let (rate, rtt) = typical(route);
+        // The first session is wherever the route racer put it; only a lane can be refused.
+        let unused =
+            route == RouteMethod::PeerToPeerWifi && !self.config.direct_wifi && !self.direct_wifi_allowed && index != 0;
+        if unused {
+            self.actions.push(Action::Lane(LaneRequest::Close { lane }));
+        }
+        self.lanes.insert(
+            lane,
+            Lane {
+                index,
+                route,
+                rates: VecDeque::new(),
+                rtts: VecDeque::new(),
+                rate,
+                rtt,
+                measured: false,
+                in_flight: 0,
+                delivered: 0,
+                delivered_at: now,
+                progress_at: now,
+                heard_at: now,
+                silent: false,
+                unheard_noted: false,
+                closing: unused,
+                unused,
+                holds: BTreeMap::new(),
+                health: health::Health::default(),
+                arrival: None,
+                arriving: 0,
+            },
+        );
+        self.health_lane_up(lane, route, now);
     }
 
     /// A transfer this side sends, accepted by blocks; nothing is wanted until [`Scheduler::want`].
@@ -362,7 +410,7 @@ impl Scheduler {
             for p in placements {
                 if let Some(lane) = self.lanes.get_mut(&p.lane) {
                     lane.holds.remove(&p.seq);
-                    lane.in_flight -= p.bytes;
+                    lane.drop_bytes(p.bytes);
                     self.actions.push(Action::Cancel { lane: p.lane, transfer: key, block });
                 }
             }
@@ -395,7 +443,7 @@ impl Scheduler {
                 for p in placements {
                     if let Some(lane) = self.lanes.get_mut(&p.lane) {
                         lane.holds.remove(&p.seq);
-                        lane.in_flight -= p.bytes;
+                        lane.drop_bytes(p.bytes);
                         self.actions.push(Action::Cancel { lane: p.lane, transfer: key, block });
                     }
                 }
@@ -432,7 +480,11 @@ impl Scheduler {
                 for p in placements {
                     let Some(lane) = self.lanes.get_mut(&p.lane) else { continue };
                     lane.holds.remove(&p.seq);
-                    lane.in_flight -= p.bytes;
+                    if Some(p.seq) == winner {
+                        // Its bytes all arrived (a pull's): no longer toward what it holds.
+                        lane.arriving = lane.arriving.saturating_sub(p.bytes);
+                    }
+                    lane.drop_bytes(p.bytes);
                     if elsewhere && Some(p.seq) == winner {
                         self.actions.push(Action::Cancel { lane: p.lane, transfer: key, block });
                     }

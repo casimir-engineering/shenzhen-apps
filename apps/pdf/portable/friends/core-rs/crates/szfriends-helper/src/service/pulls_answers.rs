@@ -67,9 +67,9 @@ impl State {
                 }
                 if current.root == Some((root, shift)) {
                     holder.up = true;
-                    let route = holder.route;
+                    let (route, probe) = (holder.route, holder.probe);
                     if let Some(pull) = current.pull.as_mut() {
-                        pull.source_up(id, route, now);
+                        pull.source_up_asked(id, route, probe, now);
                     }
                 } else {
                     holder.out = true; // another tree: not this file
@@ -119,7 +119,7 @@ impl State {
                         let mut pull = Pull::new(geometry, &missing, Config::default(), now);
                         let mut serving = 0;
                         for (holder, state) in current.holders.iter().filter(|(_, h)| h.up && !h.out) {
-                            pull.source_up(*holder, state.route, now);
+                            pull.source_up_asked(*holder, state.route, state.probe, now);
                             serving += 1;
                         }
                         crate::log!(
@@ -142,10 +142,14 @@ impl State {
                     (frame.integer(tag::OFFSET).unwrap_or(0), frame.get(tag::DATA).unwrap_or_default());
                 let part = current.copy.part(offset, data);
                 if matches!(part, CopyPart::Pending | CopyPart::Written(_) | CopyPart::Complete) {
-                    // The receiver's write completion: the holder is moving, and its rate shows within a second.
                     current.holders.get_mut(&id).expect("checked").bytes += data.len() as u64;
+                }
+                if matches!(part, CopyPart::Pending | CopyPart::Written(_) | CopyPart::Complete | CopyPart::Late) {
+                    // The receiver's write completion: the holder is moving, and its rate shows within a second. A
+                    // part of a block that arrived from elsewhere meanwhile counts too: its route still carries what
+                    // it was given, and without it a holder draining such parts stayed silent while they arrived.
                     if let Some(pull) = current.pull.as_mut() {
-                        pull.part_arrived(id, data.len() as u64, now);
+                        pull.part_arrived(id, data.len() as u64, part == CopyPart::Late, now);
                     }
                 }
                 let since = current.logged.0.elapsed().as_secs_f64();
@@ -334,6 +338,27 @@ impl State {
         }
     }
 
+    /// Session `id` is a holder of the pull running now that owes it blocks: watched for silence like a session that
+    /// carries a transfer, so one whose route died closes and the pull goes on with whoever serves next.
+    pub(crate) fn pull_awaits(&self, id: u64) -> bool {
+        let Some(current) = self.pulls.current.as_ref() else { return false };
+        current.holders.get(&id).is_some_and(|h| h.up && !h.out)
+            && current.pull.as_ref().is_some_and(|pull| pull.awaits(id))
+    }
+
+    /// Bytes arrived on session `id`: when it is a holder of the pull running now, it is moving (a slow route's
+    /// parts take seconds each to arrive whole).
+    pub(crate) fn pull_bytes_from(&mut self, id: u64) {
+        let Some(current) = self.pulls.current.as_mut() else { return };
+        if !current.holders.get(&id).is_some_and(|h| h.up && !h.out) {
+            return;
+        }
+        let recovered = current.pull.as_mut().is_some_and(|pull| pull.bytes_from(id, monotonic_now()));
+        if recovered {
+            self.drive_pull();
+        }
+    }
+
     /// The pull's timers (silent holders, the endgame).
     pub(crate) fn pull_due(&self) -> Option<Duration> {
         self.pulls.current.as_ref()?.pull.as_ref()?.next_timer()
@@ -366,7 +391,8 @@ impl PullCopy {
                 } else {
                     ""
                 };
-                format!("{who} on {:?} {:.2} MB{state}", h.route, h.bytes as f64 / 1e6)
+                let planner = self.pull.as_ref().map(|p| format!(" ({})", p.describe_source(*id))).unwrap_or_default();
+                format!("{who} on {:?} {:.2} MB{state}{planner}", h.route, h.bytes as f64 / 1e6)
             })
             .collect();
         lines.join(", ")

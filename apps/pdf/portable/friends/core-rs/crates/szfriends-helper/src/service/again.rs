@@ -268,6 +268,14 @@ impl State {
                 if !session.channel.is_established() || !super::blocks::bulk_has_room(&session.channel, route) {
                     return;
                 }
+                // On a LAN or direct Wi-Fi link, parts queued ahead of it stay within twice what it keeps in flight
+                // (a tenth of a second of its rate, 256 KiB at least): what the other side then takes from elsewhere
+                // (a HAVE) is dropped here, not sent anyway behind a slow route's long queue.
+                if let Some(size) = session.link.write_size() {
+                    if session.channel.queued_bulk_bytes() >= 2 * 4 * size {
+                        return;
+                    }
+                }
                 let Some(serving) = self.again.serving.get_mut(&key) else { break };
                 if serving.logged.0.elapsed().as_secs_f64() >= 2.0 {
                     let since = serving.logged.0.elapsed().as_secs_f64();

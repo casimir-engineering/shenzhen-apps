@@ -112,9 +112,9 @@ pub fn is_request_answer(entry: &OutboxEntry) -> bool {
 /// queued now waits behind at most one 4 KiB part there (`lanes.rs`; a second, with its framing, does not fit) and
 /// what the link's pace lets the stack hold (`radio_pace.rs`), a tenth of a second or so at 90 KB/s.
 const BLUETOOTH_WRITE_SIZE: usize = 2 * 1024;
-/// One write on a LAN or direct Wi-Fi link until its rate is measured; four of them are its in-flight budget, which
-/// then holds a tenth of a second of the link's writes, 256 KiB to 1 MiB (`write_rate.rs`).
-const FAST_WRITE_SIZE: usize = 256 * 1024;
+/// One write on a LAN or direct Wi-Fi link until its rate is measured; four of them are its in-flight budget (256 KiB),
+/// which then holds a tenth of a second of the link's writes, 256 KiB to 1 MiB (`write_rate.rs`).
+const FAST_WRITE_SIZE: usize = 64 * 1024;
 
 impl State {
     /// A session id handed out before its channel existed (the key policy names its session).
@@ -240,8 +240,9 @@ impl State {
         if let Some(s) = self.sessions.map.get_mut(&id) {
             let (keepalive, watch) = transfer_liveness(s.senders.values().map(|o| &o.sender), s.receivers.values());
             let (blocks, owed) = self.block_liveness(id);
+            let pulled = self.pull_awaits(id);
             let s = self.sessions.map.get_mut(&id).expect("looked up");
-            s.channel.set_liveness(keepalive || blocks, watch || owed, now);
+            s.channel.set_liveness(keepalive || blocks, watch || owed || pulled, now);
             s.channel.handle_timeout(now);
         }
         while let Some(s) = self.sessions.map.get_mut(&id) {

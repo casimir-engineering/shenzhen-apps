@@ -56,6 +56,10 @@ pub struct Pull {
     /// The blocks to fetch, wanted of the scheduler once the first source is up: wanted with no lane at all, the
     /// scheduler would ask for Bluetooth at once (nothing measured, so nothing beside it is fast).
     pending: Option<Vec<(u32, u32)>>,
+    /// Blocks a source was asked for before it came up that nobody wants any more: it hears so in a HAVE.
+    not_wanted: Vec<(SourceId, u32)>,
+    /// When each source last completed a block: a block asked meanwhile waited behind it there.
+    done_at: BTreeMap<SourceId, Duration>,
 }
 
 fn ranges(blocks: &BTreeSet<u32>) -> Vec<(u32, u32)> {
@@ -75,7 +79,17 @@ impl Pull {
         let mut scheduler = Scheduler::new(config);
         scheduler.add_transfer(KEY, geometry);
         let pending = Some(missing.to_vec());
-        Self { scheduler, geometry, asked: BTreeMap::new(), asked_at: BTreeMap::new(), now, next_index: 0, pending }
+        Self {
+            scheduler,
+            geometry,
+            asked: BTreeMap::new(),
+            asked_at: BTreeMap::new(),
+            now,
+            next_index: 0,
+            pending,
+            not_wanted: Vec::new(),
+            done_at: BTreeMap::new(),
+        }
     }
 
     pub fn geometry(&self) -> &Geometry {
@@ -84,15 +98,57 @@ impl Pull {
 
     /// A source is ready to serve (its BLOCKS FOLLOW arrived, and its leaves checked against the root).
     pub fn source_up(&mut self, source: SourceId, route: RouteMethod, now: Duration) {
+        self.source_up_asked(source, route, None, now);
+    }
+
+    /// The same for a source already asked for one block (`asked`: the block and when), the ask that brought its
+    /// tree: it holds that block first, and it is not asked for it again (asked twice, a holder sends it twice, the
+    /// second time from its start: dec2's slow first block, asked again while it still arrived at 25 KB/s). When
+    /// nobody wants that block any more, the source hears so.
+    pub fn source_up_asked(
+        &mut self,
+        source: SourceId,
+        route: RouteMethod,
+        asked: Option<(u32, Duration)>,
+        now: Duration,
+    ) {
         if self.asked.contains_key(&source) {
             return;
         }
-        self.asked.insert(source, BTreeSet::new());
+        let asked = asked.filter(|(block, _)| *block < self.geometry.blocks);
+        let mut set = BTreeSet::new();
+        if let Some((block, at)) = asked {
+            set.insert(block);
+            self.asked_at.insert((block, source), at);
+        }
+        self.asked.insert(source, set);
         let index = self.next_index;
         self.next_index = self.next_index.saturating_add(1);
-        self.scheduler.lane_event(LaneEvent::Up { lane: source, index, route }, now);
-        if let Some(missing) = self.pending.take() {
-            let _ = self.scheduler.want(KEY, &missing, now);
+        match self.pending.take() {
+            Some(missing) => {
+                self.scheduler.lane_event(LaneEvent::Up { lane: source, index, route }, now);
+                // That block first, so it is the lane's oldest, then the rest.
+                let first =
+                    asked.map(|(block, _)| block).filter(|b| missing.iter().any(|&(f, c)| (f..f + c).contains(b)));
+                if let Some(block) = first {
+                    let _ = self.scheduler.want(KEY, &[(block, 1)], now);
+                    let rest: BTreeSet<u32> =
+                        missing.iter().flat_map(|&(f, c)| f..f + c).filter(|b| *b != block).collect();
+                    let _ = self.scheduler.want(KEY, &ranges(&rest), now);
+                } else {
+                    let _ = self.scheduler.want(KEY, &missing, now);
+                }
+            }
+            None => {
+                self.scheduler.lane_up_asked(source, index, route, asked.map(|(block, _)| (KEY, block)), now);
+            }
+        }
+        if let Some((block, _)) = asked {
+            if !self.scheduler.holds(source, KEY, block) {
+                self.asked.get_mut(&source).expect("inserted").remove(&block);
+                self.asked_at.remove(&(block, source));
+                self.not_wanted.push((source, block));
+            }
         }
     }
 
@@ -102,6 +158,7 @@ impl Pull {
             self.scheduler.lane_event(LaneEvent::Down { lane: source }, now);
         }
         self.asked_at.retain(|(_, asked_of), _| *asked_of != source);
+        self.done_at.remove(&source);
     }
 
     /// Something arrived from a source (any part, any frame): it is alive.
@@ -110,11 +167,23 @@ impl Pull {
         self.scheduler.heard(source, now);
     }
 
-    /// `bytes` of a PART from `source` were written to the copy (the receiver's write completion): see
-    /// [`Scheduler::arrived`].
-    pub fn part_arrived(&mut self, source: SourceId, bytes: u64, now: Duration) {
+    /// Whether `source` was asked for blocks that have not arrived: its session is watched for silence.
+    pub fn awaits(&self, source: SourceId) -> bool {
+        self.asked.get(&source).is_some_and(|asked| !asked.is_empty())
+    }
+
+    /// Bytes from `source` reached this side (any, before a part is whole): it is alive and moving, see
+    /// [`Scheduler::moving`]. `true` when it was silent (the planner may have something to ask).
+    pub fn bytes_from(&mut self, source: SourceId, now: Duration) -> bool {
         self.now = now;
-        self.scheduler.arrived(source, bytes, now);
+        self.scheduler.moving(source, now)
+    }
+
+    /// `bytes` of a PART from `source` were written to the copy (the receiver's write completion), or arrived for a
+    /// block already complete (`late`): see [`Scheduler::arrived`].
+    pub fn part_arrived(&mut self, source: SourceId, bytes: u64, late: bool, now: Duration) {
+        self.now = now;
+        self.scheduler.arrived(source, bytes, !late, now);
     }
 
     /// A block completed, checked and written; the part that completed it came from `source`.
@@ -126,10 +195,17 @@ impl Pull {
         if let Some(asked) = self.asked.get_mut(&source) {
             asked.remove(&block);
         }
-        // Credited to that source as a copy sent whole: its rate and round trip are measured this way.
+        // Credited to that source as a copy sent whole: its rate and round trip are measured this way. The round trip
+        // is from the ask (or the source's previous block, which it waited behind) to the block, less the block's own
+        // time on the route at the source's rate: at 25 KB/s a 1 MiB block takes 40 s, and Bluetooth's second block
+        // waits 13 s behind its first; counted as round trip, they doubled that source's expected time per block.
         let asked_at = self.asked_at.remove(&(block, source)).unwrap_or(now);
+        let started = self.done_at.insert(source, now).map_or(asked_at, |done| asked_at.max(done));
+        let rate = self.scheduler.lane_stats(source).map_or(f64::INFINITY, |l| l.rate);
+        let carried = Duration::from_secs_f64((self.geometry.span(block).1 as f64 / rate).min(1e6));
+        let sent = (started + carried).min(now);
         self.forget_asked(block);
-        self.scheduler.sent_at(source, KEY, block, asked_at, now);
+        self.scheduler.sent_at(source, KEY, block, sent, now);
         let _ = self.scheduler.have(KEY, &[(block, 1)], now);
     }
 
@@ -160,6 +236,20 @@ impl Pull {
         self.scheduler.next_timer()
     }
 
+    /// What the planner makes of `source`, for the log: its rate, round trip, what it was asked, its cap.
+    pub fn describe_source(&self, source: SourceId) -> String {
+        let Some(l) = self.scheduler.lane_stats(source) else { return "no lane".into() };
+        let cap = self.scheduler.lane_cap(source, self.geometry.block_bytes());
+        format!(
+            "lane {:.3} MB/s, rtt {} ms, {:.1} MB asked, cap {:.1} MB{}",
+            l.rate / 1e6,
+            l.rtt.as_millis(),
+            l.in_flight as f64 / 1e6,
+            cap as f64 / 1e6,
+            if l.silent { ", silent" } else { "" }
+        )
+    }
+
     /// Every block arrived.
     pub fn is_done(&self) -> bool {
         self.pending.as_ref().is_none_or(|missing| missing.is_empty()) && self.scheduler.is_done(KEY)
@@ -170,10 +260,14 @@ impl Pull {
         let mut wants: BTreeMap<SourceId, BTreeSet<u32>> = BTreeMap::new();
         let mut haves: BTreeMap<SourceId, BTreeSet<u32>> = BTreeMap::new();
         let mut opens: Vec<RouteMethod> = Vec::new();
+        for (source, block) in std::mem::take(&mut self.not_wanted) {
+            haves.entry(source).or_default().insert(block);
+        }
         for action in self.scheduler.take_actions() {
             match action {
                 Action::Send { lane, block, .. } => {
-                    if let Some(asked) = self.asked.get_mut(&lane) {
+                    // Not asked again of a source asked already (its first ask, before it came up).
+                    if let Some(asked) = self.asked.get_mut(&lane).filter(|asked| !asked.contains(&block)) {
                         asked.insert(block);
                         self.asked_at.insert((block, lane), self.now);
                         wants.entry(lane).or_default().insert(block);
