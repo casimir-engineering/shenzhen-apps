@@ -26,6 +26,12 @@ private const val SEND_BUFFER_BYTES = 64 * 1024
 /** A link this long without a byte either way goes back to the balanced interval. */
 private const val IDLE_MILLIS = 3_000L
 
+/** The longest interval CONNECTION_PRIORITY_HIGH asks for (15 ms, in 1.25 ms units). */
+private const val FAST_INTERVAL_UNITS = 12
+
+/** The shortest interval CONNECTION_PRIORITY_BALANCED asks for (30 ms, in 1.25 ms units). */
+private const val BALANCED_INTERVAL_UNITS = 24
+
 /** Whether log lines may name devices by their Bluetooth address: debuggable (test) builds only. */
 @Volatile
 private var namesDevices = false
@@ -142,6 +148,7 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
             }
             fast.set(false)
             val connected = gatt ?: return
+            if (interval()?.let { it >= BALANCED_INTERVAL_UNITS } == true) return
             val balanced = runCatching { connected.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED) }
             Log.i(TAG, "link $why: idle, balanced priority ${balanced.getOrNull()}")
         }
@@ -149,9 +156,18 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
         private fun askFast() {
             val connected = gatt ?: return
             if (ended || !fast.get()) return
+            if (interval()?.let { it <= FAST_INTERVAL_UNITS } == true) return
             val priority = runCatching { connected.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
             Log.i(TAG, "link $why: bytes moving, high priority ${priority.getOrNull()}")
         }
+
+        /**
+         * The interval the link runs at, when the stack has said. A request the link already meets is not sent: each
+         * one is an LL procedure the other side must answer, and a Mac that left one unanswered let the phone's
+         * controller drop the link 40 s later (status 34, LL response timeout). Every link this phone dialled to a Mac
+         * it was not bonded with ended so, 40 s after a request for the 15 ms it already had (POCO F7, 2026-12-03).
+         */
+        private fun interval(): Int? = address?.let { intervals[it] }
 
         /** The channel ended: nothing more is asked, and the link's interval is forgotten. */
         override fun close() {
