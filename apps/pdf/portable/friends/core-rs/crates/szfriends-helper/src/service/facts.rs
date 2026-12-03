@@ -193,9 +193,12 @@ impl State {
                 )
                 .unwrap_or(0);
             item.accepted_automatically = automatic != 0;
-            // Moved or deleted: a file received or copied here whose bytes are gone from where they were saved.
+            // Moved or deleted: a file received or copied here whose bytes are gone from where they were saved, or one
+            // the person sent to You here whose bytes are no longer here (the file it was sent from moved or changed).
             let synced = sync_files::transfer(conn, &transfer.transfer_id).ok().flatten();
-            let kept = transfer.received_path.is_some() && (item.outgoing || transfer.state == TransferState::Received);
+            let you = item.outgoing && transfer.conversation_id == szfriends_core::store::sync_log::YOU;
+            let kept =
+                you || transfer.received_path.is_some() && (item.outgoing || transfer.state == TransferState::Received);
             if kept && synced.is_some_and(|t| !holds_transfer(&self.store, &t)) {
                 item.file_missing = true;
                 item.local_path = None;
@@ -209,9 +212,10 @@ impl State {
             item.file_name = Some(file.file_name.clone());
             item.file_size = file.size;
             item.transfer_state = TransferState::from_i64(file.state);
-            // Received there, and no other computer of ours holds it anymore.
+            // Received there, or sent to You there, and no computer of ours holds it anymore.
+            let you = file.outgoing && file.conversation_id == szfriends_core::store::sync_log::YOU;
             item.file_missing =
-                !file.outgoing && file.state == 6 && !file.holders.iter().any(|h| self.is_own_device(h));
+                (you || !file.outgoing && file.state == 6) && !file.holders.iter().any(|h| self.is_own_device(h));
         }
         if let Some(transfer_id) = item.transfer_id.clone().filter(|_| !item.outgoing) {
             self.again_facts(&mut item, &transfer_id, &row.conversation_id);

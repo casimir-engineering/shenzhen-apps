@@ -73,9 +73,11 @@ SZFriendsItemFacts *SZFriendsItemFactsFromRecord(SZFriendsItemRecord *record, SZ
                     case SZFriendsSavedPlaceKept: break;
                 }
             }
-            // Moved or deleted by the person (ADR 0016): no path; the item says where the file still is.
-            BOOL copyHere = transfer.receivedPath.length > 0 &&
-                            (transfer.outgoing || transfer.state == SZFriendsTransferStateReceived);
+            // Moved or deleted by the person (ADR 0016): no path; the item says where the file still is. A file sent to
+            // You here counts too once its bytes are no longer here (the file it was sent from moved or changed).
+            BOOL you = transfer.outgoing && [record.conversationID isEqualToString:@"you"];
+            BOOL copyHere = you || (transfer.receivedPath.length > 0 &&
+                                    (transfer.outgoing || transfer.state == SZFriendsTransferStateReceived));
             // A received document is its folder now, no longer the archive's bytes: here while its document is.
             BOOL documentHere = transfer.document && !transfer.outgoing &&
                                 SZFriendsReceivedDocumentIsHere(transfer.receivedPath);
@@ -129,8 +131,9 @@ SZFriendsItemFacts *SZFriendsItemFactsFromRecord(SZFriendsItemRecord *record, SZ
                 facts.transferState = file.state;
                 facts.fileTypeIdentifier = SZFriendsTypeIdentifierForFileName(file.fileName);
                 facts.transferRoute = SZFriendsRouteMethodNone;
-                // Received on another computer, and no computer of the profile holds it any more.
-                facts.fileMissing = !file.outgoing && file.state == SZFriendsTransferStateReceived &&
+                // Received on another computer, or sent to You there, and no computer of the profile holds it any more.
+                BOOL you = file.outgoing && [record.conversationID isEqualToString:@"you"];
+                facts.fileMissing = (you || (!file.outgoing && file.state == SZFriendsTransferStateReceived)) &&
                                     ![services.nearby anotherComputerHoldsFile:file];
             }
         }

@@ -115,7 +115,8 @@ impl SnapshotBuilder {
             }
             _ => {
                 let others = facts.computers.iter().any(|d| !d.this_computer);
-                let label = s.text(if others { "you.route.none_connected" } else { "you.route.alone" });
+                let key = if others { "you.route.none_connected" } else { "you.route.alone" };
+                let label = self.you_others_text(facts, key, &[]);
                 let spoken = s.spoken_fragment(&label);
                 (json!({ "kind": "offline", "method": Value::Null, "label": label }), Some(spoken))
             }
@@ -276,7 +277,7 @@ impl SnapshotBuilder {
         row.insert("id_confirmed".into(), json!(false));
         row.insert("id_confirmed_label".into(), Value::Null);
         row.insert("style".into(), json!("normal"));
-        let drop_label = (drops && !facts.removed).then(|| s.text("you.drop_label"));
+        let drop_label = (drops && !facts.removed).then(|| self.you_others_text(facts, "you.drop_label", &[]));
         row.insert("drop_label".into(), json!(drop_label));
         let refusal = if facts.removed { self.drop_refusal_on_removed_computer() } else { Value::Null };
         row.insert("drop_refusal".into(), refusal);

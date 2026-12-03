@@ -101,7 +101,7 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     if (route == nil) {
         BOOL others = NO;
         for (SZFriendsDeviceFacts *device in self.devices.computers) others = others || !device.thisComputer;
-        NSString *label = [s text:others ? @"you.route.none_connected" : @"you.route.alone"];
+        NSString *label = [self youOthersText:others ? @"you.route.none_connected" : @"you.route.alone" values:@{}];
         *spoken = [s spokenFragment:label];
         return @{@"kind" : @"offline", @"method" : [NSNull null], @"label" : label};
     }
@@ -296,7 +296,7 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
         @"id_confirmed" : @NO,
         @"id_confirmed_label" : [NSNull null],
         @"style" : @"normal",
-        @"drop_label" : drops && !facts.removed ? [s text:@"you.drop_label"] : [NSNull null],
+        @"drop_label" : drops && !facts.removed ? [self youOthersText:@"you.drop_label" values:@{}] : [NSNull null],
         @"drop_refusal" : facts.removed ? [self dropRefusalOnRemovedComputer] : [NSNull null],
         @"accessibility_label" : spoken,
         @"actions" : @[]
@@ -369,11 +369,11 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     if ([self isYou:person]) {
         result[@"header"] = @{
             @"title" : [s text:@"you.title"],
-            @"subtitle" : [s text:@"you.header.subtitle"],
+            @"subtitle" : [self youOthersText:@"you.header.subtitle" values:@{}],
             @"route" : [self routeForKind:SZFriendsRouteKindNone method:SZFriendsRouteMethodNone],
             @"avatar" : [self ownAvatarForYou:person],
             @"details_available" : @NO,
-            @"accessibility_label" : [s text:@"you.header.accessibility"]
+            @"accessibility_label" : [self youOthersText:@"you.header.accessibility" values:@{}]
         };
         result[@"request"] = [NSNull null];
         composer[@"placeholder"] = [s text:@"you.composer.placeholder"];
@@ -387,8 +387,8 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
                         ([item[@"state"] isEqual:@"queued"] || [item[@"state"] isEqual:@"sending"]);
             waiting = waiting || message || file;
         }
-        composer[@"note"] = waiting ? [s text:@"you.composer.note.waiting"
-                                         values:@{@"apps" : [s text:@"apps.with_friends"]}]
+        composer[@"note"] = waiting ? [self youOthersText:@"you.composer.note.waiting"
+                                                   values:@{@"apps" : [s text:@"apps.with_friends"]}]
                                     : [NSNull null];
     }
     if (facts.removed) {
@@ -408,7 +408,8 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     }
     BOOL everywhere = [self.devices.youItemsEverywhere containsObject:item.itemID];
     NSString *state = everywhere ? @"delivered" : @"queued";
-    return @{@"state" : state, @"label" : [self.strings text:[@"you.status." stringByAppendingString:state]]};
+    NSString *label = [self youOthersText:[@"you.status." stringByAppendingString:state] values:@{}];
+    return @{@"state" : state, @"label" : label};
 }
 
 #pragma mark - Files
@@ -423,8 +424,8 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     };
 }
 
-// A You file's words about the person's other computers: `key` with ".one" and the name of the only other one in
-// `device`, else ".phones" once one of them is a phone, or `key` (the Rust core adds ".phone" on a phone).
+// You's words about the person's other computers: `key` with ".one" and the name of the only other one in `device`,
+// else ".phones" once one of them is a phone or tablet, or `key` (the Rust core says ".phone" on a phone).
 - (NSString *)youOthersKey:(NSString *)key device:(NSString *_Nullable *_Nullable)device {
     NSArray<SZFriendsDeviceFacts *> *computers = self.devices.computers;
     SZFriendsDeviceFacts *only = nil;
@@ -441,6 +442,14 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
         return [key stringByAppendingString:@".one"];
     }
     return phones ? [key stringByAppendingString:@".phones"] : key;
+}
+
+- (NSString *)youOthersText:(NSString *)key values:(NSDictionary<NSString *, NSString *> *)values {
+    NSString *device = nil;
+    NSString *picked = [self youOthersKey:key device:&device];
+    NSMutableDictionary *all = [values mutableCopy];
+    all[@"device"] = device ?: @"";
+    return [self.strings text:picked values:all];
 }
 
 - (NSDictionary<NSString *, id> *)transferWithDevices:(NSDictionary<NSString *, id> *)transfer

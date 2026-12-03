@@ -32,7 +32,11 @@ the file, then `delivered` "Ready to download on your other computers" (Open and
 every one holds the bytes (with one other computer, named: "Shows on {device} when it connects", "Ready to download
 on {device}", "Copying to {device} · 40%", "Here and on {device}"; "computers and phones" once one is a phone, "devices"
 on a phone). The new facts set (`youItemsListed` / `you_items_listed`, from
-`itemsListedOnEveryDeviceInConversation` / `items_listed_on_every_device`) is the item set those first two words need.
+`itemsListedOnEveryDeviceInConversation` / `items_listed_on_every_device`) is the item set those first two words need;
+a computer counts as listing what it wrote itself. When no computer holds the bytes any more, this one included
+(its snapshot and the file it was sent from gone, or the computer that had it removed), every computer says so:
+`missing` "Not here or on {device}" / "Not on any of your computers", with nothing to press (the item facts'
+`fileMissing` / `file_missing`, now also for a You file of the person's).
 
 **Upgrade.** An automatic copy queued or half done when a computer updates was never recorded as asked for, so after
 the update it is listed with Download here and nothing is pulled. What already arrived stays in

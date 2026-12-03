@@ -30,15 +30,16 @@ impl SnapshotBuilder {
             _ => Map::new(),
         };
         if self.is_you(person) {
+            let others = |key: &str, values: &[(&str, &str)]| self.you_others_text(facts, key, values);
             result.insert(
                 "header".into(),
                 json!({
                     "title": s.text("you.title"),
-                    "subtitle": s.text("you.header.subtitle"),
+                    "subtitle": others("you.header.subtitle", &[]),
                     "route": self.route_for_kind(RouteKind::None, RouteMethod::None),
                     "avatar": self.own_avatar_for_you(person),
                     "details_available": false,
-                    "accessibility_label": s.text("you.header.accessibility"),
+                    "accessibility_label": others("you.header.accessibility", &[]),
                 }),
             );
             result.insert("request".into(), Value::Null);
@@ -51,8 +52,7 @@ impl SnapshotBuilder {
                     item["direction"] == "out" && (message || file)
                 })
             });
-            let note =
-                waiting.then(|| s.text_with("you.composer.note.waiting", &[("apps", &s.text("apps.with_friends"))]));
+            let note = waiting.then(|| others("you.composer.note.waiting", &[("apps", &s.text("apps.with_friends"))]));
             composer.insert("note".into(), json!(note));
         }
         if facts.removed {
@@ -72,7 +72,7 @@ impl SnapshotBuilder {
             return None;
         }
         let state = if facts.you_items_everywhere.contains(&item.item_id) { "delivered" } else { "queued" };
-        Some(json!({"state": state, "label": self.strings.text(&format!("you.status.{state}"))}))
+        Some(json!({"state": state, "label": self.you_others_text(facts, &format!("you.status.{state}"), &[])}))
     }
 
     pub(crate) fn copy_progress(&self, fraction: f64) -> Value {
@@ -81,9 +81,9 @@ impl SnapshotBuilder {
         json!({"fraction": percent as f64 / 100.0, "determinate": true, "accessibility_label": label})
     }
 
-    /// A You file's words about the person's other computers: `key` with ".one" and the name of the only other one,
-    /// else ".phone" on a phone (which calls them all devices), ".phones" once one of them is a phone, or `key`.
-    fn you_others_key(&self, facts: &super::DevicesFacts, key: &str) -> (String, String) {
+    /// You's words about the person's other computers: `key` with ".one" and the name of the only other one, else
+    /// ".phone" on a phone (which calls them all devices), ".phones" once one of them is a phone or tablet, or `key`.
+    pub(crate) fn you_others_key(&self, facts: &super::DevicesFacts, key: &str) -> (String, String) {
         let mut others = facts.computers.iter().filter(|c| !c.this_computer);
         if let (Some(only), None) = (others.next(), others.next()) {
             return (format!("{key}.one"), only.name.clone());
@@ -95,6 +95,14 @@ impl SnapshotBuilder {
             (false, false) => key.to_owned(),
         };
         (key, String::new())
+    }
+
+    /// `key` as [`Self::you_others_key`] picks it, with the other one's name as {device}.
+    pub(crate) fn you_others_text(&self, facts: &super::DevicesFacts, key: &str, values: &[(&str, &str)]) -> String {
+        let (key, device) = self.you_others_key(facts, key);
+        let mut values = values.to_vec();
+        values.push(("device", &device));
+        self.strings.text_with(&key, &values)
     }
 
     /// A transfer item as several computers show it: a file on another computer, being fetched, or a You file copying.

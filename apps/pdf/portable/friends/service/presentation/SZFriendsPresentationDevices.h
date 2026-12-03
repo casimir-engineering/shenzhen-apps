@@ -89,6 +89,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSDictionary<NSString *, id> *)transferWithDevices:(NSDictionary<NSString *, id> *)transfer
                                                  item:(SZFriendsItemFacts *)item
                                                person:(SZFriendsPersonFacts *)person;
+// You's words about the person's other computers: `key` with ".one" and the only other one's name as {device}, else
+// ".phones" once one of them is a phone or tablet, or `key`; `values` fill the rest.
+- (NSString *)youOthersText:(NSString *)key values:(NSDictionary<NSString *, NSString *> *)values;
 // Whether Delete history speaks of every computer (two or more).
 @property(nonatomic, readonly) BOOL deletesOnEveryComputer;
 // A copying file's progress ("Copying, 25 percent").

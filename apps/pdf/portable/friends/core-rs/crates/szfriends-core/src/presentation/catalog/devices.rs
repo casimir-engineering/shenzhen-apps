@@ -82,34 +82,62 @@ pub(super) const DEVICES: &[(&str, &str)] = &[
     // You: a conversation with yourself, on all your computers.
     ("you.title", "You"),
     ("you.subtitle.empty", "Send yourself messages and files"),
+    // You's words about the person's other computers: with one other, named ({device}), ".one"; once one of them is a
+    // phone or tablet, ".phones"; on a phone, which calls them all devices, ".phone" (only the portable core serves
+    // those).
     ("you.header.subtitle", "On all your computers"),
+    ("you.header.subtitle.one", "Here and on {device}"),
+    ("you.header.subtitle.phones", "On all your computers and phones"),
+    ("you.header.subtitle.phone", "On all your devices"),
     ("you.header.accessibility", "You, on all your computers"),
+    ("you.header.accessibility.one", "You, here and on {device}"),
+    ("you.header.accessibility.phones", "You, on all your computers and phones"),
+    ("you.header.accessibility.phone", "You, on all your devices"),
     ("you.row.accessibility", "You, {preview}, {time}"),
     ("you.row.accessibility.empty", "You, send yourself messages and files"),
     ("you.drop_label", "Send to all your computers"),
+    ("you.drop_label.one", "Send to {device}"),
+    ("you.drop_label.phones", "Send to all your computers and phones"),
+    ("you.drop_label.phone", "Send to all your devices"),
     ("you.composer.placeholder", "Message yourself"),
     // Under the composer only while something here has not reached every computer yet.
     ("you.composer.note.waiting", "What you send here reaches your other computers when {apps} is open on them."),
+    ("you.composer.note.waiting.one", "What you send here reaches {device} when {apps} is open on it."),
+    (
+        "you.composer.note.waiting.phones",
+        "What you send here reaches your other computers and phones when {apps} is open on them.",
+    ),
+    ("you.composer.note.waiting.phone", "What you send here reaches your other devices when {apps} is open on them."),
     ("you.status.queued", "Waiting for your other computers"),
+    ("you.status.queued.one", "Waiting for {device}"),
+    ("you.status.queued.phones", "Waiting for your other computers and phones"),
+    ("you.status.queued.phone", "Waiting for your other devices"),
     ("you.status.delivered", "On all your computers"),
+    ("you.status.delivered.one", "Here and on {device}"),
+    ("you.status.delivered.phones", "On all your computers and phones"),
+    ("you.status.delivered.phone", "On all your devices"),
     ("you.transfer.status.queued", "Shows on your other computers when they connect"),
     ("you.transfer.status.sending", "Copying to your other computers · {percent}%"),
     ("you.transfer.status.listed", "Ready to download on your other computers"),
     ("you.transfer.status.delivered", "On all your computers"),
-    // The same with one other computer, named ({device}), and once one of them is a phone.
     ("you.transfer.status.queued.one", "Shows on {device} when it connects"),
     ("you.transfer.status.queued.phones", "Shows on your other computers and phones when they connect"),
+    ("you.transfer.status.queued.phone", "Shows on your other devices when they connect"),
     ("you.transfer.status.sending.one", "Copying to {device} · {percent}%"),
     ("you.transfer.status.sending.phones", "Copying to your other computers and phones · {percent}%"),
+    ("you.transfer.status.sending.phone", "Copying to your other devices · {percent}%"),
     ("you.transfer.status.listed.one", "Ready to download on {device}"),
     ("you.transfer.status.listed.phones", "Ready to download on your other computers and phones"),
+    ("you.transfer.status.listed.phone", "Ready to download on your other devices"),
     ("you.transfer.status.delivered.one", "Here and on {device}"),
     ("you.transfer.status.delivered.phones", "On all your computers and phones"),
-    // On a phone, which calls them all devices. Only the portable core serves one.
-    ("you.transfer.status.queued.phone", "Shows on your other devices when they connect"),
-    ("you.transfer.status.sending.phone", "Copying to your other devices · {percent}%"),
-    ("you.transfer.status.listed.phone", "Ready to download on your other devices"),
     ("you.transfer.status.delivered.phone", "On all your devices"),
+    // A You file none of the person's computers holds anymore (moved, deleted or changed where it was sent from, and
+    // never downloaded elsewhere): nothing can bring it back.
+    ("you.transfer.status.gone", "Not on any of your computers"),
+    ("you.transfer.status.gone.one", "Not here or on {device}"),
+    ("you.transfer.status.gone.phones", "Not on any of your computers or phones"),
+    ("you.transfer.status.gone.phone", "Not on any of your devices"),
     // The You row's route tooltip: each of the person's other computers connected now, one per line, with how it is
     // connected ({route} is a route label, "Nearby, on your network"); read aloud joined by "; ".
     ("you.route.device", "{device} · {route}"),
@@ -117,7 +145,11 @@ pub(super) const DEVICES: &[(&str, &str)] = &[
     // The You row's route tooltip while none of the person's other computers is connected: they have none yet, or
     // none is connected now.
     ("you.route.alone", "No other computers yet"),
+    ("you.route.alone.phone", "No other devices yet"),
     ("you.route.none_connected", "Your other computers aren’t connected right now"),
+    ("you.route.none_connected.one", "{device} isn’t connected right now"),
+    ("you.route.none_connected.phones", "Your other computers and phones aren’t connected right now"),
+    ("you.route.none_connected.phone", "Your other devices aren’t connected right now"),
     // A file another of the person's computers holds and this one does not have yet: listed here, and copied only
     // when the person presses Download here. {device} is that computer's name.
     ("transfer.status.on_device", "On {device}"),

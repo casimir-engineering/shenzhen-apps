@@ -1266,11 +1266,16 @@ work as to a friend. A message's `status` is `queued` "Waiting for your other co
 then `delivered` "On all your computers"; a file is `queued` ("Shows on your other computers when they connect") until
 every other computer lists it, then `delivered` ("Ready to download on your other computers", with Open and Show),
 `sending` ("Copying to your other computers · 40%") while one of them downloads it, and `delivered` ("On all your
-computers") once every one has it. With one other computer these name it ("Shows on Raph’s POCO F7 when it connects",
-"Ready to download on …", "Copying to … · 40%", "Here and on …"); once one of them is a phone they say "computers and
-phones", and on a phone "devices" ("On all your devices"). On the other computers a file in You is listed like any file
-another computer holds (§ Files another computer holds) and copies only after Download here
-([ADR 0023](docs/adr/0023-download-here.md)).
+computers") once every one has it. A file none of them holds anymore, here included (where it was sent from it moved,
+changed or was deleted along with its snapshot, or the computer that had it left the profile), is `missing` "Not on
+any of your computers", with no action: nothing can bring it back. A computer holds what it wrote itself, so a message
+or file that came from there never waits for it. Every one of these words, the header's subtitle and the row's
+`drop_label` and offline `label` included, names the other computer when there is one ("Here and on Raph’s POCO F7",
+"Waiting for …", "Send to …", "… isn’t connected right now", "Shows on … when it connects", "Ready to download on …",
+"Copying to … · 40%", "Not here or on …", and the note "What you send here reaches … when … is open on it."); once
+one of them is a phone or tablet they say "computers and phones", and on a phone "devices" ("On all your devices").
+On the other computers a file in You is listed like any file another computer holds (§ Files another computer holds)
+and copies only after Download here ([ADR 0023](docs/adr/0023-download-here.md)).
 
 **Files another computer holds.** A file one of the person's other computers received or sent (in You or to a friend)
 is in the history here at once, and waits on the computer that has it, whatever its size: nothing copies here by itself

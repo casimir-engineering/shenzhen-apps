@@ -27,6 +27,26 @@ impl SnapshotBuilder {
         let s = &self.strings;
         let info = transfer.get("file").cloned().unwrap_or(Value::Null);
         let field = |key: &str| info[key].as_str().unwrap_or("").to_owned();
+        if let Some(facts) = self.devices.as_ref().filter(|_| self.is_you(person) && item.outgoing) {
+            // A file the person sent to You that none of their computers or phones holds anymore: nothing can bring
+            // it back, so the item says only that. One that will not go keeps its own words.
+            let state = transfer.get("state").cloned().unwrap_or(Value::Null);
+            if state == "failed" || state == "cancelled" {
+                return transfer;
+            }
+            let status = self.you_others_text(facts, "you.transfer.status.gone", &[]);
+            let said = s.spoken_fragment(&status);
+            let said = said.strip_suffix('.').unwrap_or(&said).to_owned();
+            let (file, kind, size) = (field("name"), field("kind_label"), field("size_label"));
+            let values = [("file", file.as_str()), ("kind", kind.as_str()), ("size", size.as_str()), ("status", &said)];
+            transfer.insert("state".into(), json!("missing"));
+            transfer.insert("status_label".into(), json!(status));
+            transfer.insert("progress".into(), Value::Null);
+            transfer.insert("route_note".into(), Value::Null);
+            transfer.insert("actions".into(), json!([]));
+            transfer.insert("accessibility_label".into(), json!(s.text_with("devices.spoken.transfer.out", &values)));
+            return transfer;
+        }
         let name = self.title_for_person(person);
         let sender = if item.outgoing { String::new() } else { name.clone() };
         let (file, kind, size) = (field("name"), field("kind_label"), field("size_label"));

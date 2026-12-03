@@ -16,6 +16,27 @@
     if (!item.fileMissing || onAnotherComputer) return [self transferWithDevices:transfer item:item person:person];
     SZFriendsStrings *s = self.strings;
     NSDictionary *fileInfo = transfer[@"file"];
+    if (self.devices != nil && [person.conversationID isEqualToString:@"you"] && item.outgoing) {
+        // A file the person sent to You that none of their computers or phones holds anymore: nothing can bring it
+        // back, so the item says only that. One that will not go keeps its own words.
+        if ([transfer[@"state"] isEqual:@"failed"] || [transfer[@"state"] isEqual:@"cancelled"]) return transfer;
+        NSString *status = [self youOthersText:@"you.transfer.status.gone" values:@{}];
+        NSString *said = [s spokenFragment:status];
+        if ([said hasSuffix:@"."]) said = [said substringToIndex:said.length - 1];
+        NSMutableDictionary *result = [transfer mutableCopy];
+        result[@"state"] = @"missing";
+        result[@"status_label"] = status;
+        result[@"progress"] = [NSNull null];
+        result[@"route_note"] = [NSNull null];
+        result[@"actions"] = @[];
+        result[@"accessibility_label"] = [s text:@"devices.spoken.transfer.out" values:@{
+            @"file" : fileInfo[@"name"] ?: @"",
+            @"kind" : fileInfo[@"kind_label"] ?: @"",
+            @"size" : fileInfo[@"size_label"] ?: @"",
+            @"status" : said
+        }];
+        return result;
+    }
     NSString *name = [self titleForPerson:person];
     NSMutableDictionary<NSString *, NSString *> *values = [@{
         @"sender" : item.outgoing ? @"" : name,
