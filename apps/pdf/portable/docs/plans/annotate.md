@@ -197,7 +197,12 @@ All brushes paint into the active raster layer with Color 1 (right-drag Color 2)
 are not ridiculously small on big images"). Every size here (brushes, pencil, eraser, pen and arrow width, shape
 outline) is as on a picture 1000 px on its long side. On a larger picture or canvas it draws, shows in the Size slider
 and steps with [ and ] in proportion: longest side / 1000, at most 16 times (a 50 MP photo, 8660 px: the brush starts
-at 43 px, the pen at 17 px, and goes up to 866 px). The smallest size stays as it is. A size chosen is kept divided
+at 43 px and goes up to 866 px). The smallest size stays as it is. Pen and arrow widths are one number on PDFs and
+pictures, so Thin, Medium and Thick (1, 2 and 4) are their presets on both, Medium the default (Raph, 3 Dec: "the
+default small, medium, large thickness and indeed the default thickness (which should be the middle one) should be
+adapted"): points on a page; on a picture they draw half as much again as the other sizes, so a picture fitted in
+the window shows them about as thick as a fitted page (13, 26 and 52 px on a 50 MP photo, 6, 12 and 24 px on a 12 MP
+one, 1, 2 and 4 px up to 667 px). A size chosen is kept divided
 back, so it is the same share of any picture (60 px on that photo is 28 px on a 12 MP one). PDFs keep points; the text
 box keeps its font size. Sizes kept before this (settings version 1) were as drawn: the brushes', pencil's, eraser's
 and outline's go back to their defaults once; the pen's and arrow's stay. An arrow's head is max(4 + 3 x width, 6)

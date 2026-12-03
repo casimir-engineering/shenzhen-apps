@@ -272,8 +272,8 @@ static void SPDFAnnotateStepSize(SPDFMacFillController* c, NSString* tool, NSInt
     double scale = SPDFAnnotateSizeScale(SPDFAnnotateCurrentSession(c, NO)), low = 0, high = 0;
     if (!SPDFAnnotateSizeRange(tool, scale, &low, &high)) return;  // a tool without a size
     double size = SPDFAnnotateToolSize(tool, scale);
-    double next = size + step * MAX(1.0, round(scale));
-    next = MIN(high, MAX(low, scale > 1 ? round(next) : next));
+    double by = SPDFAnnotateSizeStep(tool, scale), next = size + step * by;
+    next = MIN(high, MAX(low, by > 1 ? round(next) : next));
     if (next == size) return;
     SPDFAnnotateChooseTool(c, tool, SPDFAnnotateSizeOptions(tool, next, scale));
 }
