@@ -20,6 +20,9 @@
 
 // 48 KiB parts, as the copies by offset; 8 MiB sent and not yet in a HAVE.
 static const NSUInteger SZFriendsCopyPartBytes = 48 * 1024;
+// A test home's paced route serves 8 KiB parts, so its bytes arrive at the route's rate rather than one 48 KiB part
+// every two seconds at 25 KB/s (the Rust helper's test homes write 8 KiB pieces the same way).
+static const NSUInteger SZFriendsCopyPacedPartBytes = 8 * 1024;
 static const uint64_t SZFriendsCopyWindowBytes = 8ull << 20;
 // The channel's bulk queue is kept this shallow, as the block exchange keeps it.
 static const NSUInteger SZFriendsCopyBulkDepth = 4;
@@ -41,6 +44,7 @@ static const NSUInteger SZFriendsCopyTreesKept = 16;
 @property(nonatomic, copy) NSData *root;
 @property(nonatomic) uint64_t size;
 @property(nonatomic) double lastActivity; // monotonic seconds: last ask or HAVE
+@property(nonatomic) double lastSent;     // monotonic seconds: last PART sent
 // For helper.log: when the serve began, what it sent, how often it was asked, the last progress line.
 @property(nonatomic) double startedAt, loggedAt;
 @property(nonatomic) uint64_t bytesSent, loggedBytes;
@@ -236,9 +240,11 @@ static double SZFriendsCopyTestRate(SZFriendsRouteMethod route) {
         tree = @[ leaves, root ];
         SZFriendsCopyTrees()[key] = tree;
     }
+    NSUInteger partBytes =
+        SZFriendsCopyTestRate(link.raceRoute) > 0 ? SZFriendsCopyPacedPartBytes : SZFriendsCopyPartBytes;
     SZFriendsBlockServe *serve = [[SZFriendsBlockServe alloc] initWithTransferID:wire geometry:geometry
                                                                           leaves:tree[0]
-                                                                       partBytes:SZFriendsCopyPartBytes
+                                                                       partBytes:partBytes
                                                                      windowBytes:SZFriendsCopyWindowBytes];
     if (![serve want:ranges]) {
         close(fd);
@@ -333,7 +339,9 @@ static double SZFriendsCopyTestRate(SZFriendsRouteMethod route) {
         SZFriendsBlockServe *serve = served.serve;
         // Quiet: every block asked for was acknowledged and nothing more came for a while, or a HAVE never came.
         BOOL done = serve.idle && !serve.awaitingHave && now - served.lastActivity >= SZFriendsCopyIdleEnd;
-        BOOL stuck = serve.awaitingHave && now - served.lastActivity >= SZFriendsCopyHaveWait;
+        // Waiting from its last ask, HAVE or PART: a 1 MiB block takes 40 s at 25 KB/s, and a serve ended half way
+        // through it left the other computer waiting until its session went silent.
+        BOOL stuck = serve.awaitingHave && now - MAX(served.lastActivity, served.lastSent) >= SZFriendsCopyHaveWait;
         if (done || stuck) {
             [self logServe:served transfer:transferID link:link
                       what:done ? @"ends, nothing more asked" : @"ends, no HAVE came"];
@@ -350,6 +358,7 @@ static double SZFriendsCopyTestRate(SZFriendsRouteMethod route) {
             if (part != nil) {
                 if (![link.channel sendFrame:part]) return;
                 served.bytesSent += partLength;
+                served.lastSent = now;
                 if (rate > 0) link.paceBytes += partLength;
                 continue;
             }
