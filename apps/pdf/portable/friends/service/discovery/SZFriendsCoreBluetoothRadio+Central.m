@@ -91,7 +91,7 @@
     didFailToConnectPeripheral:(CBPeripheral *)peripheral
                          error:(NSError *)error {
     (void)central;
-    (void)error;
+    [self noteConnectionError:error peripheral:peripheral.identifier.UUIDString connecting:YES];
     [self connectionEndedForPeripheral:peripheral.identifier.UUIDString];
 }
 
@@ -99,8 +99,30 @@
     didDisconnectPeripheral:(CBPeripheral *)peripheral
                       error:(NSError *)error {
     (void)central;
-    (void)error;
+    [self noteConnectionError:error peripheral:peripheral.identifier.UUIDString connecting:NO];
     [self connectionEndedForPeripheral:peripheral.identifier.UUIDString];
+}
+
+// A device this Mac still holds a pairing with that the device itself dropped (forgotten on the phone, or reset):
+// macOS encrypts every connection it makes to it with the old key, the device refuses ("PIN or key missing"), and
+// bluetoothd then refuses further connections to it ("LeConnectionDenyList ... currently blocked"), so this Mac can
+// neither read nor dial it; only the device's own dials get through. Seen with the owner's POCO F7 on 2026-12-02.
+// Nothing here can clear it: the Mac's owner removes the device in Bluetooth settings. Logged once per device and
+// kind, as is any other reason a connection could not be made (links that drop after connecting are not logged).
+- (void)noteConnectionError:(NSError *)error peripheral:(NSString *)peripheralID connecting:(BOOL)connecting {
+    BOOL unpaired = [error.domain isEqualToString:CBErrorDomain] && error.code == CBErrorPeerRemovedPairingInformation;
+    if (error == nil || (!connecting && !unpaired)) return;
+    NSString *key = [NSString stringWithFormat:@"%@|%@|%ld", peripheralID, error.domain, (long)error.code];
+    if ([_loggedConnectionErrors containsObject:key]) return;
+    [_loggedConnectionErrors addObject:key];
+    NSString *who = [peripheralID substringToIndex:MIN((NSUInteger)8, peripheralID.length)];
+    SZFriendsBluetoothRadioWrite(
+        unpaired ? [NSString stringWithFormat:@"Bluetooth: %@ refuses this Mac's connections: this Mac keeps a pairing "
+                                              @"the device no longer has (remove the device in Bluetooth settings); "
+                                              @"only its own dials reach this Mac",
+                                              who]
+                 : [NSString stringWithFormat:@"Bluetooth: could not connect to %@: %@ %ld (%@)", who, error.domain,
+                                              (long)error.code, error.localizedDescription]);
 }
 
 - (void)connectionEndedForPeripheral:(NSString *)peripheralID {

@@ -4,6 +4,7 @@
 
 #import "client/szfriends_client.h"
 #import "service/discovery/SZFriendsBluetoothRadio.h"
+#import "service/helper/SZFriendsHelperInternal.h"
 #import "service/identity/SZFriendsDeviceChain.h"
 #import "service/online/driver/SZFriendsOnlineDriver.h"
 
@@ -110,6 +111,9 @@ NSArray<id<SZFriendsDiscoveryAdapter>> *SZFriendsHelperMakeAdapters(dispatch_que
     NSMutableArray<id<SZFriendsDiscoveryAdapter>> *adapters = [NSMutableArray array];
     if (env[@SZFRIENDS_ENV_STATE_DIR] == nil) {
         [adapters addObject:SZFriendsMakeNetworkAdapter(queue)];
+        SZFriendsSetBluetoothRadioLog(^(NSString *line) {
+            SZFriendsHelperLog(@"%@", line);
+        });
         [adapters addObject:SZFriendsMakeBluetoothAdapter(queue)];
     } else {
         // Tests and probes: a real browser on Wi-Fi would ask for Local Network access, and a Bluetooth manager

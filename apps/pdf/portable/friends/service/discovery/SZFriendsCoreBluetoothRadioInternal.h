@@ -14,6 +14,9 @@ static const NSTimeInterval SZFriendsRadioTimeout = 10;
 // 16 KiB PART already filled that budget, so the radio idled between parts while the next one was sealed.
 static const NSUInteger SZFriendsL2CAPPreferredWriteSize = 16384;
 
+// One line to the log SZFriendsSetBluetoothRadioLog named (the helper's), if any.
+void SZFriendsBluetoothRadioWrite(NSString *line);
+
 static inline CBUUID *SZFriendsBluetoothUUID(NSString *string) {
     return [CBUUID UUIDWithString:string];
 }
@@ -62,6 +65,7 @@ static inline CBUUID *SZFriendsBluetoothUUID(NSString *string) {
     NSMutableDictionary<NSString *, SZFriendsPendingRead *> *_reads;
     NSMutableDictionary<NSString *, NSMutableArray<SZFriendsPendingOpen *> *> *_opens;
     NSMutableDictionary<NSString *, NSHashTable *> *_channels;  // live streams per peripheral, weakly held
+    NSMutableSet<NSString *> *_loggedConnectionErrors;          // "peripheral|domain|code" already logged
 }
 - (instancetype)initWithQueue:(dispatch_queue_t)queue;
 @end

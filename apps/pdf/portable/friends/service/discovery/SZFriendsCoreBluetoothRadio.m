@@ -13,6 +13,17 @@ NSUInteger SZFriendsCoreBluetoothManagersCreated(void) {
     return atomic_load(&gManagersCreated);
 }
 
+static void (^gRadioLog)(NSString *);
+
+void SZFriendsSetBluetoothRadioLog(void (^log)(NSString *line)) {
+    gRadioLog = [log copy];
+}
+
+void SZFriendsBluetoothRadioWrite(NSString *line) {
+    void (^log)(NSString *) = gRadioLog;
+    if (log) log(line);
+}
+
 static SZFriendsRadioPower PowerFromState(CBManagerState state) {
     switch (state) {
     case CBManagerStatePoweredOn:
@@ -50,6 +61,7 @@ static SZFriendsRadioPower PowerFromState(CBManagerState state) {
         _reads = [NSMutableDictionary dictionary];
         _opens = [NSMutableDictionary dictionary];
         _channels = [NSMutableDictionary dictionary];
+        _loggedConnectionErrors = [NSMutableSet set];
     }
     return self;
 }
