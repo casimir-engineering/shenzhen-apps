@@ -147,6 +147,9 @@ typedef NS_ENUM(NSInteger, SZFriendsShownRoute) {
 // PROTOCOL.md type.route for a live session that is not with a friend (one of the person's own computers, a code
 // being checked): nearby or online by its method; nil for None.
 - (nullable NSDictionary<NSString *, id> *)routeForLiveMethod:(SZFriendsRouteMethod)method;
+// The same, its words naming every other way it is seen nearby right now too (`found`: SZFriendsRouteMethod numbers).
+- (nullable NSDictionary<NSString *, id> *)routeForLiveMethod:(SZFriendsRouteMethod)method
+                                                        found:(nullable NSArray<NSNumber *> *)found;
 // The catalog key of something outgoing that is still waiting to go (`family` "message.status", "preview.status" or
 // "transfer.status"): ".connecting" while an online attempt runs, ".queued_online" when friends are reached online
 // too, ".queued" otherwise.

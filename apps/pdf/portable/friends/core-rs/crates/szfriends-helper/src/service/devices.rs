@@ -243,6 +243,7 @@ impl State {
             connected: true,
             last_seen_at: None,
             route: Default::default(), // this computer is connected by no route
+            found_methods: Vec::new(),
         };
         let mut others = Vec::new();
         for record in &records {
@@ -273,6 +274,8 @@ impl State {
                         super::nearby::view_route(s.meta.race_route(&s.channel))
                     })
                     .unwrap_or_default(),
+                // How it is seen nearby too, for the words of that route: discovery knows it as "dev-" and its key.
+                found_methods: self.found_methods_of(&format!("dev-{}", hex(&d.device_key))),
             }
         }));
         let removed = self.removed_computer();

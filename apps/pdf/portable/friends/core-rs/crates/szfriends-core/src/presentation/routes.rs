@@ -1,7 +1,8 @@
 //! How a friend shows connected (`SZFriendsSnapshotBuilder+Routes.m`): in list rows, the conversation header, details
 //! and the words about things still waiting to go. The reader wants to know whether their message can reach the
-//! friend now: a live session answers by its route; without one, a helper that reaches friends online also says
-//! whether it is trying or tried and failed. A helper without "online" never says anything about online.
+//! friend now: a live session answers by its route, joined by every other way the friend is seen nearby; without
+//! one, a helper that reaches friends online also says whether it is trying or tried and failed. A helper without
+//! "online" never says anything about online.
 
 use serde_json::{json, Value};
 
@@ -60,12 +61,45 @@ impl SnapshotBuilder {
         Some(self.route_for_kind(kind, method))
     }
 
+    /// Every way someone can be reached right now, not only the one their session took: a friend on the same Wi-Fi
+    /// with Bluetooth on reads "Nearby, on your network and over Bluetooth LE". The ways nearby (`found`, as Nearby
+    /// finds them) come in the order Nearby lists them, whichever carries the session; a session online keeps its
+    /// words and adds them after ("Online, direct, and nearby over Bluetooth LE"). With nothing more than the
+    /// session's own way, its words alone.
+    fn live_route_label(&self, method: RouteMethod, online: bool, found: &[RouteMethod]) -> String {
+        let s = &self.strings;
+        let alone = s.route_label(if online { RouteKind::Online } else { RouteKind::Local }, method);
+        let order = [
+            (RouteMethod::Lan, "route.way.lan"),
+            (RouteMethod::PeerToPeerWifi, "route.way.p2p_wifi"),
+            (RouteMethod::Bluetooth, "route.way.bluetooth"),
+        ];
+        let seen = |m: RouteMethod| found.contains(&m) || (!online && method == m);
+        let ways: Vec<String> = order.iter().filter(|(m, _)| seen(*m)).map(|(_, key)| s.text(key)).collect();
+        if if online { ways.is_empty() } else { ways.len() < 2 } {
+            return alone;
+        }
+        let joined = s.joined_list(&ways);
+        if online {
+            return s.text_with("route.online.nearby", &[("route", &alone), ("ways", &joined)]);
+        }
+        s.text_with("route.nearby.ways", &[("ways", &joined)])
+    }
+
+    /// The same as route_for_live_method, its words naming every other way it is seen nearby right now too.
+    pub(crate) fn route_for_live_method_found(&self, method: RouteMethod, found: &[RouteMethod]) -> Option<Value> {
+        let mut route = self.route_for_live_method(method)?;
+        let online = matches!(method, RouteMethod::Internet | RouteMethod::Relay);
+        route["label"] = json!(self.live_route_label(method, online, found));
+        Some(route)
+    }
+
     pub(crate) fn route_label_for_person(&self, person: &PersonFacts) -> Option<String> {
         let s = &self.strings;
         Some(match self.shown_route(person) {
             ShownRoute::None => return None,
-            ShownRoute::Local => s.route_label(RouteKind::Local, person.route_method),
-            ShownRoute::Online => s.route_label(RouteKind::Online, person.route_method),
+            ShownRoute::Local => self.live_route_label(person.route_method, false, &person.found_methods),
+            ShownRoute::Online => self.live_route_label(person.route_method, true, &person.found_methods),
             ShownRoute::Connecting => {
                 s.text_with("route.connecting", &[("first", &self.first_name_for_person(person))])
             }
@@ -78,8 +112,13 @@ impl SnapshotBuilder {
     /// PROTOCOL.md type.route for this person.
     pub(crate) fn route_for_person(&self, person: &PersonFacts) -> Value {
         match self.shown_route(person) {
-            ShownRoute::Local => self.route_for_kind(RouteKind::Local, person.route_method),
-            ShownRoute::Online => self.route_for_kind(RouteKind::Online, person.route_method),
+            shown @ (ShownRoute::Local | ShownRoute::Online) => {
+                // The icon is the session's own way; the words name every way (live_route_label).
+                let kind = if shown == ShownRoute::Online { RouteKind::Online } else { RouteKind::Local };
+                let mut route = self.route_for_kind(kind, person.route_method);
+                route["label"] = json!(self.route_label_for_person(person));
+                route
+            }
             ShownRoute::None => self.route_for_kind(RouteKind::None, person.route_method),
             shown => json!({
                 // Connecting draws the globe in the colour of a route not up yet; offline and unreachable the dot.

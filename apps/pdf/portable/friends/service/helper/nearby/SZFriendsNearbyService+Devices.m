@@ -261,6 +261,7 @@ NSString *SZFriendsDeviceIDForKey(NSData *deviceKey) {
         return order != NSOrderedSame ? order : [SZFriendsLinkHex(a.deviceKey) compare:SZFriendsLinkHex(b.deviceKey)];
     }];
     NSMutableArray<SZFriendsDeviceFacts *> *computers = [NSMutableArray arrayWithObject:me];
+    NSDictionary<NSString *, NSArray<NSNumber *> *> *found = nil;
     for (SZFriendsDeviceRecord *device in others) {
         SZFriendsDeviceFacts *facts = [[SZFriendsDeviceFacts alloc] init];
         facts.deviceID = SZFriendsDeviceIDForKey(device.deviceKey);
@@ -271,6 +272,11 @@ NSString *SZFriendsDeviceIDForKey(NSData *deviceKey) {
         SZFriendsPeerLink *link =
             facts.connected ? [self liveSyncLinkForDeviceHex:SZFriendsLinkHex(device.deviceKey)] : nil;
         facts.routeMethod = link != nil ? link.raceRoute : SZFriendsRouteMethodNone;
+        // How it is seen nearby too, for the words of that route: discovery knows it as "dev-" and its key.
+        if (facts.connected) {
+            if (found == nil) found = [self foundMethodsByConversation];
+            facts.foundMethods = found[[@"dev-" stringByAppendingString:SZFriendsLinkHex(device.deviceKey)]];
+        }
         facts.lastSeenAt = device.lastSeenAt;
         [computers addObject:facts];
     }
