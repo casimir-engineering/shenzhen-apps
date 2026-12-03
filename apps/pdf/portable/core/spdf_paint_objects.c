@@ -117,10 +117,10 @@ void spdf_paint_object_update_bounds(spdf_paint_object* o) {
     spdf_rect r = spdf_paint_points_box(line->points, line->point_count);
     float half = line->width / 2 + 1;
     if (o->kind == SPDF_PAINT_OBJ_ARROW && line->point_count >= 2) {
-        spdf_fill_point tail = {line->points[0].x, line->points[0].y}, head[3];
+        spdf_fill_point tail = {line->points[0].x, line->points[0].y}, head[6];
         spdf_fill_point tip = {line->points[line->point_count - 1].x, line->points[line->point_count - 1].y};
-        spdf_ink_arrow_head(tail, tip, line->width, head);
-        for (int i = 0; i < 3; i++) {
+        int n = spdf_ink_arrow_heads(tail, tip, line->width, line->double_headed, head);
+        for (int i = 0; i < n; i++) {
             r.x0 = fminf(r.x0, head[i].x); r.y0 = fminf(r.y0, head[i].y);
             r.x1 = fmaxf(r.x1, head[i].x); r.y1 = fmaxf(r.y1, head[i].y);
         }
@@ -173,6 +173,9 @@ static spdf_paint_status add_line(spdf_paint_call* call, spdf_paint_object_kind 
     o->u.line.point_count = count;
     o->u.line.color = color;
     o->u.line.width = (float)width;
+    /* A double arrow (a distance marking): a head at the tail too. */
+    o->u.line.double_headed = kind == SPDF_PAINT_OBJ_ARROW &&
+                              cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(call->args, "doubleHeaded"));
     line_points_set(o);
     return reply_new(call, o, id);
 }

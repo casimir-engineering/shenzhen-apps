@@ -32,6 +32,10 @@ int spdf_ink_inside_rect(const spdf_fill_point* points, int count, float half_wi
 /* The open head of an arrow drawn `width` thick from tail to tip: out[0] the end of one barb, out[1] the tip, out[2]
  * the end of the other. Each barb is max(4 + 3 x width, 6) long, 28 degrees off the shaft. */
 void spdf_ink_arrow_head(spdf_fill_point tail, spdf_fill_point tip, float width, spdf_fill_point out[3]);
+/* Every head of an arrow: the tip's in out[0..2] and, for a double arrow (a distance marking), the tail's in out[3..5].
+ * Returns how many points it wrote (3 or 6). */
+int spdf_ink_arrow_heads(spdf_fill_point tail, spdf_fill_point tip, float width, int double_headed,
+                         spdf_fill_point out[6]);
 
 /* What is left of a line after the eraser passed along `swath`: every point of the line closer than `reach` to the
  * swath is gone. The pieces that remain are runs of points (the line's own points plus the cut points), shorter
@@ -42,6 +46,7 @@ typedef struct spdf_ink_runs {
     int run_count;
     int touched;             /* the eraser reached the line at all */
     int last_run_keeps_end;  /* the last run still ends at the line's last point (an arrow's tip) */
+    int first_run_keeps_start; /* the first run still starts at the line's first point (a double arrow's tail) */
 } spdf_ink_runs;
 
 int spdf_ink_erase(const spdf_fill_point* line, int count, const spdf_fill_point* swath, int swath_count, float reach,

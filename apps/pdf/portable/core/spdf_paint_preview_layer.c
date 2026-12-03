@@ -186,7 +186,8 @@ void spdf_paint_draw_layer_as_written(spdf_paint_doc* doc, spdf_paint_layer* lay
 }
 
 /* A piece as the reader will draw it once written into the page: Fill & Sign's Ink appearance, its points joined by
- * straight lines with round ends and joins; an arrow's head a second line through its tip. */
+ * straight lines with round ends and joins; an arrow's head a second line through its tip (a double arrow's
+ * another through its tail). */
 void spdf_paint_draw_line_as_written(spdf_paint_doc* doc, const spdf_paint_object* o, fz_matrix ctm, fz_pixmap* dest,
                             fz_irect clip, float opacity) {
     fz_context* ctx = doc->ctx;
@@ -205,12 +206,14 @@ void spdf_paint_draw_line_as_written(spdf_paint_doc* doc, const spdf_paint_objec
         for (int i = 1; i < n; i++) fz_lineto(ctx, path, p[i].x, p[i].y);
         if (n == 1) fz_lineto(ctx, path, p[0].x, p[0].y);
         if (o->kind == SPDF_PAINT_OBJ_ARROW && n >= 2) {
-            spdf_fill_point head[3];
-            spdf_ink_arrow_head((spdf_fill_point){p[0].x, p[0].y}, (spdf_fill_point){p[n - 1].x, p[n - 1].y},
-                                o->u.line.width, head);
-            fz_moveto(ctx, path, head[0].x, head[0].y);
-            fz_lineto(ctx, path, head[1].x, head[1].y);
-            fz_lineto(ctx, path, head[2].x, head[2].y);
+            spdf_fill_point head[6];
+            int h = spdf_ink_arrow_heads((spdf_fill_point){p[0].x, p[0].y}, (spdf_fill_point){p[n - 1].x, p[n - 1].y},
+                                         o->u.line.width, o->u.line.double_headed, head);
+            for (int i = 0; i < h; i += 3) {
+                fz_moveto(ctx, path, head[i].x, head[i].y);
+                fz_lineto(ctx, path, head[i + 1].x, head[i + 1].y);
+                fz_lineto(ctx, path, head[i + 2].x, head[i + 2].y);
+            }
         }
         stroke = fz_new_stroke_state(ctx);
         stroke->linewidth = o->u.line.width;

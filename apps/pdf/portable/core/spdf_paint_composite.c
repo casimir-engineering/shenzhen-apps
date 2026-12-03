@@ -128,13 +128,15 @@ static fz_path* line_path(fz_context* ctx, const spdf_paint_object* o) {
     if (o->kind == SPDF_PAINT_OBJ_ARROW && line->point_count >= 2) {
         spdf_fill_point tail = {line->points[0].x, line->points[0].y};
         spdf_fill_point tip = {line->points[line->point_count - 1].x, line->points[line->point_count - 1].y};
-        spdf_fill_point head[3];
-        spdf_ink_arrow_head(tail, tip, line->width, head);
+        spdf_fill_point head[6];
+        int n = spdf_ink_arrow_heads(tail, tip, line->width, line->double_headed, head);
         fz_moveto(ctx, path, tail.x, tail.y);
         fz_lineto(ctx, path, tip.x, tip.y);
-        fz_moveto(ctx, path, pt(head[0]).x, pt(head[0]).y);
-        fz_lineto(ctx, path, pt(head[1]).x, pt(head[1]).y);
-        fz_lineto(ctx, path, pt(head[2]).x, pt(head[2]).y);
+        for (int i = 0; i < n; i += 3) {
+            fz_moveto(ctx, path, pt(head[i]).x, pt(head[i]).y);
+            fz_lineto(ctx, path, pt(head[i + 1]).x, pt(head[i + 1]).y);
+            fz_lineto(ctx, path, pt(head[i + 2]).x, pt(head[i + 2]).y);
+        }
         return path;
     }
     const spdf_paint_point* p = line->points;

@@ -344,12 +344,14 @@ static char* dup_text(fz_context* ctx, const char* text) {
     return copy;
 }
 
-/* A pen line's points (its first stroke) or an arrow's tail and tip (its shaft), colour and width. */
+/* A pen line's points (its first stroke) or an arrow's tail and tip (its shaft; a third stroke, the head through the
+ * tail, makes it a double arrow), colour and width. */
 static void read_drawing(fz_context* ctx, pdf_annot* annot, spdf_fill_kind kind, spdf_fill_item* item) {
     float color[4] = {0, 0, 0, 0}, half;
     int i, n = 0, count = pdf_annot_ink_list_count(ctx, annot) > 0 ? pdf_annot_ink_list_stroke_count(ctx, annot, 0) : 0;
     item->kind = kind;
     if (kind == SPDF_FILL_ARROW && count > 2) count = 2;
+    item->double_headed = kind == SPDF_FILL_ARROW && pdf_annot_ink_list_count(ctx, annot) >= 3;
     item->points = (spdf_fill_point*)calloc((size_t)(count > 0 ? count : 1), sizeof(spdf_fill_point));
     if (!item->points) fz_throw(ctx, FZ_ERROR_SYSTEM, "Out of memory");
     for (i = 0; i < count; ++i) {
@@ -363,10 +365,10 @@ static void read_drawing(fz_context* ctx, pdf_annot* annot, spdf_fill_kind kind,
     half = 0.5f * item->width;
     item->rect = spdf_ink_bounds(item->points, count, half);
     if (kind == SPDF_FILL_ARROW && count == 2) {
-        spdf_fill_point head[3];
+        spdf_fill_point head[6];
         spdf_rect r;
-        spdf_ink_arrow_head(item->points[0], item->points[1], item->width, head);
-        r = spdf_ink_bounds(head, 3, half);
+        int n = spdf_ink_arrow_heads(item->points[0], item->points[1], item->width, item->double_headed, head);
+        r = spdf_ink_bounds(head, n, half);
         item->rect.x0 = fminf(item->rect.x0, r.x0), item->rect.y0 = fminf(item->rect.y0, r.y0);
         item->rect.x1 = fmaxf(item->rect.x1, r.x1), item->rect.y1 = fmaxf(item->rect.y1, r.y1);
     }

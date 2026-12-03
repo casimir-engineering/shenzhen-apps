@@ -167,7 +167,7 @@ typedef NS_ENUM(NSInteger, SPDFFillSwatchKind) { SPDFFillSwatchColor, SPDFFillSw
     SPDFMacFillDrawingStyle* style = [SPDFMacFillDrawingStyle sharedStyle];
     BOOL eraser = tool == SPDFFillToolEraser;
     BOOL selecting = tool == SPDFFillToolSelect;
-    BOOL styles = tool == SPDFFillToolPen || tool == SPDFFillToolArrow || selecting;
+    BOOL styles = tool == SPDFFillToolPen || SPDFFillToolIsArrow(tool) || selecting;
     BOOL usable = !selecting || styleable;
     // Select shows the selection's own style; Pen and Arrow the one they draw with.
     NSInteger color = selecting ? (styleable ? colorIndex : -1) : style.colorIndex;

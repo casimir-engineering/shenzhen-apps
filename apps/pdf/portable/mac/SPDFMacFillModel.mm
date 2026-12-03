@@ -87,9 +87,10 @@ static NSString* SPDFFillString(const char* utf8) {
     float half = (float)self.lineWidth / 2;
     spdf_rect r = spdf_ink_bounds(self.pointBytes, count, half);
     if (self.kind == SPDF_FILL_ARROW && count >= 2) {
-        spdf_fill_point head[3];
-        spdf_ink_arrow_head(self.pointBytes[0], self.pointBytes[1], (float)self.lineWidth, head);
-        spdf_rect h = spdf_ink_bounds(head, 3, half);
+        spdf_fill_point head[6];
+        int n = spdf_ink_arrow_heads(self.pointBytes[0], self.pointBytes[1], (float)self.lineWidth, self.doubleHeaded,
+                                     head);
+        spdf_rect h = spdf_ink_bounds(head, n, half);
         r.x0 = MIN(r.x0, h.x0), r.y0 = MIN(r.y0, h.y0), r.x1 = MAX(r.x1, h.x1), r.y1 = MAX(r.y1, h.y1);
     }
     self.rect = SPDFFillRectFromCore(r);
@@ -106,6 +107,7 @@ static NSString* SPDFFillString(const char* utf8) {
     moved.text = self.text;
     moved.color = self.color;
     moved.lineWidth = self.lineWidth;
+    moved.doubleHeaded = self.doubleHeaded;
     if (self.points.length) {
         NSMutableData* points = [self.points mutableCopy];
         spdf_fill_point* p = (spdf_fill_point*)points.mutableBytes;
@@ -130,6 +132,7 @@ static NSString* SPDFFillString(const char* utf8) {
         SPDFFillRGB color = {it->rgb[0], it->rgb[1], it->rgb[2]};
         item.color = color;
         item.lineWidth = it->width;
+        item.doubleHeaded = it->kind == SPDF_FILL_ARROW && it->double_headed;
         if (it->points && it->point_count > 0)
             item.points = [NSData dataWithBytes:it->points length:sizeof(spdf_fill_point) * (size_t)it->point_count];
         [out addObject:item];

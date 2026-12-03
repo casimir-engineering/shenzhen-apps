@@ -105,6 +105,10 @@ static NSString* SPDFAnnotateItemKind(spdf_fill_kind kind) {
     CGFloat width = op[@"width"] ? [op[@"width"] doubleValue] : 2;
     SPDFFillItem* item = [SPDFFillItem strokeOfKind:kind page:page points:points.data() count:(int)points.size()
                                               color:color width:width];
+    if (kind == SPDF_FILL_ARROW && [op[@"doubleHeaded"] isEqual:@YES]) {  // a head at the tail too
+        item.doubleHeaded = YES;
+        [item updateDrawingBounds];
+    }
     [self addDrawnStrokes:@[ item ]];
     [self writePendingStrokes];  // an agent's line is in the file when it gets its answer
     if (![[self annotateItemNamesOnPage:page] containsObject:item.nm])

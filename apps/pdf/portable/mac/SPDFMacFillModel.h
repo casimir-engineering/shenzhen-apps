@@ -18,8 +18,13 @@ typedef NS_ENUM(NSInteger, SPDFFillTool) {
     SPDFFillToolPen = 3,        // the drawing tools ("Pen and arrow" in docs/plans/fill-and-sign.md)
     SPDFFillToolArrow = 4,
     SPDFFillToolEraser = 5,
-    SPDFFillToolSelect = 6
+    SPDFFillToolSelect = 6,
+    SPDFFillToolDoubleArrow = 7  // an arrow with a head at both ends (a distance marking)
 };
+
+static inline BOOL SPDFFillToolIsArrow(SPDFFillTool tool) {
+    return tool == SPDFFillToolArrow || tool == SPDFFillToolDoubleArrow;
+}
 
 static inline BOOL SPDFFillToolDraws(SPDFFillTool tool) { return tool >= SPDFFillToolPen; }
 
@@ -68,6 +73,7 @@ static inline spdf_rect SPDFFillRectToCore(NSRect r) {
 @property(nonatomic) SPDFFillRGB color;       // pen lines and arrows
 @property(nonatomic) CGFloat lineWidth;        // idem, page points
 @property(nonatomic, copy) NSData* points;     // idem, spdf_fill_point; an arrow: tail, tip
+@property(nonatomic) BOOL doubleHeaded;        // an arrow with a head at the tail too
 @property(nonatomic, readonly) BOOL isMark;
 @property(nonatomic, readonly) BOOL isSignature;
 @property(nonatomic, readonly) BOOL isDrawing;  // a pen line or an arrow

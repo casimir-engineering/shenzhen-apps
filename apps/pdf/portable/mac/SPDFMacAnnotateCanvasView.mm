@@ -129,6 +129,7 @@ static char kSPDFAnnotateZoomContext;
             return NO;
         case SPDFAnnotateToolPen:
         case SPDFAnnotateToolArrow:
+        case SPDFAnnotateToolDoubleArrow:
         case SPDFAnnotateToolSelect:
             return self.session.kind != SPDFAnnotateDocumentPDF;
         case SPDFAnnotateToolEraser:

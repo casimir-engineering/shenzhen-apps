@@ -223,6 +223,14 @@ void spdf_ink_arrow_head(spdf_fill_point tail, spdf_fill_point tip, float width,
     out[2] = pt(tip.x + barb * (dx * c + dy * s), tip.y + barb * (-dx * s + dy * c));
 }
 
+int spdf_ink_arrow_heads(spdf_fill_point tail, spdf_fill_point tip, float width, int double_headed,
+                         spdf_fill_point out[6]) {
+    spdf_ink_arrow_head(tail, tip, width, out);
+    if (!double_headed) return 3;
+    spdf_ink_arrow_head(tip, tail, width, out + 3);
+    return 6;
+}
+
 /* -- erasing ------------------------------------------------------------------------------------------------------ */
 
 typedef struct eraser {
@@ -336,6 +344,8 @@ int spdf_ink_erase(const spdf_fill_point* line, int count, const spdf_fill_point
         }
     }
     out->last_run_keeps_end = b.in_run && end_run(&b);
+    out->first_run_keeps_start = b.ok && out->run_count > 0 && out->points[0].x == line[0].x &&
+                                 out->points[0].y == line[0].y;
     if (!b.ok) {
         spdf_ink_free_runs(out);
         return 0;

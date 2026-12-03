@@ -151,7 +151,7 @@ static NSCursor* SPDFAnnotateResizeCursor(NSInteger handle) {
         [session canvasForPage:page document:[self.controller.host fillDocument] create:YES];
     if (![self docForPage:page]) return NO;
     NSString* kind = [self objectAt:point page:page][@"kind"];
-    return [@[@"shape", @"text", @"picture", @"pen", @"arrow"] containsObject:kind ?: @""];
+    return [@[@"shape", @"text", @"picture", @"pen", @"arrow"] containsObject:kind ?: @""];  // "arrow": both kinds
 }
 
 - (void)updateTrackingAreas {

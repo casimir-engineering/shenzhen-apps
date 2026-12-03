@@ -113,6 +113,7 @@ cJSON* spdf_paint_object_json(const spdf_paint_doc* doc, const spdf_paint_object
             cJSON_AddItemToObject(o, "tail", spdf_paint_point_json(line->points[0]));
             cJSON_AddItemToObject(o, "tip", spdf_paint_point_json(line->points[line->point_count - 1]));
         }
+        if (ob->kind == SPDF_PAINT_OBJ_ARROW && line->double_headed) cJSON_AddTrueToObject(o, "doubleHeaded");
         cJSON_AddItemToObject(o, "color", spdf_paint_color_json(line->color));
         cJSON_AddNumberToObject(o, "width", tidy(line->width));
         break;
@@ -296,7 +297,9 @@ static spdf_paint_status apply_one(spdf_paint_doc* doc, spdf_paint_object* o, co
         else if (k == SPDF_PAINT_OBJ_ARROW && o->u.line.point_count >= 2)
             o->u.line.points[key[1] == 'a' ? 0 : o->u.line.point_count - 1] = pt;
         else return SPDF_PAINT_ERR_INVALID_ARGUMENT;
-    } else if (!strcmp(key, "outline") && shape)
+    } else if (!strcmp(key, "doubleHeaded") && k == SPDF_PAINT_OBJ_ARROW && cJSON_IsBool(item))
+        o->u.line.double_headed = cJSON_IsTrue(item);
+    else if (!strcmp(key, "outline") && shape)
         return apply_style(doc, item, &o->u.shape.outline.style, &o->u.shape.outline.color, &o->u.shape.outline.width,
                            doc->color1);
     else if (!strcmp(key, "fill") && shape)

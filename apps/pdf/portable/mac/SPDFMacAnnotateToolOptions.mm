@@ -195,7 +195,7 @@
     NSDictionary* o = SPDFAnnotateToolOptions(tool);
     BOOL brush = SPDFAnnotateBrushIndex(tool) > 0, pencil = [tool isEqual:@"pencil"];
     BOOL eraser = [tool isEqual:@"eraser"], shape = [tool isEqual:@"shape"], text = [tool isEqual:@"text_box"];
-    BOOL line = [tool isEqual:@"pen"] || [tool isEqual:@"arrow"];
+    BOOL line = SPDFAnnotateIsLineToolName(tool);
     BOOL pixels = [o[@"eraser"] isEqual:@"pixels"];
     NSSet* shown = [NSMutableSet set];
     NSMutableSet* show = (NSMutableSet*)shown;
@@ -257,21 +257,38 @@
     NSString* tool = _tool;
     if (!tool.length) return;
     SPDFAnnotateChooseTool(controller, tool, options);
-    BOOL line = [tool isEqual:@"pen"] || [tool isEqual:@"arrow"];
-    if (![tool isEqual:@"shape"] && ![tool isEqual:@"text_box"] && !line) return;
+    SPDFAnnotateRestyleSelection(controller, tool, options, _scale);
+}
+
+// The kind of the one selected object ("arrow" for a double arrow too); nil unless exactly one is selected.
+static NSString* SPDFAnnotateSelectedKind(SPDFMacFillController* controller, NSString** objectId) {
     NSDictionary* state = SPDFAnnotateDocState(controller);
     NSArray* selected = SPDFAnnotateSelectedObjectIds(state);
-    if (selected.count != 1) return;
-    NSString* kind = nil;
+    if (selected.count != 1) return nil;
+    if (objectId) *objectId = selected[0];
     for (NSDictionary* layer in SPDFAnnotateStateEntries(state))
         if ([layer isKindOfClass:[NSDictionary class]] && [layer[@"id"] isEqual:selected[0]])
-            kind = [layer[@"object"] isKindOfClass:[NSDictionary class]] ? layer[@"object"][@"kind"] : layer[@"kind"];
+            return [layer[@"object"] isKindOfClass:[NSDictionary class]] ? layer[@"object"][@"kind"] : layer[@"kind"];
+    return nil;
+}
+
+BOOL SPDFAnnotateSelectionIsLine(SPDFMacFillController* controller) {
+    NSString* kind = SPDFAnnotateSelectedKind(controller, NULL);
+    return [kind isEqual:@"pen"] || [kind isEqual:@"arrow"];
+}
+
+void SPDFAnnotateRestyleSelection(SPDFMacFillController* controller, NSString* tool, NSDictionary* options, double scale) {
+    BOOL select = [tool isEqual:@"select"], line = select || SPDFAnnotateIsLineToolName(tool);
+    if (![tool isEqual:@"shape"] && ![tool isEqual:@"text_box"] && !line) return;
+    NSString* objectId = nil;
+    NSString* kind = SPDFAnnotateSelectedKind(controller, &objectId);
+    if (!objectId) return;
     BOOL lineKind = [kind isEqual:@"pen"] || [kind isEqual:@"arrow"];
     BOOL shapeKind = kind && ![kind isEqual:@"text"] && !lineKind;
     BOOL matches = [tool isEqual:@"text_box"] ? [kind isEqual:@"text"] : line ? lineKind : shapeKind;
     if (!matches) return;
     // The selected object takes what changed, its size as the tool now draws it.
-    NSDictionary* drawn = SPDFAnnotateDrawnToolOptions(tool, _scale);
+    NSDictionary* drawn = select ? nil : SPDFAnnotateDrawnToolOptions(tool, scale);
     NSMutableDictionary* update = [NSMutableDictionary dictionary];
     for (NSString* key in options) {
         if (![options[key] isKindOfClass:[NSDictionary class]] || ![drawn[key] isKindOfClass:[NSDictionary class]]) {
@@ -285,7 +302,7 @@
     [update removeObjectForKey:@"shape"];
     if (!update.count) return;
     update[@"op"] = @"object.update";
-    update[@"id"] = selected[0];
+    update[@"id"] = objectId;
     SPDFAnnotateSend(controller, SPDFAnnotateOnCurrentPage(controller, update), nil);
 }
 
@@ -303,7 +320,7 @@ static SPDFAnnotateValueSlider* SPDFSliderOf(NSView* view) {
 }
 
 - (double)roundedValue:(double)value {
-    return value < 2 && ([_tool isEqual:@"pen"] || [_tool isEqual:@"arrow"]) ? round(value * 2) / 2 : round(value);
+    return value < 2 && SPDFAnnotateIsLineToolName(_tool) ? round(value * 2) / 2 : round(value);
 }
 
 // A value typed or stepped in a slider's field: kept within the slider's range, then shown and used as a slid one.

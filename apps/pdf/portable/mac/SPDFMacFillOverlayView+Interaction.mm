@@ -281,6 +281,7 @@ static BOOL SPDFFillTakesTypedLetters(SPDFMacFillOverlayView* overlay) {
     NSDictionary* tools = @{@"p" : @(SPDFFillToolPen), @"a" : @(SPDFFillToolArrow), @"e" : @(SPDFFillToolEraser),
                             @"s" : @(SPDFFillToolSelect), @"t" : @(SPDFFillToolText)};
     NSNumber* tool = chars.length == 1 ? tools[chars] : nil;
+    if ([chars isEqual:@"a"] && (event.modifierFlags & NSEventModifierFlagShift)) tool = @(SPDFFillToolDoubleArrow);
     return tool ? (SPDFFillTool)tool.integerValue : (SPDFFillTool)-1;
 }
 

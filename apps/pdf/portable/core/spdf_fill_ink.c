@@ -42,18 +42,18 @@ static int drawing_name(const char* name) {
     return has_prefix(name, SPDF_FILL_PEN_NM_PREFIX) || has_prefix(name, SPDF_FILL_ARROW_NM_PREFIX);
 }
 
-/* The strokes of a pen line (one polyline) or an arrow (shaft, then head). */
-static void set_strokes(fz_context* ctx, pdf_annot* annot, int arrow, const spdf_fill_point* points, int count,
-                        float width) {
+/* The strokes of a pen line (one polyline) or an arrow (shaft, then the head through the tip, then for a double arrow
+ * the head through the tail). */
+static void set_strokes(fz_context* ctx, pdf_annot* annot, int arrow, int double_headed, const spdf_fill_point* points,
+                        int count, float width) {
     if (arrow) {
-        spdf_fill_point head[3];
-        fz_point v[5];
-        int counts[2] = {2, 3}, i;
-        spdf_ink_arrow_head(points[0], points[1], width, head);
+        spdf_fill_point heads[6];
+        fz_point v[8];
+        int counts[3] = {2, 3, 3}, i, n = spdf_ink_arrow_heads(points[0], points[1], width, double_headed, heads);
         v[0] = fz_make_point(points[0].x, points[0].y);
         v[1] = fz_make_point(points[1].x, points[1].y);
-        for (i = 0; i < 3; ++i) v[2 + i] = fz_make_point(head[i].x, head[i].y);
-        pdf_set_annot_ink_list(ctx, annot, 2, counts, v);
+        for (i = 0; i < n; ++i) v[2 + i] = fz_make_point(heads[i].x, heads[i].y);
+        pdf_set_annot_ink_list(ctx, annot, 1 + n / 3, counts, v);
     } else {
         fz_point* v = (fz_point*)fz_malloc(ctx, sizeof(fz_point) * (size_t)count);
         int i;
@@ -62,6 +62,11 @@ static void set_strokes(fz_context* ctx, pdf_annot* annot, int arrow, const spdf
         fz_always(ctx) fz_free(ctx, v);
         fz_catch(ctx) fz_rethrow(ctx);
     }
+}
+
+/* An arrow written as a double arrow: a third stroke, the head through its tail. */
+static int has_tail_head(fz_context* ctx, pdf_annot* annot) {
+    return pdf_annot_ink_list_count(ctx, annot) >= 3;
 }
 
 static void set_style(fz_context* ctx, pdf_annot* annot, const float rgb[3], float width) {
@@ -132,7 +137,7 @@ static void add_strokes(fz_context* ctx, pdf_page* page, const edit_args* args) 
         fz_try(ctx) {
             annot = pdf_create_annot(ctx, page, PDF_ANNOT_INK);
             set_style(ctx, annot, s->rgb, s->width);
-            set_strokes(ctx, annot, arrow, s->points, arrow ? 2 : s->point_count, s->width);
+            set_strokes(ctx, annot, arrow, arrow && s->double_headed, s->points, arrow ? 2 : s->point_count, s->width);
             spdf_fill_finish_item(ctx, annot, s->nm, NULL);
         }
         fz_always(ctx) {
@@ -206,9 +211,9 @@ static void restyle(fz_context* ctx, pdf_page* page, const edit_args* args) {
         if (!drawing_name(name) || !name_listed(name, args->nms, args->count)) continue;
         if (pdf_annot_type(ctx, annot) != PDF_ANNOT_INK) continue;
         set_style(ctx, annot, args->rgb, args->width);
-        /* The head's size follows the width. */
+        /* The heads' size follows the width. */
         if (has_prefix(name, SPDF_FILL_ARROW_NM_PREFIX) && arrow_ends(ctx, annot, ends))
-            set_strokes(ctx, annot, 1, ends, 2, args->width);
+            set_strokes(ctx, annot, 1, has_tail_head(ctx, annot), ends, 2, args->width);
         pdf_update_annot(ctx, annot);
     }
 }
@@ -219,7 +224,7 @@ static void set_ends(fz_context* ctx, pdf_page* page, const edit_args* args) {
         spdf_fill_point ends[2];
         if (strcmp(annot_name(ctx, annot), args->nms[0]) != 0) continue;
         ends[0] = args->tail, ends[1] = args->tip;
-        set_strokes(ctx, annot, 1, ends, 2, pdf_annot_border_width(ctx, annot));
+        set_strokes(ctx, annot, 1, has_tail_head(ctx, annot), ends, 2, pdf_annot_border_width(ctx, annot));
         pdf_update_annot(ctx, annot);
         return;
     }

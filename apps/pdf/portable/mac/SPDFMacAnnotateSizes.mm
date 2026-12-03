@@ -23,7 +23,7 @@ double SPDFAnnotateSizeScale(SPDFMacAnnotateSession* session) {
 typedef NS_ENUM(NSInteger, SPDFSizeKind) { SPDFSizeNone, SPDFSizeSize, SPDFSizeWidth, SPDFSizeOutline };
 
 static SPDFSizeKind SPDFSizeKindOf(NSString* tool) {
-    if ([tool isEqual:@"pen"] || [tool isEqual:@"arrow"]) return SPDFSizeWidth;
+    if (SPDFAnnotateIsLineToolName(tool)) return SPDFSizeWidth;
     if ([tool isEqual:@"shape"]) return SPDFSizeOutline;
     if ([tool isEqual:@"pencil"] || [tool isEqual:@"eraser"] || SPDFAnnotateBrushIndex(tool) > 0) return SPDFSizeSize;
     return SPDFSizeNone;

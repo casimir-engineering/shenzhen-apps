@@ -63,7 +63,8 @@ static BOOL SPDFAnnotateTakesEdits(SPDFMacFillController* controller, SEL action
     if (action == @selector(paste:) && SPDFAnnotatePasteboardHasPicture(NSPasteboard.generalPasteboard)) return YES;
     if ((action == @selector(copy:) || action == @selector(cut:)) && session.selectedObjects.count) return YES;
     NSString* tool = SPDFAnnotateChosenToolName(session);
-    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow", @"select", @"" ]];
+    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow",
+                                              @"double_arrow", @"select", @"" ]];
     return kind != SPDFAnnotateDocumentPDF || ![fillTools containsObject:tool];
 }
 
@@ -322,7 +323,8 @@ BOOL SPDFAnnotateHandleKey(NSEvent* event, SPDFMacFillController* controller) {
     SPDFMacAnnotateSession* session = SPDFAnnotateCurrentSession(controller, YES);
     NSString* tool = SPDFAnnotateChosenToolName(session);
     BOOL pdf = kind == SPDFAnnotateDocumentPDF;
-    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow", @"select" ]];
+    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow",
+                                              @"double_arrow", @"select" ]];
     BOOL shift = NO;
     NSString* letter = SPDFAnnotateKeyLetter(event, &shift);
     if (!letter) return !(pdf && [fillTools containsObject:tool]) && SPDFAnnotateSelectionKey(event, controller, tool);
@@ -331,7 +333,7 @@ BOOL SPDFAnnotateHandleKey(NSEvent* event, SPDFMacFillController* controller) {
     NSDictionary* options = nil;
     switch (k) {
         case 'p': next = @"pen"; break;
-        case 'a': next = @"arrow"; break;
+        case 'a': next = shift ? @"double_arrow" : @"arrow"; break;
         case 'n': next = @"pencil"; break;
         case 'f': next = @"fill"; break;
         case 'i': next = @"color_picker"; break;

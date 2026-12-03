@@ -45,7 +45,7 @@ static BOOL IsPixelOrShapeTool(SPDFAnnotateTool tool) {
 - (NSString*)colorFor:(BOOL)second {
     // Pen and Arrow draw in the colour chosen in their own row (Fill & Sign's four), as Fill & Sign's pen does.
     SPDFAnnotateTool tool = self.session.tool;
-    if (!second && (tool == SPDFAnnotateToolPen || tool == SPDFAnnotateToolArrow)) {
+    if (!second && (tool == SPDFAnnotateToolPen || SPDFAnnotateToolIsArrow(tool))) {
         SPDFFillRGB c = [SPDFMacFillDrawingStyle colorAtIndex:[SPDFMacFillDrawingStyle sharedStyle].colorIndex];
         return [NSString stringWithFormat:@"#%02X%02X%02X", (int)lround(c.r * 255), (int)lround(c.g * 255),
                                           (int)lround(c.b * 255)];
@@ -260,8 +260,7 @@ static BOOL IsPixelOrShapeTool(SPDFAnnotateTool tool) {
             [self liveStrokeSync];  // a press already paints (+LiveStroke.mm)
             break;
         case SPDFAnnotateToolArrow:
-            self.gesture = SPDFAnnotateGestureShape;
-            break;
+        case SPDFAnnotateToolDoubleArrow: self.gesture = SPDFAnnotateGestureShape; break;
         case SPDFAnnotateToolShape:
             if ([session.shape isEqual:@"polygon"]) {
                 self.gesture = SPDFAnnotateGesturePolygon;
@@ -391,10 +390,10 @@ static BOOL IsPixelOrShapeTool(SPDFAnnotateTool tool) {
                 break;
             }
             NSString* outline = [self colorFor:right], *fill = [self colorFor:!right];
-            if (session.tool == SPDFAnnotateToolArrow) {
+            if (SPDFAnnotateToolIsArrow(session.tool)) {
                 [self operation:@{@"op": @"arrow.add", @"tail": SPDFAnnotatePointArray(self.startPoint),
-                                  @"tip": SPDFAnnotatePointArray([self constrainedEnd]), @"color": outline, @"width": @([self toolSize])}
-                           page:page done:selectAnswer];
+                                  @"tip": SPDFAnnotatePointArray([self constrainedEnd]), @"color": outline, @"width": @([self toolSize]),
+                                  @"doubleHeaded": @(session.tool == SPDFAnnotateToolDoubleArrow)} page:page done:selectAnswer];
                 break;
             }
             NSDictionary* options = [self shapeOptions];

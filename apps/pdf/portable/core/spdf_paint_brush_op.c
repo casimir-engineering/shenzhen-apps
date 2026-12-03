@@ -101,7 +101,8 @@ int spdf_paint_line_cut(spdf_paint_doc* doc, const spdf_paint_object* o, const s
     fz_context* ctx = doc->ctx;
     int arrow = o->kind == SPDF_PAINT_OBJ_ARROW, count = arrow && o->u.line.point_count > 2 ? 2 : o->u.line.point_count;
     int drawn = !arrow && doc->kind != SPDF_PAINT_DOC_PDF && count > 1; /* a PDF's lines are drawn point to point */
-    int head_rubbed = 0, i, from = 0, ok;
+    int head_rubbed = 0, tail_rubbed = 0, i, from = 0, ok;
+    int both = arrow && o->u.line.double_headed;
     float reach = radius + o->u.line.width / 2;
     unsigned char* own = NULL;
     spdf_fill_point* line;
@@ -115,25 +116,31 @@ int spdf_paint_line_cut(spdf_paint_doc* doc, const spdf_paint_object* o, const s
         for (i = 0; i < count; ++i) line[i] = (spdf_fill_point){o->u.line.points[i].x, o->u.line.points[i].y};
     }
     if (arrow && count == 2) {
-        spdf_fill_point head[3];
-        spdf_ink_arrow_head(line[0], line[1], o->u.line.width, head);
+        spdf_fill_point head[6];
+        spdf_ink_arrow_heads(line[0], line[1], o->u.line.width, both, head);
         head_rubbed = spdf_ink_polyline_distance(head, 3, swath, swath_count) <= reach;
+        tail_rubbed = both && spdf_ink_polyline_distance(head + 3, 3, swath, swath_count) <= reach;
     }
     ok = spdf_ink_erase(line, count, swath, swath_count, reach, o->u.line.width, &runs);
-    if (!ok || (!runs.touched && !head_rubbed)) {
+    if (!ok || (!runs.touched && !head_rubbed && !tail_rubbed)) {
         if (ok) spdf_ink_free_runs(&runs);
         fz_free(ctx, line), fz_free(ctx, own);
         return 0;
     }
     *out = fz_calloc(ctx, (size_t)(runs.run_count ? runs.run_count : 1), sizeof(**out));
     for (i = 0, p = runs.points; i < runs.run_count; p += runs.run_lengths[i], ++i) {
-        int keeps_head = arrow && !head_rubbed && i == runs.run_count - 1 && runs.last_run_keeps_end;
+        int keeps_tip = arrow && !head_rubbed && i == runs.run_count - 1 && runs.last_run_keeps_end;
+        /* A double arrow's piece that still starts at its tail keeps that head: it stays an arrow, pointing back. */
+        int keeps_tail = both && !tail_rubbed && i == 0 && runs.first_run_keeps_start;
+        int keeps_head = keeps_tip || keeps_tail;
         spdf_fill_point shaft[2] = {p[0], p[runs.run_lengths[i] - 1]};
+        if (keeps_tail && !keeps_tip) shaft[0] = p[runs.run_lengths[i] - 1], shaft[1] = p[0];
         int n = keeps_head ? 2 : drawn ? own_points(p, runs.run_lengths[i], line, own, count, &from)
                                       : spdf_ink_simplify(p, runs.run_lengths[i], 0.05f);
         spdf_paint_object* piece = spdf_paint_object_clone(ctx, o);
         if (!piece) break;
         piece->kind = keeps_head ? SPDF_PAINT_OBJ_ARROW : SPDF_PAINT_OBJ_PEN;
+        piece->u.line.double_headed = keeps_tip && keeps_tail;
         set_line_points(ctx, piece, keeps_head ? shaft : p, n);
         (*out)[(*out_count)++] = piece;
     }
@@ -174,6 +181,7 @@ static int cut_line(spdf_paint_doc* doc, spdf_paint_layer* layer, const spdf_fil
             place_layer(doc, id, depth + i); /* the pieces keep the line's depth */
         }
         piece->kind = pieces[i]->kind;
+        piece->u.line.double_headed = pieces[i]->u.line.double_headed;
         fz_free(ctx, piece->u.line.points);
         piece->u.line.points = spdf_paint_points_copy(ctx, pieces[i]->u.line.points, pieces[i]->u.line.point_count);
         piece->u.line.point_count = pieces[i]->u.line.point_count;
@@ -185,7 +193,8 @@ static int cut_line(spdf_paint_doc* doc, spdf_paint_layer* layer, const spdf_fil
             if (l) spdf_paint_pdf_note_change(doc, l);
         }
     }
-    snprintf(layer->name, sizeof(layer->name), "%s", o->kind == SPDF_PAINT_OBJ_ARROW ? "Arrow" : "Pen line");
+    snprintf(layer->name, sizeof(layer->name), "%s",
+             o->kind != SPDF_PAINT_OBJ_ARROW ? "Pen line" : o->u.line.double_headed ? "Double arrow" : "Arrow");
     spdf_paint_line_pieces_free(ctx, pieces, count);
     return 1;
 }

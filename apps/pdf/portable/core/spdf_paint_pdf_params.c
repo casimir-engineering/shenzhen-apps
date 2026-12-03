@@ -293,6 +293,7 @@ char* spdf_paint_pdf_layer_state(spdf_paint_doc* doc, const spdf_paint_layer* la
             cJSON_AddItemToObject(s, "pts", points_json(o->u.line.points, o->u.line.point_count));
             add_color(s, "c", o->u.line.color);
             cJSON_AddNumberToObject(s, "w", o->u.line.width);
+            if (o->u.line.double_headed) cJSON_AddTrueToObject(s, "dh");
             break;
         case SPDF_PAINT_OBJ_FILL_TEXT:
         case SPDF_PAINT_OBJ_FILL_MARK:

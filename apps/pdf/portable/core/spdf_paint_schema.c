@@ -51,8 +51,8 @@ const char spdf_paint_schema_defs_text[] = SPDF_JSON(
     {"type": "integer", "minimum": 0, "description": "position from the bottom, 0 = just above the Background"}]},
   "opacity": {"type": "number", "minimum": 0, "maximum": 100, "description": "percent"},
   "align": {"enum": ["left", "center", "right"], "default": "left"},
-  "tool": {"enum": ["select", "rect_select", "freeform_select", "pen", "arrow", "pencil", "fill", "text_box",
-    "eraser", "color_picker", "magnifier", "brush", "calligraphy1", "calligraphy2", "airbrush", "oil", "crayon",
+  "tool": {"enum": ["select", "rect_select", "freeform_select", "pen", "arrow", "double_arrow", "pencil", "fill",
+    "text_box", "eraser", "color_picker", "magnifier", "brush", "calligraphy1", "calligraphy2", "airbrush", "oil", "crayon",
     "marker", "natural_pencil", "watercolor", "shape", "form_text", "form_mark", "form_signature"]},
   "format": {"enum": ["png", "jpeg", "heic", "tiff", "bmp", "gif", "szpaint"]}
 });
@@ -126,7 +126,9 @@ const char spdf_paint_schema_drawing_text[] = SPDF_JSON(
   "arrow.add": {"required": ["tail", "tip"],
     "properties": {"tail": {"$ref": "#/$defs/point"}, "tip": {"$ref": "#/$defs/point"},
       "color": {"$ref": "#/$defs/color", "default": "#000000"},
-      "width": {"type": "number", "minimum": 0.5, "maximum": 1000, "default": 2}}},
+      "width": {"type": "number", "minimum": 0.5, "maximum": 1000, "default": 2},
+      "doubleHeaded": {"type": "boolean", "default": false,
+        "description": "a head at the tail too: a double arrow, as a distance marking"}}},
   "erase.lines": {"required": ["points"],
     "properties": {"points": {"$ref": "#/$defs/points"},
       "size": {"type": "number", "minimum": 1, "maximum": 2000, "default": 10}}},
@@ -297,7 +299,8 @@ static const spdf_paint_op_info k_ops[] = {
      "the image operations and Delete act on them."},
     {"pen.add", "Pen and arrow", U | P, ANYC, FILL,
      "Adds a pen line: a smooth vector line through the points that stays an object you can move and restyle."},
-    {"arrow.add", "Pen and arrow", U | P, ANYC, FILL, "Adds an arrow from tail to tip; both ends can be moved later."},
+    {"arrow.add", "Pen and arrow", U | P, ANYC, FILL,
+     "Adds an arrow from tail to tip (doubleHeaded: a head at both ends); both ends can be moved later."},
     {"erase.lines", "Pen and arrow", U | P, ANYC, FILL, "Removes every pen line and arrow the eraser's path touches."},
     {"paint.stroke", "Pixels", U | P, ANYC, CANVAS, "Paints one stroke into the active layer with the pencil, a "
      "brush, the airbrush, the eraser or the color eraser."},

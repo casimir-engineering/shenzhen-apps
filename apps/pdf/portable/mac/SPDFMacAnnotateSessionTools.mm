@@ -15,7 +15,8 @@ static NSArray<NSString*>* BrushNames(void) {
 
 static NSArray<NSString*>* ToolNames(void) {
     return @[@"form_text", @"form_mark", @"form_signature", @"select", @"rect_select", @"freeform_select", @"pen",
-             @"arrow", @"pencil", @"fill", @"text_box", @"eraser", @"color_picker", @"magnifier", @"brush", @"shape"];
+             @"arrow", @"pencil", @"fill", @"text_box", @"eraser", @"color_picker", @"magnifier", @"brush", @"shape",
+             @"double_arrow"];  // SPDFAnnotateTool order
 }
 
 NSString* SPDFAnnotateToolName(SPDFAnnotateTool tool, NSInteger brush) {

@@ -187,6 +187,7 @@ static void write_line(spdf_paint_doc* doc, const spdf_paint_object* o, const ch
     stroke.width = o->u.line.width;
     stroke.points = pts;
     stroke.point_count = stroke.kind == SPDF_FILL_ARROW && n > 2 ? 2 : n;
+    stroke.double_headed = stroke.kind == SPDF_FILL_ARROW && o->u.line.double_headed;
     i = spdf_fill_add_strokes(doc->pdf, doc->page_index, &stroke, 1, err, sizeof err);
     free(pts);
     fail_unless(ctx, i, err);

@@ -52,6 +52,12 @@ static NSPoint HandlePoint(NSRect r, NSInteger i) {
     return NSMakePoint(xs[i], ys[i]);
 }
 
+// A flat box (a level arrow or line) has no proportions to keep, nor handles mid-way along the line, where a drag moves it.
+static BOOL FlatBox(NSRect r) { return MIN(NSWidth(r), NSHeight(r)) < 3 * kHandle; }
+static BOOL NoHandle(NSRect r, NSInteger i) {
+    return FlatBox(r) && (NSWidth(r) > NSHeight(r) ? i == 1 || i == 5 : i == 3 || i == 7);
+}
+
 // NSBezierPath.CGPath is macOS 14; the app runs from macOS 12.
 static void AddPath(CGContextRef context, NSBezierPath* path) {
     NSPoint p[3];
@@ -191,7 +197,7 @@ static void AddPath(CGContextRef context, NSBezierPath* path) {
     }
     for (NSInteger i = 0; i < 8; ++i) {
         NSPoint h = HandlePoint(box, i);
-        if (fabs(p.x - h.x) <= kHandle && fabs(p.y - h.y) <= kHandle) return i;
+        if (!NoHandle(box, i) && fabs(p.x - h.x) <= kHandle && fabs(p.y - h.y) <= kHandle) return i;
     }
     return -1;
 }
@@ -237,6 +243,7 @@ static void AddPath(CGContextRef context, NSBezierPath* path) {
         [circle stroke];
     }
     for (NSInteger i = 0; i < 8; ++i) {
+        if (NoHandle(box, i)) continue;
         NSBezierPath* square = HandleSquare(HandlePoint(box, i));
         [NSColor.whiteColor setFill];
         [square fill];
@@ -256,9 +263,10 @@ static void AddPath(CGContextRef context, NSBezierPath* path) {
     if (h == 0 || h == 1 || h == 2) minY += dy;
     if (h == 4 || h == 5 || h == 6) maxY += dy;
     NSRect out = NSMakeRect(MIN(minX, maxX), MIN(minY, maxY), MAX(1, fabs(maxX - minX)), MAX(1, fabs(maxY - minY)));
-    // Proportions kept unless Shift is held (a line, flat in one direction, has none to keep). A corner keeps the
+    // Proportions kept unless Shift is held (a flat box, a line or an arrow, has none to keep). A corner keeps the
     // opposite corner in place, an edge the opposite edge, centred across.
-    BOOL keep = !(self.gestureModifiers & NSEventModifierFlagShift) && NSWidth(r) >= 2 && NSHeight(r) >= 2;
+    BOOL keep = !(self.gestureModifiers & NSEventModifierFlagShift) && NSWidth(r) >= 2 && NSHeight(r) >= 2 &&
+                !FlatBox([self viewRectForCanvasRect:r page:[self currentPageForDecorations]]);
     if (!keep) return out;
     CGFloat ratio = NSWidth(r) / NSHeight(r);
     if (h == 1 || h == 5) {
@@ -347,7 +355,7 @@ static void AddPath(CGContextRef context, NSBezierPath* path) {
         case SPDFAnnotateGestureShape: {
             NSRect r = [self viewRectForCanvasRect:[self gestureCanvasRect] page:page];
             NSBezierPath* path;
-            NSString* shape = session.tool == SPDFAnnotateToolArrow ? @"arrow_line" : session.shape;
+            NSString* shape = SPDFAnnotateToolIsArrow(session.tool) ? @"arrow_line" : session.shape;
             if ([shape isEqual:@"line"] || [shape isEqual:@"arrow_line"] || [shape isEqual:@"curve"]) {
                 path = [NSBezierPath bezierPath];
                 [path moveToPoint:[self viewPointForCanvasPoint:self.startPoint page:page]];

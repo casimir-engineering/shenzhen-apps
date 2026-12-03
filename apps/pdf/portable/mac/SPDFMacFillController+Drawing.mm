@@ -302,6 +302,7 @@ NSArray<SPDFFillItem*>* SPDFFillDrawingsIn(NSArray* entriesOrItems) {
               stroke.width = (float)item.lineWidth;
               stroke.points = item.pointBytes;
               stroke.point_count = item.pointCount;
+              stroke.double_headed = item.kind == SPDF_FILL_ARROW && item.doubleHeaded;
               list.push_back(stroke);
           }
           if (!spdf_fill_add_strokes(doc, page.intValue, list.data(), (int)list.size(), err, len)) return NO;
