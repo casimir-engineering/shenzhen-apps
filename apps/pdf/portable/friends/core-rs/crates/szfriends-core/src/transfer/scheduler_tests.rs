@@ -58,9 +58,11 @@ fn a_silent_lane_loses_its_blocks_and_is_closed_after_ten_seconds() {
     s.tick(ms(1000));
     assert!(s.lane_stats(2).unwrap().silent);
     s.take_actions();
-    s.have(1, &[(0, 1)], ms(1001)).unwrap();
+    // Six of lane 1's blocks in the first second: a measured lane holds about 2 s of what it moves (ADR 0018 § 7),
+    // so it has room for more. One block (1 MB/s) would cap it at two while it still holds seven.
+    s.have(1, &[(0, 2), (3, 2), (6, 2)], ms(1001)).unwrap();
     assert_eq!(sends(&s.take_actions())[0], (1, on_two[0]), "its blocks go to the other lane first");
-    s.written(1, ms(9_990));
+    s.moving(1, ms(9_990));
     s.take_actions();
     s.tick(ms(9_999));
     assert!(s.take_actions().is_empty());
