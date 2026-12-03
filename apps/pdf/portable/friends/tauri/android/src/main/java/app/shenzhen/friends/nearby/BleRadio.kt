@@ -23,6 +23,9 @@ import android.bluetooth.BluetoothSocket
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.AdvertisingSet
+import android.bluetooth.le.AdvertisingSetCallback
+import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -44,6 +47,9 @@ import java.util.concurrent.ConcurrentHashMap
 /** One line per radio event worth seeing in `adb logcat -s SZFriendsBle` (scripts/friends/ble-hardware-check.sh). */
 private const val TAG = "SZFriendsBle"
 
+/** How often the advertisement is switched off and on again (advertise): a Mac scans afresh every 30 s. */
+private const val REARM_MS = 20_000L
+
 @SuppressLint("MissingPermission") // Every call follows the person's grant: NearbyPlugin powers up only then.
 class BleRadio(private val context: Context) {
     private val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager?
@@ -60,7 +66,10 @@ class BleRadio(private val context: Context) {
     @Volatile private var publicValue: ByteArray? = null
     private var receiver: BroadcastReceiver? = null
     private var server: BluetoothGattServer? = null
-    private var advertising: AdvertiseCallback? = null
+    /** The running advertisement: an AdvertisingSetCallback on Android 8 and later, an AdvertiseCallback before. */
+    private var advertising: Any? = null
+    private var advertisingSet: AdvertisingSet? = null
+    private val rearm = Runnable { rearmAdvertising() }
     private var advertisedPublic = false
     private var scanning: ScanCallback? = null
     private val channels = ConcurrentHashMap<Int, BluetoothServerSocket>()
@@ -218,24 +227,79 @@ class BleRadio(private val context: Context) {
         val (first, second) = if (public) PUBLIC to SERVICE else SERVICE to null
         val data = AdvertiseData.Builder().addServiceUuid(ParcelUuid(first)).setIncludeDeviceName(false).build()
         val response = AdvertiseData.Builder().apply { if (second != null) addServiceUuid(ParcelUuid(second)) }.build()
-        val callback = object : AdvertiseCallback() {
-            override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-                Log.i(TAG, "advertising public=$public")
+        advertisedPublic = public
+        if (Build.VERSION.SDK_INT < 26) {
+            val callback = object : AdvertiseCallback() {
+                override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
+                    Log.i(TAG, "advertising public=$public")
+                }
+
+                override fun onStartFailure(errorCode: Int) {
+                    Log.w(TAG, "advertising failed: $errorCode public=$public")
+                }
+            }
+            advertiser.startAdvertising(settings, data, response, callback)
+            advertising = callback
+            return
+        }
+        // One advertising set, kept, so it can be switched off and on again with the same address: on the Boox Note
+        // Air4 C the advertisement went off the air seconds after it started (once devices had connected to read it)
+        // while Android still listed it as running, so no one found the tablet over Bluetooth until the next window
+        // restarted it 15 minutes later (2026-12-03). Re-arming it every REARM_MS keeps it on the air; the address
+        // stays, so those who read it keep their copy instead of reading again.
+        val parameters = AdvertisingSetParameters.Builder()
+            .setLegacyMode(true)
+            .setConnectable(true)
+            .setScannable(true)
+            .setInterval(AdvertisingSetParameters.INTERVAL_MEDIUM)
+            .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_MEDIUM)
+            .build()
+        val callback = object : AdvertisingSetCallback() {
+            override fun onAdvertisingSetStarted(set: AdvertisingSet?, txPower: Int, status: Int) {
+                synchronized(this@BleRadio) {
+                    if (advertising !== this) {
+                        // Stopped or replaced while starting.
+                        runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertisingSet(this) }
+                        return
+                    }
+                    if (status != AdvertisingSetCallback.ADVERTISE_SUCCESS || set == null) {
+                        Log.w(TAG, "advertising failed: $status public=$public")
+                        return
+                    }
+                    advertisingSet = set
+                    Log.i(TAG, "advertising public=$public")
+                    handler.removeCallbacks(rearm)
+                    handler.postDelayed(rearm, REARM_MS)
+                }
             }
 
-            override fun onStartFailure(errorCode: Int) {
-                Log.w(TAG, "advertising failed: $errorCode public=$public")
+            override fun onAdvertisingEnabled(set: AdvertisingSet, enable: Boolean, status: Int) {
+                // Off, then on again (rearmAdvertising).
+                if (!enable) synchronized(this@BleRadio) {
+                    if (advertisingSet === set) runCatching { set.enableAdvertising(true, 0, 0) }
+                }
             }
         }
-        advertiser.startAdvertising(settings, data, response, callback)
         advertising = callback
-        advertisedPublic = public
+        advertiser.startAdvertisingSet(parameters, data, response, null, null, callback)
+    }
+
+    @Synchronized
+    private fun rearmAdvertising() {
+        val set = advertisingSet ?: return
+        runCatching { set.enableAdvertising(false, 0, 0) }.onFailure { Log.w(TAG, "advertising: re-arm failed: $it") }
+        handler.postDelayed(rearm, REARM_MS)
     }
 
     @Synchronized
     fun stopAdvertising() {
-        advertising?.let { callback -> runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertising(callback) } }
+        handler.removeCallbacks(rearm)
+        when (val callback = advertising) {
+            is AdvertiseCallback -> runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertising(callback) }
+            is AdvertisingSetCallback -> runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertisingSet(callback) }
+        }
         advertising = null
+        advertisingSet = null
     }
 
     /** A new L2CAP channel; Android 9 and older have none, which the core hears as psm 0. */
