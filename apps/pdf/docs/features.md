@@ -209,6 +209,9 @@ does not re-trigger the macOS access prompt.
   document in front as its file, with the PDF's or picture's own data, so it
   pastes into Finder, Mail, Messages, WeChat or Slack. In Annotate, a picture or
   canvas with nothing selected copies the whole image as it looks.
+- **Moved files stay open**: a tab whose file you move or rename in Finder (or
+  whose folder you move) follows it and keeps showing it; only a file deleted or
+  put in the Trash shows *File moved or deleted*.
 - **Rotate page** clockwise / anticlockwise (<kbd>Cmd+R</kbd> /
   <kbd>Cmd+Shift+R</kbd>). On a Markdown document the same commands turn the
   *paper* landscape, and the text stays upright. Writable raster images use the

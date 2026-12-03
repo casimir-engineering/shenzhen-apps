@@ -1,4 +1,5 @@
 #import "SPDFMacTabViewState.h"
+#import "SPDFMacTabFollow.h"
 #import "SPDFMacFillIntegration.h"
 
 #import "SPDFMacMarkdownDelegatePrivate.h"
@@ -26,6 +27,7 @@
 
 - (void)prepareSelectedTabViewState:(SPDFDocumentTab*)tab path:(NSString*)path {
     _path = [path copy];
+    SPDFTabRememberFile(tab, path); // so a move in Finder is followed (SPDFMacTabFollow.h)
     // Render/read path: temp copy when the source is read-only, else the source.
     // _path stays the SOURCE for title/Recent/Favorites/watcher/Save/edit-gate.
     _workingPath = tab.workingPath.length ? [tab.workingPath copy] : [path copy];
@@ -125,7 +127,9 @@
     // window blanks and comes back, and a document being saved repeatedly reads
     // as the whole screen flashing. The session instead re-reads the file and
     // swaps the result under the live view, keeping the viewport.
-    if ([self isMarkdownActive] && SPDFIsRenderedTextDocumentPath(tab.path)) {
+    // A file that is gone takes the full reopen, which follows a moved file (SPDFMacTabFollow.h) or says it is gone.
+    if ([self isMarkdownActive] && SPDFIsRenderedTextDocumentPath(tab.path) &&
+        [NSFileManager.defaultManager fileExistsAtPath:tab.path]) {
         [self rememberActiveMarkdownStateForTab:tab];
         // Move the change baseline with the content: the watcher compares the
         // file against these, so leaving them behind would report the same edit

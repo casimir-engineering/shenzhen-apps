@@ -2,6 +2,7 @@
 #import "SPDFMacCollectionStore.h"
 #import "SPDFMacAnnotateSession.h"
 #import "SPDFMacTabGroups.h"
+#import "SPDFMacTabFollow.h"
 #import "SPDFMacMarkdownDelegatePrivate.h"
 #import <objc/runtime.h>
 
@@ -37,6 +38,7 @@ static dispatch_queue_t GroupWrites(void) {
     // Covers absent, unreadable and damaged sources after a real open fails. Annotate's own canvas and project
     // pictures (<state>/Annotate/Tabs) are never Collection documents, whatever file they happen to resemble.
     if (SPDFAnnotateIsBackingPath(path)) return NO;
+    if ([self followMovedTab:tab path:path]) return YES; // moved in Finder: the tab shows it where it is now
     if ([objc_getAssociatedObject(tab,&conversionPathKey) isEqual:path])
         return [objc_getAssociatedObject(tab,&conversionPendingKey) boolValue];
     NSDictionary* doc=[SPDFMacCollectionStore.defaultStore documentForPath:path];

@@ -1312,7 +1312,8 @@ a click on it opens the file, as its Open does, or, for a file the host does not
 for it.
 
 **Moved or deleted.** A file this computer received (or copied from another of the person's computers) whose
-published file is no longer where it was saved, at its size, has no `file.path`, no Open or Show, and is shown by
+published file is no longer where it was saved (an edited file still there is here, whatever its size) has no
+`file.path`, no Open or Show, and is shown by
 where its bytes still are. The same holds for a file another computer received whose bytes no computer of the profile
 holds anymore. In order:
 
