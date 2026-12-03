@@ -1311,7 +1311,9 @@ A received file the person moved or deleted can come back ([ADR 0016](docs/adr/0
 **Moved in Finder.** A received file the person moves on the same disk, or whose folder they move, is followed: the
 helper keeps a bookmark of each received file (`received-bookmarks.plist` in the state directory, never synced), and
 when the file is no longer where it was saved its row takes the path the bookmark finds. The item, Open, Show, the
-`received` view and the person's other computers then use that path ("Saved to Archive"). A file in the Trash, deleted
+`received` view and the person's other computers then use that path ("Saved to Archive"). The person's own files are
+followed the same way: a copy of a You file from another of their computers, and the file one was sent from, so a
+moved one stays here ("Here and on …") rather than turning into Download here. A file in the Trash, deleted
 or on another disk is not followed and is moved or deleted below. A host shows a received file's card as one control:
 a click on it opens the file, as its Open does, or, for a file the host does not read, opens it in the system's app
 for it.

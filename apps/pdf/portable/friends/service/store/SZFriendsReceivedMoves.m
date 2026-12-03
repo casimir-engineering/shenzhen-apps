@@ -1,6 +1,7 @@
-// Received files the person moved (SZFriendsTransfers.h, ReceivedMoves). A bookmark finds a file by what it is, not by
-// its path, so a file moved in Finder, or inside a folder that moved, is found where it is now; the row then names
-// that path, and Open, Show in Finder, the received view and the person's other computers all use it.
+// Files the person moved (SZFriendsTransfers.h, ReceivedMoves): received ones, and their own (a copy from another of
+// their computers, the file one was sent from). A bookmark finds a file by what it is, not by its path, so a file
+// moved in Finder, or inside a folder that moved, is found where it is now; the row then names that path, and Open,
+// Show in Finder, the received view and the person's other computers all use it.
 
 #import <sys/stat.h>
 #import <objc/runtime.h>
@@ -92,19 +93,20 @@ static BOOL SZFriendsIsInTrash(NSURL *url) {
     }
 }
 
-- (nullable NSString *)followReceivedFileWithID:(NSString *)transferID path:(NSString *)path {
-    if (!transferID.length || !path.length) return nil;
+// Where the file `key` remembers is now, when it moved: nil while it is at `path`, cannot be found, is in the Trash, or
+// was looked for a moment ago.
+- (nullable NSURL *)movedFileWithKey:(NSString *)key path:(NSString *)path {
     if (SZFriendsIsRegularFile(path)) {
-        [self rememberReceivedFileWithID:transferID path:path];
+        [self rememberReceivedFileWithID:key path:path];
         return nil;
     }
     SZFriendsReceivedBookmarks *bookmarks = [self receivedBookmarks];
     NSData *bookmark;
     @synchronized(self) {
-        NSDate *looked = bookmarks.notFound[transferID];
+        NSDate *looked = bookmarks.notFound[key];
         if (looked && -looked.timeIntervalSinceNow < SZFriendsReceivedLookAgainSeconds) return nil;
-        bookmarks.notFound[transferID] = [NSDate date];
-        bookmark = bookmarks.entries[transferID][@"bookmark"];
+        bookmarks.notFound[key] = [NSDate date];
+        bookmark = bookmarks.entries[key][@"bookmark"];
     }
     if (!bookmark) return nil;
     BOOL stale = NO;
@@ -117,24 +119,60 @@ static BOOL SZFriendsIsInTrash(NSURL *url) {
     NSString *now = url.filePathURL.URLByStandardizingPath.path;
     if (!now.length || [now isEqualToString:path] || !SZFriendsIsRegularFile(now) || SZFriendsIsInTrash(url))
         return nil;
-    // Only the row that still names the old path moves, so a copy published meanwhile (Get again) is kept.
+    return [NSURL fileURLWithPath:now];
+}
+
+// Moves the row's `column` from `path` to where the file is now, for a row of the right direction that still names
+// `path` (so a copy published meanwhile, Get again or Download here, is kept). The new path, or nil.
+- (nullable NSString *)followFileWithKey:(NSString *)key
+                              transferID:(NSString *)transferID
+                                  column:(NSString *)column
+                                outgoing:(BOOL)outgoing
+                                    path:(NSString *)path {
+    if (!transferID.length || !path.length) return nil;
+    NSString *now = [self movedFileWithKey:key path:path].path;
+    if (!now) return nil;
     BOOL moved = [self.store performWrite:^BOOL(SZFriendsStoreDB *db, NSError **inner) {
         SZFriendsTransferRecord *row = SZFriendsTransferRowLoad(db, transferID);
-        if (!row || row.outgoing || ![row.receivedPath isEqualToString:path]) return NO;
-        return SZFriendsTransferRowUpdate(db, transferID, @{@"received_path" : now}, inner);
+        NSString *named = [column isEqualToString:@"source_path"] ? row.sourcePath : row.receivedPath;
+        if (!row || row.outgoing != outgoing || ![named isEqualToString:path]) return NO;
+        return SZFriendsTransferRowUpdate(db, transferID, @{column : now}, inner);
     } error:NULL];
     if (!moved) return nil;
-    [self rememberReceivedFileWithID:transferID path:now];
+    [self rememberReceivedFileWithID:key path:now];
     return now;
 }
 
+- (nullable NSString *)followReceivedFileWithID:(NSString *)transferID path:(NSString *)path {
+    return [self followFileWithKey:transferID transferID:transferID column:@"received_path" outgoing:NO path:path];
+}
+
 - (SZFriendsTransferRecord *)followReceivedFile:(SZFriendsTransferRecord *)transfer {
-    if (transfer.outgoing || transfer.state != SZFriendsTransferStateReceived || !transfer.receivedPath.length)
-        return transfer;
-    NSString *now = [self followReceivedFileWithID:transfer.transferID path:transfer.receivedPath];
-    if (!now) return transfer;
-    SZFriendsTransferRecord *moved = [transfer copy];
-    moved.receivedPath = now;
+    if (!transfer.outgoing) {
+        if (transfer.state != SZFriendsTransferStateReceived || !transfer.receivedPath.length) return transfer;
+        NSString *now = [self followReceivedFileWithID:transfer.transferID path:transfer.receivedPath];
+        if (!now) return transfer;
+        SZFriendsTransferRecord *moved = [transfer copy];
+        moved.receivedPath = now;
+        return moved;
+    }
+    // One of ours: a copy from another of our computers, and the file it was sent from, each followed on its own (the
+    // same key as a received file for the copy; the source under its own).
+    SZFriendsTransferRecord *moved = transfer;
+    NSString *copy = transfer.receivedPath.length
+                         ? [self followFileWithKey:transfer.transferID transferID:transfer.transferID
+                                            column:@"received_path" outgoing:YES path:transfer.receivedPath]
+                         : nil;
+    NSString *source = transfer.sourcePath.length
+                           ? [self followFileWithKey:[@"source/" stringByAppendingString:transfer.transferID]
+                                          transferID:transfer.transferID column:@"source_path" outgoing:YES
+                                                path:transfer.sourcePath]
+                           : nil;
+    if (copy || source) {
+        moved = [transfer copy];
+        if (copy) moved.receivedPath = copy;
+        if (source) moved.sourcePath = source;
+    }
     return moved;
 }
 
