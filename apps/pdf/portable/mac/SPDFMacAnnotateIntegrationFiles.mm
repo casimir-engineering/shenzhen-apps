@@ -14,6 +14,7 @@
 #import "SPDFMacAnnotateSessionPrivate.h"
 #import "SPDFMacFillController.h"
 #import "SPDFMacModels.h"
+#import "SPDFMacWorkspacePanels.h"
 
 // The Save panel's format popup: the panel's file type and name follow the choice.
 @interface SPDFAnnotateFormatPicker : NSObject
@@ -297,6 +298,22 @@ static const CGFloat kSPDFAnnotateLayersSlotWidth = 252;
 
 - (BOOL)annotateRightPanelShowsLayers {
     return SPDFAnnotateLayersPanelShown([self existingFillController]);
+}
+
+// -toggleMinimap: before the right panel shows or hides: in Annotate the Layers panel holds that place and would take it
+// straight back, so it is hidden or shown instead.
+- (void)prepareRightPanelShown:(BOOL)show {
+    if (show) [self prioritizeWorkspaceMap];
+    if ([self annotateRightPanelHoldsLayers]) [self annotateShowLayersInRightPanel:show];
+}
+
+// The hide button's tooltip and the View menu item's title: for the Layers panel while it is the right panel's.
+- (NSString*)rightPanelToggleText:(BOOL)menu {
+    BOOL shown = _minimapVisible;
+    BOOL layers = shown ? [self annotateRightPanelShowsLayers] : [self annotateRightPanelHoldsLayers];
+    if (menu) return shown ? (layers ? @"Hide Layers" : @"Hide Minimap") : (layers ? @"Show Layers" : @"Show Minimap");
+    return shown ? (layers ? @"Hide the Layers panel" : @"Hide the minimap")
+                 : (layers ? @"Show the Layers panel" : @"Show the minimap");
 }
 
 - (void)annotateShowLayersInRightPanel:(BOOL)show {

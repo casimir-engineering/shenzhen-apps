@@ -9467,8 +9467,7 @@ static const NSTimeInterval kKeyScrollTickInterval = 1.0 / 60.0;
     [self styleToolbarPanelButton:_minimapToggleButton
                             title:@"Map"
                            active:_minimapVisible
-                          tooltip:_minimapVisible ? ([self annotateRightPanelShowsLayers] ? @"Hide the Layers panel" : @"Hide the minimap")
-                                                  : ([self annotateRightPanelHoldsLayers] ? @"Show the Layers panel" : @"Show the minimap")];
+                          tooltip:[self rightPanelToggleText:NO]];
     _tabStrip.emptyGroups = [self emptyTabGroups]; _tabStrip.tabs = _tabs;
     _tabStrip.selectedIndex = _selectedTabIndex;
     [self updateToolbarOverflow];
@@ -11188,9 +11187,7 @@ static const int kSPDFCursorRegionMaxLinkRects = 512;
 - (void)toggleMinimap:(id)sender {
     (void)sender;
     _minimapPreferredVisible = !_minimapVisible;
-    if (_minimapPreferredVisible) [self prioritizeWorkspaceMap];
-    // In Annotate the Layers panel holds this place and would take it straight back: hide or show it instead.
-    if ([self annotateRightPanelHoldsLayers]) [self annotateShowLayersInRightPanel:_minimapPreferredVisible];
+    [self prepareRightPanelShown:_minimapPreferredVisible];
     [self setMinimapActuallyVisible:_minimapPreferredVisible];
     [self persistActiveState];
 }
@@ -13629,8 +13626,7 @@ static NSString* SPDFTranslationBatchScope(NSArray<NSDictionary*>* items, NSUInt
         return hasDoc;
     }
     if (action == @selector(toggleMinimap:)) {
-        BOOL layers = _minimapVisible ? [self annotateRightPanelShowsLayers] : [self annotateRightPanelHoldsLayers];
-        menuItem.title = _minimapVisible ? (layers ? @"Hide Layers" : @"Hide Minimap") : (layers ? @"Show Layers" : @"Show Minimap");
+        menuItem.title = [self rightPanelToggleText:YES];
         menuItem.state = _minimapVisible ? NSControlStateValueOn : NSControlStateValueOff;
         return hasDoc;
     }
