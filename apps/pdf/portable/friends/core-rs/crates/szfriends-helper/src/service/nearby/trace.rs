@@ -70,6 +70,7 @@ pub(crate) fn reason(code: u8) -> String {
         x if x == CloseReason::ShuttingDown as u8 => "shutting down",
         x if x == CloseReason::CodeMismatch as u8 => "code mismatch",
         x if x == CloseReason::LaneRefused as u8 => "lane refused",
+        x if x == CloseReason::RepeatedDial as u8 => "dialed again beside a live session",
         _ => "unknown",
     };
     format!("{name} ({code})")

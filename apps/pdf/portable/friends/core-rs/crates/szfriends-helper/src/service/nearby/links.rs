@@ -383,6 +383,8 @@ impl State {
                 self.supersede(current);
                 self.adopt(id);
             }
+            // one dial too many from a device with a live session here is refused, so it backs off (repeated.rs)
+            Some(false) | None if self.refuse_repeated_dial(id, current) => {}
             Some(false) => {
                 self.trace_race(id, Some(current), "new one loses, superseded");
                 self.supersede(id);

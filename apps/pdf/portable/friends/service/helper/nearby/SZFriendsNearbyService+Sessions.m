@@ -325,10 +325,12 @@
         [self adoptLink:link];
         return;
     case SZFriendsRaceKeepsCurrent:
+        if ([self refuseRepeatedDialOnLink:link against:current]) return;
         [self traceRaceOfLink:link against:current outcome:@"keeps the current one"];
         [self supersedeLink:link];
         return;
     case SZFriendsRaceWaits:
+        if ([self refuseRepeatedDialOnLink:link against:current]) return;
         [self traceRaceOfLink:link against:current outcome:@"waits for their CLOSE (double dial)"];
         return; // the responder's copy of a double dial waits for the initiator's CLOSE
     }

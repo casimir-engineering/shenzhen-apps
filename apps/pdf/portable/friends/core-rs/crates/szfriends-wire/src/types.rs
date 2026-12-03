@@ -262,6 +262,8 @@ pub enum CloseReason {
     CodeMismatch = 5,
     /// A lane the responder would not admit (ADR 0018 § 6).
     LaneRefused = 6,
+    /// A device dialing again and again beside a live session with it (ADR 0001 § Session race).
+    RepeatedDial = 7,
 }
 
 impl CloseReason {
@@ -275,6 +277,7 @@ impl CloseReason {
             4 => Some(Self::ShuttingDown),
             5 => Some(Self::CodeMismatch),
             6 => Some(Self::LaneRefused),
+            7 => Some(Self::RepeatedDial),
             _ => None,
         }
     }

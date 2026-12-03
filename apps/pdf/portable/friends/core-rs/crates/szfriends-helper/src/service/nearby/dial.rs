@@ -158,6 +158,13 @@ impl State {
             return self.trace_routes(conversation, format!("not dialing for {wait:.0} s: {why}"));
         }
         let current = live.map_or(RouteMethod::None, |id| self.sessions.map[&id].channel.initiator_route());
+        // This candidate is their first device. A session with another of theirs carrying the conversation says
+        // nothing about this one's routes: a dial "faster" than it only stands by beside it (ADR 0016), and was
+        // dialed again at every sighting. Like their other devices (friend_devices.rs), this one is dialed while none
+        // of theirs carries one.
+        if let Some(id) = live.filter(|id| self.with_other_device(*id, person.identity_key.as_ref())) {
+            return self.trace_routes(conversation, format!("not dialed: session #{id} with another of their devices"));
+        }
         let now = unix_now();
         let attempts = self.nearby.racer.attempts(candidate, self.nearby.merger.matcher(), now);
         if attempts.is_empty() && live.is_none() && deliverable {
@@ -360,10 +367,15 @@ impl State {
                 Purpose::OwnDevice => plan.options.expected_identity.and_then(|d| self.own_device_live_link(&d)),
                 _ => None,
             };
-            let pointless =
-                live.is_some_and(|id| !is_better(plan.route, self.sessions.map[&id].channel.initiator_route()));
+            // Nor is a dial to a device while another of theirs carries the conversation (reach_person).
+            let elsewhere = plan.purpose == Purpose::Friend
+                && live.is_some_and(|id| self.with_other_device(id, plan.options.expected_identity.as_ref()));
+            let pointless = elsewhere
+                || live.is_some_and(|id| !is_better(plan.route, self.sessions.map[&id].channel.initiator_route()));
             if self.nearby.shut_down || pointless {
-                if pointless {
+                if elsewhere {
+                    self.trace_dial(&plan, None, "dropped: a session with another of their devices went live");
+                } else if pointless {
                     self.trace_dial(&plan, None, "dropped: a session as good went live meanwhile");
                 }
                 self.nearby.dialing.remove(&plan.dial_key);

@@ -161,6 +161,16 @@ BOOL SZFriendsNearbyDialIsPointless(SZFriendsRouteMethod live, SZFriendsRouteMet
     }
     NSString *who = [@"friend " stringByAppendingString:SZFriendsTraceShort(conversationID)];
     SZFriendsRouteMethod current = live != nil ? live.raceRoute : SZFriendsRouteMethodNone;
+    // This candidate is their first device. A session with another of theirs carrying the conversation says nothing
+    // about this one's routes: a dial "faster" than it only stands by beside it (ADR 0016), and was dialed again at
+    // every sighting. Like their other devices (+FriendDevices), this one is dialed while none of theirs carries one.
+    NSData *liveDevice = live.channel.remoteIdentityKey;
+    if (liveDevice != nil && person.identityKey != nil && ![liveDevice isEqualToData:person.identityKey]) {
+        NSString *note = [NSString stringWithFormat:@"not dialed: session #%llu with another of their devices",
+                                                    (unsigned long long)live.traceID];
+        [self traceRoutesOf:who key:conversationID candidate:candidate live:current notes:@[ note ]];
+        return;
+    }
     if (person.staticKey == nil || person.identityKey == nil) {
         NSArray<NSString *> *notes = @[ @"no keys to dial with yet" ];
         [self traceRoutesOf:who key:conversationID candidate:candidate live:current notes:notes];
@@ -364,14 +374,19 @@ BOOL SZFriendsNearbyDialIsPointless(SZFriendsRouteMethod live, SZFriendsRouteMet
         } else if (plan.purpose == SZFriendsLinkPurposeOwnDevice && plan.ownDeviceHex != nil) {
             live = [strongSelf liveSyncLinkForDeviceHex:plan.ownDeviceHex]; // the session carrying our sync with it
         }
-        // A lane goes beside the live session, never instead of it: the race does not apply.
+        // A lane goes beside the live session, never instead of it: the race does not apply. Nor does a session
+        // with another of their devices: a dial here would only stand by beside it (+reachPerson).
+        NSData *device = plan.options.expectedIdentityKey, *liveDevice = live.channel.remoteIdentityKey;
+        BOOL elsewhere = plan.purpose == SZFriendsLinkPurposeFriend && device != nil && liveDevice != nil &&
+                         ![device isEqualToData:liveDevice];
         BOOL pointless = plan.laneHead == nil && live != nil &&
-                         SZFriendsNearbyDialIsPointless(live.raceRoute, plan.dialRoute);
+                         (elsewhere || SZFriendsNearbyDialIsPointless(live.raceRoute, plan.dialRoute));
         if (strongSelf.shutDown || pointless || (plan.laneHead != nil && plan.laneHead.closed)) {
             if (pointless) {
+                NSString *why = elsewhere ? @"not dialled: session #%llu with another of their devices (%@)"
+                                          : @"not dialled: session #%llu on %@ is as good";
                 [strongSelf traceDial:plan
-                                 what:[NSString stringWithFormat:@"not dialled: session #%llu on %@ is as good",
-                                                                 (unsigned long long)live.traceID,
+                                 what:[NSString stringWithFormat:why, (unsigned long long)live.traceID,
                                                                  SZFriendsTraceRouteName(live.raceRoute)]];
             }
             [strongSelf.dialing removeObject:key];
