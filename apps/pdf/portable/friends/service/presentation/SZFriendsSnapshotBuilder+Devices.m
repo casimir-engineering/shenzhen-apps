@@ -74,7 +74,9 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
 
 // How another computer is connected now, as a friend's route shows it; nothing for this computer or one that is not.
 - (NSDictionary<NSString *, id> *)routeForDevice:(SZFriendsDeviceFacts *)device {
-    NSDictionary *live = device.thisComputer || !device.connected ? nil : [self routeForLiveMethod:device.routeMethod];
+    NSDictionary *live = device.thisComputer || !device.connected
+                             ? nil
+                             : [self routeForLiveMethod:device.routeMethod found:device.foundMethods];
     return live ?: [self routeForKind:SZFriendsRouteKindNone method:SZFriendsRouteMethodNone];
 }
 

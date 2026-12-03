@@ -30,6 +30,8 @@ pub struct DeviceFacts {
     pub last_seen_at: Option<f64>,
     /// The live session's route; None without one.
     pub route: RouteMethod,
+    /// Every discovery method that sees it nearby right now, for the words of that route.
+    pub found_methods: Vec<RouteMethod>,
 }
 
 /// A file one of the person's other computers holds and this one does not have yet.
@@ -84,8 +86,11 @@ impl SnapshotBuilder {
     /// How another computer is connected now, as a friend's route shows it; nothing for this computer or one that is
     /// not.
     fn route_for_device(&self, device: &DeviceFacts) -> Value {
-        let live =
-            if device.this_computer || !device.connected { None } else { self.route_for_live_method(device.route) };
+        let live = if device.this_computer || !device.connected {
+            None
+        } else {
+            self.route_for_live_method_found(device.route, &device.found_methods)
+        };
         live.unwrap_or_else(|| self.route_for_kind(RouteKind::None, RouteMethod::None))
     }
 

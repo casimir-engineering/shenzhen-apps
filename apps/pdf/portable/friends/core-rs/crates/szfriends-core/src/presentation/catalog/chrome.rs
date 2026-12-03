@@ -143,6 +143,13 @@ pub(super) const CORE: &[(&str, &str)] = &[
     ("route.p2p_wifi", "Nearby, over direct Wi-Fi"),
     ("route.bluetooth", "Nearby, over Bluetooth LE"),
     ("route.local", "Nearby"),
+    // Every way a friend nearby can be reached right now, when there is more than one: "Nearby, on your network and
+    // over Bluetooth LE"; after a session online, "Online, direct, and nearby over Bluetooth LE".
+    ("route.way.lan", "on your network"),
+    ("route.way.p2p_wifi", "over direct Wi-Fi"),
+    ("route.way.bluetooth", "over Bluetooth LE"),
+    ("route.nearby.ways", "Nearby, {ways}"),
+    ("route.online.nearby", "{route}, and nearby {ways}"),
     ("route.online", "Online"),
     // A session straight to the friend's Mac over the Internet, or through the relay when nothing direct works.
     ("route.internet", "Online, direct"),
