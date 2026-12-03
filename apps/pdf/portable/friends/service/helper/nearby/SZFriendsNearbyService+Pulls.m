@@ -95,6 +95,20 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     [self schedulePullTick];
 }
 
+// Holders the pull running now asked for blocks that have not arrived are watched for silence, like a session that
+// carries a transfer: one whose route died closes, and the pull goes on with whoever serves next. Whenever the pull
+// moves or ends.
+- (void)watchPullHolders {
+    SZFriendsPullCopy *current = self.currentPull;
+    for (SZFriendsPeerLink *link in [self.links copy]) {
+        SZFriendsPullHolder *holder = current.pull != nil ? [self holderOfLink:link] : nil;
+        BOOL awaited = holder != nil && holder.up && !holder.out && [current.pull awaits:holder.source];
+        if (link.pullAwaited == awaited) continue;
+        link.pullAwaited = awaited;
+        [self updateLivenessOnLink:link];
+    }
+}
+
 // The pull's timers while it runs, and files waiting to be tried again.
 - (void)schedulePullTick {
     if (self.pullTickScheduled || (self.currentPull == nil && self.pullNotBefore.count == 0)) return;
@@ -159,6 +173,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     [self stopHoldersOf:current];
     [current.blockCopy pause];
     self.pullCurrent = nil;
+    [self watchPullHolders];
     [self changed];
 }
 
@@ -173,6 +188,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     [self stopHoldersOf:current];
     [current.blockCopy pause];
     self.pullCurrent = nil;
+    [self watchPullHolders];
     [self changed];
 }
 
@@ -249,6 +265,8 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
         holder.route = link.raceRoute;
         [current.holders addObject:holder];
         uint32_t probe = SZFriendsNthBlock(current.blockCopy.missing, current.probes++);
+        holder.probe = probe;
+        holder.probeAt = SZFriendsPullNow();
         [self askHolder:holder ranges:SZFriendsRange(probe, 1)];
         if (head != link) [self traceOwnLane:link what:@"joins the pull as a holder, asked for one block"];
     }
@@ -309,6 +327,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
             else [self sendHave:action.ranges toHolder:holder];
         }
     }
+    [self watchPullHolders];
 }
 
 #pragma mark - Answers and frames
@@ -325,6 +344,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
         if (!holder.sync && gone && current.again != nil) {
             // The friend who sent it no longer has it: Get again ends, as from one holder.
             self.pullCurrent = nil;
+            [self watchPullHolders];
             [self stopHoldersOf:current];
             SZFriendsRemoveCopy(current.blockCopy.partial);
             [self againFileNotThere:transferID];
@@ -343,7 +363,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
         }
         if ([current.root isEqualToData:root] && current.shift == shift) {
             holder.up = YES;
-            [current.pull sourceUp:holder.source route:holder.route now:now];
+            [current.pull sourceUp:holder.source route:holder.route asked:holder.probe at:holder.probeAt now:now];
         } else {
             holder.out = YES; // another tree: not this file
         }
@@ -351,6 +371,16 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     [self drivePull];
     [self progressChanged];
     return YES;
+}
+
+// Bytes arrived on `link`: when it is a holder of the pull running now, it is moving (a slow route's parts take
+// seconds each to arrive whole).
+- (void)pullBytesFromLink:(SZFriendsPeerLink *)link {
+    SZFriendsPullCopy *current = self.currentPull;
+    if (current.pull == nil) return;
+    SZFriendsPullHolder *holder = [self holderOfLink:link];
+    if (holder == nil || !holder.up || holder.out) return;
+    if ([current.pull bytesFrom:holder.source now:SZFriendsPullNow()]) [self drivePull];
 }
 
 - (BOOL)link:(SZFriendsPeerLink *)link receivedPullFrame:(SZFriendsFrame *)frame {
@@ -391,7 +421,9 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
             if (!SZFriendsGeometryMake(current.size, current.shift, &geometry)) return YES;
             current.pull = [[SZFriendsPull alloc] initWithGeometry:geometry missing:current.blockCopy.missing now:now];
             for (SZFriendsPullHolder *up in current.holders) {
-                if (up.up && !up.out) [current.pull sourceUp:up.source route:up.route now:now];
+                if (up.up && !up.out) {
+                    [current.pull sourceUp:up.source route:up.route asked:up.probe at:up.probeAt now:now];
+                }
             }
             if (current.blockCopy.complete) return [self pullComplete]; // every block was here already
         }
@@ -401,10 +433,16 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
         if (![frame getUInt64:&offset forTag:SZFriendsFieldOffset] || data == nil) return YES;
         uint32_t block = 0;
         SZFriendsCopyPart part = [current.blockCopy acceptPart:data offset:offset block:&block];
+        BOOL late = part == SZFriendsCopyPartLate;
         if (part == SZFriendsCopyPartPending || part == SZFriendsCopyPartWritten || part == SZFriendsCopyPartComplete) {
-            // The receiver's write completion: the holder is moving, and its rate shows within a second.
             holder.bytes += data.length;
-            [current.pull partArrived:holder.source bytes:data.length now:now];
+        }
+        if (part == SZFriendsCopyPartPending || part == SZFriendsCopyPartWritten || part == SZFriendsCopyPartComplete ||
+            late) {
+            // The receiver's write completion: the holder is moving, and its rate shows within a second. A part of a
+            // block that arrived from elsewhere meanwhile counts too: its route still carries what it was given, and
+            // without it a holder draining such parts stayed silent while they arrived.
+            [current.pull partArrived:holder.source bytes:data.length late:late now:now];
         }
         switch (part) {
         case SZFriendsCopyPartWritten:
@@ -430,6 +468,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
 - (BOOL)pullComplete {
     SZFriendsPullCopy *current = self.currentPull;
     self.pullCurrent = nil;
+    [self watchPullHolders];
     [self stopHoldersOf:current];
     NSMutableArray<NSString *> *shares = [NSMutableArray array];
     for (SZFriendsPullHolder *holder in current.holders) {
@@ -477,6 +516,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
         // here held it 5 s after every change of route (2026-12-02), though nobody had refused it.
         [current.blockCopy pause];
         self.pullCurrent = nil;
+        [self watchPullHolders];
         [self changed];
         return;
     }
@@ -491,6 +531,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     self.pullNotBefore[current.transferID] = [NSDate dateWithTimeIntervalSinceNow:SZFriendsPullNotNow];
     [current.blockCopy pause];
     self.pullCurrent = nil;
+    [self watchPullHolders];
     [self changed];
     [self schedulePullTick];
 }

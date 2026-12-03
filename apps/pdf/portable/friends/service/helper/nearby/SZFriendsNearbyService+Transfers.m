@@ -13,10 +13,12 @@ static const NSTimeInterval SZFriendsProgressFlushDelay = 0.5;
 // flow on the link changes.
 static void SZFriendsUpdateLiveness(SZFriendsPeerLink *link) {
     if (link.closed) return;
+    // A lane's peer always hears something from it while the group lasts (+Blocks).
+    if (link.lane) return [link.channel setLivenessKeepalive:YES watch:link.pullAwaited];
     BOOL keepalive = NO, watch = NO;
     SZFriendsTransferLiveness(link.senders.allValues, link.receivers.allValues, &keepalive, &watch);
     keepalive |= link.blocks.carriesTransfers;
-    watch |= link.blocks.awaitingPeer;
+    watch |= link.blocks.awaitingPeer || link.pullAwaited;
     [link.channel setLivenessKeepalive:keepalive watch:watch];
 }
 

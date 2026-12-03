@@ -135,6 +135,7 @@ const char SZFriendsPrologueLabel[18] = "SZFriends session"; // the array's 18th
     // Before any work on these bytes: a refusal they cause closes a fixed time after this moment.
     _inputArrivedAt = [self now];
     [self noteHeard:_inputArrivedAt];
+    if (_state == SZFriendsChannelStateEstablished && self.onBytes) self.onBytes();
     // With nothing held from earlier deliveries, the messages are read straight out of this one and only an
     // unfinished last message is kept; otherwise the delivery joins what is held.
     BOOL direct = _inbound.length == 0;
@@ -393,6 +394,7 @@ const char SZFriendsPrologueLabel[18] = "SZFriends session"; // the array's 18th
     // Callbacks often capture the object that owns this channel; dropping them breaks the cycle.
     self.onClose = nil;
     self.onFrame = nil;
+    self.onBytes = nil;
     self.onFrameQueued = nil;
     self.onEstablished = nil;
     self.onPublicProfile = nil;

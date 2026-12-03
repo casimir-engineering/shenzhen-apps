@@ -24,6 +24,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) BOOL up;  // its BLOCKS FOLLOW named the copy's tree: it serves
 @property(nonatomic) BOOL out; // it answered NONE, or its tree is not the copy's: not asked again in this pull
 @property(nonatomic) uint32_t delivered;
+// The block it was first asked for (which brings its tree), and when: the planner counts it as asked.
+@property(nonatomic) uint32_t probe;
+@property(nonatomic) double probeAt;
 @end
 
 @interface SZFriendsPullCopy : NSObject

@@ -75,6 +75,7 @@
     // The link is captured strongly: the channel drops every callback when it terminates, which breaks the cycle.
     channel.onEstablished = ^{ [weakSelf linkWentLive:link]; };
     channel.onFrame = ^(SZFriendsFrame *frame) { [weakSelf link:link receivedFrame:frame]; };
+    channel.onBytes = ^{ [weakSelf pullBytesFromLink:link]; };
     channel.onFrameQueued = ^(SZFriendsFrame *frame) { [weakSelf link:link meterFrame:frame]; };
     channel.onClose = ^(NSError *error) { [weakSelf link:link closedWithError:error]; };
     if (link.purpose == SZFriendsLinkPurposeBrowse) {

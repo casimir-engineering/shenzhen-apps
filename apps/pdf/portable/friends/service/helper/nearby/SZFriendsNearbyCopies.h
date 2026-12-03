@@ -25,6 +25,10 @@ NS_ASSUME_NONNULL_BEGIN
        shift:(uint8_t)shift gone:(BOOL)gone;
 // HASHES or a PART for the file being pulled: YES when it was.
 - (BOOL)link:(SZFriendsPeerLink *)link receivedPullFrame:(SZFriendsFrame *)frame;
+// Holders owing the pull blocks are watched for silence; called whenever the pull moves or ends.
+- (void)watchPullHolders;
+// Bytes arrived on `link`, before any frame in them is whole.
+- (void)pullBytesFromLink:(SZFriendsPeerLink *)link;
 - (void)pullLinkClosed:(SZFriendsPeerLink *)link;
 // The share of a file the pull has, when it is the one being pulled.
 - (BOOL)pullFractionOfTransfer:(NSString *)transferID fraction:(double *)fraction;

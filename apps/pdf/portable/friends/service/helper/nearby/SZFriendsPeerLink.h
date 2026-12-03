@@ -146,6 +146,9 @@ NSData *_Nullable SZFriendsLinkBytesFromHex(NSString *_Nullable hex); // nil unl
 @property(nonatomic) uint64_t laneSerial; // its id in the head's exchange
 @property(nonatomic) BOOL blockTickScheduled;
 @property(nonatomic) BOOL lane;
+// A holder of the pull running now that owes it blocks (+Pulls): watched for silence like a session carrying a
+// transfer.
+@property(nonatomic) BOOL pullAwaited;
 // The head's admitted lanes.
 @property(nonatomic, readonly) NSHashTable<SZFriendsPeerLink *> *lanes;
 // The sync session with another of the person's devices forms a group too (+OwnLanes): its lanes, Bluetooth beside a

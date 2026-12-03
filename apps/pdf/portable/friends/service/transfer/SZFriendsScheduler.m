@@ -36,8 +36,17 @@ const double SZFriendsBluetoothHelpsBelow = 4e6;
 @end
 
 @implementation SZFLane
+// What it holds and has still to deliver: a pull's bytes already arrived toward its blocks are not counted.
+- (uint64_t)outstanding {
+    return inFlight - MIN(arriving, inFlight);
+}
 - (double)eta:(uint64_t)bytes {
-    return (double)(inFlight + bytes) / rate + rtt;
+    return (double)(self.outstanding + bytes) / rate + rtt;
+}
+// A block of `bytes` it held is no longer its to send.
+- (void)dropBytes:(uint64_t)bytes {
+    inFlight -= bytes;
+    arriving = MIN(arriving, inFlight);
 }
 - (double)silentAfter {
     double floor = route == SZFriendsRouteMethodBluetooth ? SZFSilentAfterBluetooth : SZFSilentAfter;
@@ -148,26 +157,7 @@ static double SZFWindowBest(NSMutableData *samples, double value, double now, BO
 
 - (void)laneEvent:(SZFriendsLaneEvent *)event now:(double)now {
     if (event.up) {
-        SZFLane *lane = [[SZFLane alloc] init];
-        lane->index = event.index;
-        lane->route = event.route;
-        SZFTypical(event.route, &lane->rate, &lane->rtt);
-        lane->rates = [NSMutableData data];
-        lane->rtts = [NSMutableData data];
-        lane->deliveredAt = lane->progressAt = lane->heardAt = now;
-        lane->holds = [NSMutableDictionary dictionary];
-        lane->lowSince = lane->lossySince = lane->unofferedSince = -1;
-        lane->arrivalSince = -1;
-        // The first session is wherever the route racer put it; only a lane can be refused.
-        lane->unused = event.route == SZFriendsRouteMethodPeerToPeerWiFi && !_directWiFi && !_boostDirectWiFi &&
-                       event.index != 0;
-        lane->closing = lane->unused;
-        if (lane->unused) {
-            [_actions addObject:[SZFriendsScheduleAction kind:SZFriendsScheduleCloseLane lane:event.lane transfer:0
-                                                        block:0 route:SZFriendsRouteMethodNone]];
-        }
-        _lanes[@(event.lane)] = lane;
-        [self healthLaneUp:event.lane route:event.route now:now];
+        [self addLane:event.lane index:event.index route:event.route now:now];
     } else {
         SZFLane *gone = _lanes[@(event.lane)];
         if (gone) {
@@ -185,6 +175,65 @@ static double SZFWindowBest(NSMutableData *samples, double value, double now, BO
         }
     }
     [self fill:now];
+}
+
+// A lane that comes up already asked for `block` of `key` (a pull's first ask of a holder, which brings its tree): it
+// holds that block first, as the oldest of its blocks (the one the holder sends first), then takes others as any lane.
+// The Send for it is not to be acted on again. YES when the lane holds it (it was wanted).
+- (BOOL)laneUp:(SZFriendsLaneID)laneID
+         index:(uint8_t)index
+         route:(SZFriendsRouteMethod)route
+         asked:(BOOL)asked
+      transfer:(SZFriendsTransferKey)key
+         block:(uint32_t)block
+           now:(double)now {
+    [self addLane:laneID index:index route:route now:now];
+    BOOL placed = asked && [self placeAsked:laneID transfer:key block:block now:now];
+    [self fill:now];
+    return placed;
+}
+
+- (BOOL)holds:(SZFriendsLaneID)laneID transfer:(SZFriendsTransferKey)key block:(uint32_t)block {
+    SZFTransfer *transfer = [self transfer:key];
+    for (SZFPlacement *p in transfer->open[@(block)]) {
+        if (p->lane == laneID) return YES;
+    }
+    return NO;
+}
+
+- (BOOL)placeAsked:(SZFriendsLaneID)laneID transfer:(SZFriendsTransferKey)key block:(uint32_t)block now:(double)now {
+    SZFTransfer *transfer = [self transfer:key];
+    if (transfer == nil) return NO;
+    SZFLane *lane = _lanes[@(laneID)];
+    BOOL working = lane != nil && [lane working];
+    if (!working || block >= transfer->geometry.blocks || ![transfer isWanted:block] ||
+        [self holds:laneID transfer:key block:block]) {
+        return [self holds:laneID transfer:key block:block];
+    }
+    [self assign:transfer block:block lane:laneID now:now];
+    return YES;
+}
+
+- (void)addLane:(SZFriendsLaneID)laneID index:(uint8_t)index route:(SZFriendsRouteMethod)route now:(double)now {
+    SZFLane *lane = [[SZFLane alloc] init];
+    lane->index = index;
+    lane->route = route;
+    SZFTypical(route, &lane->rate, &lane->rtt);
+    lane->rates = [NSMutableData data];
+    lane->rtts = [NSMutableData data];
+    lane->deliveredAt = lane->progressAt = lane->heardAt = now;
+    lane->holds = [NSMutableDictionary dictionary];
+    lane->lowSince = lane->lossySince = lane->unofferedSince = -1;
+    lane->arrivalSince = -1;
+    // The first session is wherever the route racer put it; only a lane can be refused.
+    lane->unused = route == SZFriendsRouteMethodPeerToPeerWiFi && !_directWiFi && !_boostDirectWiFi && index != 0;
+    lane->closing = lane->unused;
+    if (lane->unused) {
+        [_actions addObject:[SZFriendsScheduleAction kind:SZFriendsScheduleCloseLane lane:laneID transfer:0 block:0
+                                                    route:SZFriendsRouteMethodNone]];
+    }
+    _lanes[@(laneID)] = lane;
+    [self healthLaneUp:laneID route:route now:now];
 }
 
 - (void)addTransfer:(SZFriendsTransferKey)key geometry:(SZFriendsBlockGeometry)geometry {
@@ -211,7 +260,7 @@ static double SZFWindowBest(NSMutableData *samples, double value, double now, BO
             SZFLane *lane = _lanes[@(p->lane)];
             if (lane == nil) continue;
             [lane->holds removeObjectForKey:@(p->seq)];
-            lane->inFlight -= p->bytes;
+            [lane dropBytes:p->bytes];
             [self act:SZFriendsScheduleCancel lane:p->lane transfer:key block:block.unsignedIntValue];
         }
     }
@@ -243,7 +292,7 @@ static BOOL SZFRangesFit(NSData *ranges, uint32_t blocks) {
                 SZFLane *lane = _lanes[@(p->lane)];
                 if (lane == nil) continue;
                 [lane->holds removeObjectForKey:@(p->seq)];
-                lane->inFlight -= p->bytes;
+                [lane dropBytes:p->bytes];
                 [self act:SZFriendsScheduleCancel lane:p->lane transfer:key block:block];
             }
         }
@@ -283,7 +332,9 @@ static BOOL SZFRangesFit(NSData *ranges, uint32_t blocks) {
                 SZFLane *lane = _lanes[@(p->lane)];
                 if (lane == nil) continue;
                 [lane->holds removeObjectForKey:@(p->seq)];
-                lane->inFlight -= p->bytes;
+                // Its bytes all arrived (a pull's): no longer toward what it holds.
+                if (p == winner) lane->arriving -= MIN(lane->arriving, p->bytes);
+                [lane dropBytes:p->bytes];
                 if (p != winner) {
                     [self act:SZFriendsScheduleCancel lane:p->lane transfer:key block:block];
                     continue;
@@ -315,34 +366,50 @@ static BOOL SZFRangesFit(NSData *ranges, uint32_t blocks) {
 }
 
 // A receiver's write completion (a pull, ADR 0018 § 9.6): `bytes` of PARTs from `lane` reached the copy. The lane is
-// moving (its progress time is now, and a silent lane recovers), and its rate is sampled from what arrives: the bytes
-// since the current sample started over its time, once that is SZFArrivalSample or more, into the same 10 s best-of
-// window the HAVEs feed; then a new sample starts. A sample starts when the lane is given a block from idle, or at the
+// moving (its progress time is now, and a silent lane recovers), they count toward the blocks it holds, and its rate is
+// sampled from what arrives: every SZFArrivalSample or more, the bytes since the run of arrivals started over its time,
+// into the same 10 s best-of window the HAVEs feed. A run starts when the lane is given a block from idle, or at the
 // first arrival otherwise (whose bytes it does not count). So a source sending 20 KB/s measures so within about a
 // second, not only when a whole block completed, and one whose blocks take many seconds each (Bluetooth beside a slow
-// network) is not silent while its parts keep coming.
-- (void)arrived:(SZFriendsLaneID)laneID bytes:(uint64_t)bytes now:(double)now {
+// network) is not silent while its parts keep coming. Over the run, not per second: the best of one-second samples of a
+// paced radio read 95 KB/s where it moved 80, and a slow network lane was then refused a block it would have finished
+// in time. Bytes of a block that completed elsewhere meanwhile (`held` NO) count for the rate and the progress, not
+// toward what it holds.
+- (void)arrived:(SZFriendsLaneID)laneID bytes:(uint64_t)bytes held:(BOOL)held now:(double)now {
     SZFLane *lane = _lanes[@(laneID)];
     if (lane == nil) return;
     lane->progressAt = now;
+    if (held) lane->arriving = MIN(lane->arriving + bytes, lane->inFlight);
     if (lane->arrivalSince < 0) {
-        lane->arrivalSince = now;
+        lane->arrivalSince = lane->arrivalSampled = now;
         lane->arrivalSum = 0;
     } else {
-        uint64_t sum = lane->arrivalSum + bytes;
-        double elapsed = MAX(now - lane->arrivalSince, 0);
-        if (elapsed >= SZFArrivalSample) {
-            [lane sampleRate:(double)sum / elapsed now:now];
-            lane->arrivalSince = now;
-            lane->arrivalSum = 0;
-        } else {
-            lane->arrivalSum = sum;
+        lane->arrivalSum += bytes;
+        if (now - lane->arrivalSampled >= SZFArrivalSample) {
+            double elapsed = MAX(now - lane->arrivalSince, 0.0001);
+            [lane sampleRate:(double)lane->arrivalSum / elapsed now:now];
+            lane->arrivalSampled = now;
         }
     }
     if (lane->silent) {
         [self recover:laneID];
         [self fill:now];
     }
+}
+
+// A pull's bytes from `lane`'s peer reached this side, before any part they carry is whole: the lane is heard and
+// moving (a silent one recovers). Over a 25 KB/s route a 48 KiB part takes two seconds whole, longer than a lane may go
+// without progress; its bytes arrive all the while. YES when it was silent.
+- (BOOL)moving:(SZFriendsLaneID)laneID now:(double)now {
+    SZFLane *lane = _lanes[@(laneID)];
+    if (lane == nil) return NO;
+    lane->heardAt = now;
+    lane->unheardNoted = NO;
+    lane->progressAt = now;
+    if (!lane->silent) return NO;
+    [self recover:laneID];
+    [self fill:now];
+    return YES;
 }
 
 - (void)sent:(SZFriendsLaneID)laneID transfer:(SZFriendsTransferKey)key block:(uint32_t)block now:(double)now {

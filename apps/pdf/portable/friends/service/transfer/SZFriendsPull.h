@@ -37,12 +37,24 @@ typedef uint64_t SZFriendsSourceID; // a session with a device that holds the fi
 @property(nonatomic, readonly) SZFriendsBlockGeometry geometry;
 // A source is ready to serve (its BLOCKS FOLLOW arrived, and its leaves checked against the root).
 - (void)sourceUp:(SZFriendsSourceID)source route:(SZFriendsRouteMethod)route now:(double)now;
+// The same for a source already asked for block `asked` at `askedAt` (the ask that brought its tree; negative: none):
+// it holds that block first and is not asked for it again.
+- (void)sourceUp:(SZFriendsSourceID)source
+           route:(SZFriendsRouteMethod)route
+           asked:(int64_t)asked
+              at:(double)askedAt
+             now:(double)now;
 // A source's session ended: what it was asked for and did not deliver goes to the others.
 - (void)sourceDown:(SZFriendsSourceID)source now:(double)now;
 - (void)heard:(SZFriendsSourceID)source now:(double)now;
-// `bytes` of a PART from `source` were written to the copy (the receiver's write completion): see the scheduler's
-// -arrived:bytes:now:.
-- (void)partArrived:(SZFriendsSourceID)source bytes:(uint64_t)bytes now:(double)now;
+// Whether `source` was asked for blocks that have not arrived: its session is watched for silence.
+- (BOOL)awaits:(SZFriendsSourceID)source;
+// Bytes from `source` reached this side (any, before a part is whole): it is alive and moving, see the scheduler's
+// -moving:now:. YES when it was silent (the planner may have something to ask).
+- (BOOL)bytesFrom:(SZFriendsSourceID)source now:(double)now;
+// `bytes` of a PART from `source` were written to the copy (the receiver's write completion), or arrived for a block
+// already complete (`late`): see the scheduler's -arrived:bytes:held:now:.
+- (void)partArrived:(SZFriendsSourceID)source bytes:(uint64_t)bytes late:(BOOL)late now:(double)now;
 // A block completed, checked and written; the part that completed it came from `source`.
 - (void)arrived:(SZFriendsSourceID)source block:(uint32_t)block now:(double)now;
 // A block failed its leaf: asked for again, alone.

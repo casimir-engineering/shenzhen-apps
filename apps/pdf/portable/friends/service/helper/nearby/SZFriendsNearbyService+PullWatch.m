@@ -32,6 +32,7 @@ static const uint32_t SZFriendsPullStallRounds = 3;
         [self stopHoldersOf:current];
         [current.blockCopy pause];
         self.pullCurrent = nil;
+        [self watchPullHolders];
         [self changed];
         return;
     }

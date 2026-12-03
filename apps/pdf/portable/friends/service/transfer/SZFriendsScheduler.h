@@ -58,6 +58,16 @@ extern const double SZFriendsBluetoothHelpsBelow;  // 4 MB/s
 - (NSArray<SZFriendsScheduleAction *> *)takeActions;
 
 - (void)laneEvent:(SZFriendsLaneEvent *)event now:(double)now;
+// A lane that comes up already asked for `block` of `key` (when `asked`): see the implementation. YES when it holds it.
+- (BOOL)laneUp:(SZFriendsLaneID)lane
+         index:(uint8_t)index
+         route:(SZFriendsRouteMethod)route
+         asked:(BOOL)asked
+      transfer:(SZFriendsTransferKey)key
+         block:(uint32_t)block
+           now:(double)now;
+// Whether `lane` holds a copy of `block` of `key`.
+- (BOOL)holds:(SZFriendsLaneID)lane transfer:(SZFriendsTransferKey)key block:(uint32_t)block;
 - (void)addTransfer:(SZFriendsTransferKey)key geometry:(SZFriendsBlockGeometry)geometry;
 - (void)removeTransfer:(SZFriendsTransferKey)key;
 - (BOOL)hasTransfer:(SZFriendsTransferKey)key;
@@ -75,7 +85,9 @@ extern const double SZFriendsBluetoothHelpsBelow;  // 4 MB/s
          now:(double)now;
 - (void)heard:(SZFriendsLaneID)lane now:(double)now;
 // A receiver that drives it (a pull) reports the parts that reached it: see the implementation.
-- (void)arrived:(SZFriendsLaneID)lane bytes:(uint64_t)bytes now:(double)now;
+- (void)arrived:(SZFriendsLaneID)lane bytes:(uint64_t)bytes held:(BOOL)held now:(double)now;
+// A pull's bytes from the lane's peer arrived before a part is whole: see the implementation. YES when it was silent.
+- (BOOL)moving:(SZFriendsLaneID)lane now:(double)now;
 - (void)cpuBound:(SZFriendsLaneID)lane now:(double)now;
 - (void)tick:(double)now;
 // When -tick: has something to do next; a negative value for nothing.

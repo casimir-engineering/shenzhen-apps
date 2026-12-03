@@ -26,7 +26,18 @@ NS_ASSUME_NONNULL_BEGIN
     BOOL faster = NO;
     for (SZFLane *other in _lanes.allValues) faster |= other.working && other->rate > lane->rate * 2.0;
     BOOL slow = faster && (double)blockBytes / MAX(lane->rate, 1.0) > SZFSlowBlockSeconds;
-    uint64_t floor = slow ? 1 : network ? SZFNetworkFloorUnits : 2; // 8 units before anything is measured
+    // The floor: 8 units on a network route before anything is measured, 2 on Bluetooth and the relay. Once a network
+    // lane is measured, no more than it moves in SZFFloorSeconds (2 units at least): a 25 KB/s route holding eight
+    // 1 MiB blocks would sit on five minutes of the file that faster lanes could have had.
+    uint64_t floor = 2;
+    if (slow) {
+        floor = 1;
+    } else if (network && lane->measured) {
+        uint64_t units = (uint64_t)(lane->rate * SZFFloorSeconds / (double)MAX(blockBytes, 1ull));
+        floor = MIN(MAX(units, 2ull), SZFNetworkFloorUnits);
+    } else if (network) {
+        floor = SZFNetworkFloorUnits;
+    }
     return MIN(MAX(bdp2, floor * blockBytes), max);
 }
 
@@ -85,7 +96,7 @@ NS_ASSUME_NONNULL_BEGIN
     NSMutableArray<NSArray<NSNumber *> *> *starts = [NSMutableArray array];
     for (NSNumber *laneID in lanes) {
         SZFLane *lane = _lanes[laneID];
-        [starts addObject:@[ @((double)lane->inFlight / lane->rate + lane->rtt), @(lane->rate) ]];
+        [starts addObject:@[ @((double)lane.outstanding / lane->rate + lane->rtt), @(lane->rate) ]];
     }
     [starts sortUsingComparator:^NSComparisonResult(NSArray *a, NSArray *b) {
         return [a[0] compare:b[0]];
@@ -152,6 +163,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)fill:(double)now {
     [self relayStepsAside:now];
     NSArray<NSNumber *> *eligible = [self eligible:now];
+    [self giveBack:eligible];
     uint64_t unassigned = [self unassignedBytes];
     uint32_t block = 0;
     SZFTransfer *transfer = nil;
@@ -177,8 +189,9 @@ NS_ASSUME_NONNULL_BEGIN
         // From idle, measure from now, not from the last delivery (nor the last arrival).
         lane->deliveredAt = now;
         lane->progressAt = now;
-        lane->arrivalSince = now;
+        lane->arrivalSince = lane->arrivalSampled = now;
         lane->arrivalSum = 0;
+        lane->arriving = 0;
     }
     SZFPlacement *placement = [[SZFPlacement alloc] init];
     placement->lane = laneID;
@@ -211,24 +224,22 @@ NS_ASSUME_NONNULL_BEGIN
             if (q->seq == seq.unsignedLongLongValue && !q->hasSent) ahead += q->bytes;
         }
     }
-    return now + (double)ahead / lane->rate + lane->rtt;
+    // A pull's bytes already arrived went to its oldest blocks, which are ahead of (or are) this one.
+    return now + (double)(ahead - MIN(ahead, lane->arriving)) / lane->rate + lane->rtt;
 }
 
 // Nothing unassigned: lanes with room take second copies of the blocks that would otherwise finish last. The fastest
 // lane takes them whatever it expects to gain: it has nothing else to do, and a lane that went quiet with a block all
 // written (in its socket's buffer, as far as this side can tell) looks on time until its silence is noticed, seconds
-// later. So the transfer ends no later than on the fastest lane alone.
+// later. So the transfer ends no later than on the fastest lane alone. Bluetooth helps here as anywhere it is eligible
+// (beside lanes under 4 MB/s): beside a 25 KB/s network it is the fastest, and the last block left on the network
+// would otherwise take 40 s while Bluetooth idles.
 - (void)endgame:(NSArray<NSNumber *> *)eligible now:(double)now {
     NSNumber *fastest = nil;
     for (NSNumber *laneID in eligible) {
         if (fastest == nil || _lanes[laneID]->rate > _lanes[fastest]->rate) fastest = laneID;
     }
-    BOOL onlyBluetooth = YES;
-    for (NSNumber *laneID in eligible) onlyBluetooth &= _lanes[laneID]->route == SZFriendsRouteMethodBluetooth;
-    NSMutableArray<NSNumber *> *helpers = [NSMutableArray array];
-    for (NSNumber *laneID in eligible) {
-        if (onlyBluetooth || _lanes[laneID]->route != SZFriendsRouteMethodBluetooth) [helpers addObject:laneID];
-    }
+    NSArray<NSNumber *> *helpers = eligible;
     while (YES) {
         double bestGain = 0;
         SZFTransfer *bestTransfer = nil;
@@ -291,7 +302,10 @@ NS_ASSUME_NONNULL_BEGIN
 // Bluetooth beside slow lanes; direct Wi-Fi where the group has no LAN lane and the owner's rule allows it (ADR 0022).
 // Never beside a LAN for speed: direct Wi-Fi beside a Wi-Fi network takes airtime from it (ADR 0021).
 - (void)askForLanes:(NSArray<NSNumber *> *)eligible now:(double)now {
+    // The work left counts what the lanes hold too: a slow network lane given the whole file before its rate was known
+    // leaves nothing unassigned, and Bluetooth would never be asked for beside it.
     uint64_t left = [self unassignedBytes];
+    for (SZFLane *lane in _lanes.allValues) left += lane.outstanding;
     if (left == 0) return;
     double direct = 0;
     for (NSNumber *laneID in eligible) {
@@ -327,6 +341,7 @@ NS_ASSUME_NONNULL_BEGIN
         NSDictionary<NSNumber *, NSArray<NSNumber *> *> *holds = lane->holds;
         lane->holds = [NSMutableDictionary dictionary];
         lane->inFlight = 0;
+        lane->arriving = 0;
         for (NSNumber *seq in seqs) {
             NSArray<NSNumber *> *hold = holds[seq];
             SZFTransfer *transfer = [self transfer:hold[0].unsignedLongLongValue];
@@ -339,6 +354,38 @@ NS_ASSUME_NONNULL_BEGIN
             [self act:SZFriendsScheduleCancel lane:laneID.unsignedLongLongValue transfer:hold[0].unsignedLongLongValue
                 block:hold[1].unsignedIntValue];
             if (transfer) [self releaseIfUnplaced:transfer block:hold[1].unsignedIntValue];
+        }
+    }
+}
+
+// A lane holding more than its cap gives back its newest blocks not yet sent whole, while another lane may take them
+// (ADR 0018 § 7): what a slow network lane took before its rate was measured (eight units), or before a faster lane
+// came up (one block beside it), would otherwise wait behind it while the others idle. It keeps its oldest block, the
+// one it is sending. Each goes back to the unassigned (and the lane hears to drop it).
+- (void)giveBack:(NSArray<NSNumber *> *)eligible {
+    if (eligible.count < 2) return;
+    for (NSNumber *laneID in eligible) {
+        SZFLane *lane = _lanes[laneID];
+        while (YES) {
+            NSNumber *seq = lane.holdSeqs.lastObject;
+            if (seq == nil) break;
+            NSArray<NSNumber *> *hold = lane->holds[seq];
+            SZFTransfer *transfer = [self transfer:hold[0].unsignedLongLongValue];
+            if (transfer == nil) break;
+            uint64_t cap = [self cap:lane blockBytes:1ull << transfer->geometry.shift];
+            if (lane->holds.count <= 1 || lane->inFlight <= cap) break;
+            NSMutableArray<SZFPlacement *> *placements = transfer->open[hold[1]];
+            SZFPlacement *p = nil;
+            for (SZFPlacement *q in placements) {
+                if (q->seq == seq.unsignedLongLongValue) p = q;
+            }
+            if (p == nil || p->hasSent) break;
+            [placements removeObject:p];
+            [lane->holds removeObjectForKey:seq];
+            [lane dropBytes:p->bytes];
+            [self act:SZFriendsScheduleCancel lane:laneID.unsignedLongLongValue transfer:transfer->key
+                block:hold[1].unsignedIntValue];
+            [self releaseIfUnplaced:transfer block:hold[1].unsignedIntValue];
         }
     }
 }
