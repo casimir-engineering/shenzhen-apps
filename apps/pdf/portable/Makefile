@@ -166,6 +166,10 @@ MAC_APP_OBJ_DIR := $(BUILD)/mac-app
 MAC_APP_OBJS := $(patsubst %.mm,$(MAC_APP_OBJ_DIR)/%.o,$(MAC_SRCS))
 MAC_APP_COMPILE_FLAGS = $(PORTABLE_OPTFLAGS) $(MAC_TARGET_FLAGS) -std=c++17 -fobjc-arc -Imac -Icore -I$(MUPDF_DIR)/include
 MAC_APP_FLAGS_FILE := $(MAC_APP_OBJ_DIR)/compile-flags
+# Test builds only: SZPDF_TEST_DRIVER=1 compiles in szdrive's driver (mac/SPDFMacTestDriver.mm, tools/szdrive), which
+# takes synthetic clicks, keys and drops from a local socket. tools/release.sh refuses to run with it set.
+SZPDF_TEST_DRIVER ?=
+MAC_APP_COMPILE_FLAGS += $(if $(SZPDF_TEST_DRIVER),-DSZPDF_TEST_DRIVER=1)
 # Voice input in the assistant's composer (mac/SPDFMacVoiceTranscriber.swift): Apple's speech recognition is a Swift
 # API, so this one file is Swift. Its newer-than-macOS-12 symbols link weakly; on older macOS the button stays hidden.
 MAC_SWIFT_SRC := mac/SPDFMacVoiceTranscriber.swift
@@ -779,6 +783,7 @@ dmg: mac-app
 	$(MAC_CODESIGN_DMG)
 
 notarize: dmg
+	@if [ -n "$(SZPDF_TEST_DRIVER)" ]; then echo "SZPDF_TEST_DRIVER is for test builds only; never notarized" >&2; exit 2; fi
 	@if [ "$(MAC_SIGN_IDENTITY)" = "-" ]; then \
 		echo "MAC_SIGN_IDENTITY must be a Developer ID Application certificate for public macOS releases." >&2; \
 		exit 2; \

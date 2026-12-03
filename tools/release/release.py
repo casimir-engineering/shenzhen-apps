@@ -23,12 +23,13 @@ APPS = ("pdf", "files", "3d")
 # Friends' test-only switches: SZFRIENDS_TEST_* read when a core is compiled (option_env!: SZFRIENDS_TEST_INTERNET_ONLY,
 # SZFRIENDS_TEST_BLUETOOTH_ONLY, SZFRIENDS_TEST_STACK_LOG, SZFRIENDS_TEST_SCTP), FRIENDS_TEST_BUILD_FLAGS for the
 # Objective-C helper (friends/friends.mk), and SHENZHEN_FAST_TEST_BUILD, which builds Shenzhen 3D's phone core without
-# its release optimisation (apps/3d/scripts/platform-build.mjs). Every build a release starts inherits this
+# its release optimisation (apps/3d/scripts/platform-build.mjs); also SZPDF_TEST_DRIVER, ShenzhenPDF's szdrive test
+# driver (apps/pdf/portable/tools/szdrive). Every build a release starts inherits this
 # environment, so a release refuses to run while one is set rather than ship a test build. tools/release.sh checks the
 # same names before Python starts. (The suites' own SZFRIENDS_TEST_* settings are given to each suite by the release
 # itself, not taken from here.)
 TEST_SWITCH_PREFIXES = ("SZFRIENDS_TEST_",)
-TEST_SWITCH_NAMES = ("FRIENDS_TEST_BUILD_FLAGS", "SHENZHEN_FAST_TEST_BUILD")
+TEST_SWITCH_NAMES = ("FRIENDS_TEST_BUILD_FLAGS", "SHENZHEN_FAST_TEST_BUILD", "SZPDF_TEST_DRIVER")
 
 
 def friends_test_switches_set(environ=None):
@@ -65,7 +66,7 @@ def main(argv):
     opts = parser.parse_args(argv)
     switches = friends_test_switches_set()
     if switches:
-        say(f"FAILED: {', '.join(switches)} set: Friends' test-only switches never go into a release; unset them first")
+        say(f"FAILED: {', '.join(switches)} set: test-only build switches never go into a release; unset them first")
         return 2
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if opts.app != "all":

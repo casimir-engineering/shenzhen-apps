@@ -1,0 +1,125 @@
+#!/usr/bin/python3 -I
+"""szdrive: drive a ShenzhenPDF test build built with SZPDF_TEST_DRIVER=1 (README.md beside this file).
+
+  szdrive [--pid PID] <cmd> [key=value ...]
+  szdrive [--pid PID] raw '<json request>'
+
+Commands: ping, windows, elements, find, click, double-click, right-click, move, drag, scroll, type, key, drop,
+screenshot, wait. An element is named by id=, label=, class=, role= (and index=, window=); a point by window= x= y=,
+in points from the window's top-left corner. Values are read as JSON when they parse (numbers, true, lists), else
+as text; files= takes paths separated by commas.
+"""
+import glob
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+
+def socket_dir():
+    tmp = subprocess.run(["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True).stdout.strip()
+    return os.path.join(tmp or os.environ.get("TMPDIR", "/tmp"), "szdrive")
+
+
+def live_sockets():
+    found = []
+    for path in sorted(glob.glob(os.path.join(socket_dir(), "ShenzhenPDF-*.sock"))):
+        pid = int(path.rsplit("-", 1)[1].split(".")[0])
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            os.unlink(path)  # left by an app that ended without removing it
+            continue
+        except PermissionError:
+            continue
+        found.append((pid, path))
+    return found
+
+
+def connect(pid):
+    socks = live_sockets()
+    if pid:
+        socks = [s for s in socks if s[0] == pid]
+    if not socks:
+        sys.exit("szdrive: no ShenzhenPDF test build with the driver is running"
+                 + (f" as pid {pid}" if pid else "") + f" (looked in {socket_dir()})")
+    if len(socks) > 1:
+        sys.exit("szdrive: several are running; pick one with --pid: " + ", ".join(str(p) for p, _ in socks))
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(socks[0][1])
+    return s
+
+
+def request(sock, req):
+    sock.sendall((json.dumps(req) + "\n").encode())
+    data = b""
+    while not data.endswith(b"\n"):
+        chunk = sock.recv(1 << 20)
+        if not chunk:
+            break
+        data += chunk
+    return json.loads(data)
+
+
+def parse_args(args):
+    req = {}
+    for arg in args:
+        key, sep, value = arg.partition("=")
+        if not sep:
+            sys.exit(f"szdrive: expected key=value, got {arg!r}")
+        if key == "files":
+            req[key] = [os.path.abspath(os.path.expanduser(p)) for p in value.split(",") if p]
+            continue
+        if key == "to":
+            req[key] = parse_args(value.split(";"))  # to=x=10;y=20 or to=label=Inbox
+            continue
+        try:
+            req[key] = json.loads(value)
+        except ValueError:
+            req[key] = value
+        if key in ("label", "text", "id", "title", "pick", "key", "mods") and not isinstance(req[key], str):
+            req[key] = value
+    return req
+
+
+def main(argv):
+    pid = None
+    if len(argv) > 1 and argv[0] == "--pid":
+        pid, argv = int(argv[1]), argv[2:]
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    sock = connect(pid)
+    if cmd == "raw":
+        print(json.dumps(request(sock, json.loads(rest[0]))))
+        return 0
+    req = parse_args(rest)
+    if cmd == "wait":  # until an element shows: wait label=Send [timeout=10]
+        timeout = float(req.pop("timeout", 10))
+        end = time.time() + timeout
+        while True:
+            answer = request(sock, dict(req, cmd="find"))
+            if answer.get("elements") or time.time() > end:
+                break
+            time.sleep(0.2)
+        ok = bool(answer.get("elements"))
+        print(json.dumps(answer if ok else {"ok": False, "error": f"not there after {timeout:g} s"}, indent=1))
+        return 0 if ok else 1
+    out = req.pop("out", None)
+    req["cmd"] = cmd
+    answer = request(sock, req)
+    if cmd == "screenshot" and answer.get("ok"):
+        out = os.path.abspath(out or os.path.join(socket_dir(), f"shot-{int(time.time() * 1000)}.png"))
+        with open(out, "wb") as f:
+            import base64
+            f.write(base64.b64decode(answer.pop("png")))
+        answer["path"] = out
+    print(json.dumps(answer, indent=1, ensure_ascii=False))
+    return 0 if answer.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
