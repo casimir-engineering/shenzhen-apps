@@ -67,12 +67,17 @@ export class ProgressiveRayTracer {
       height: Math.max(1, Math.floor(canvas.height * this.settings.resolution)),
     };
   }
+  /**
+   * Traces `input`. The first call starts the worker and its GPU device; later calls (a new scene, new lights) send
+   * the scene to the same worker, which keeps its device and every compiled kernel that still applies. Only cancel()
+   * ends the worker.
+   */
   async prepare(
     input: RayTracingInput,
     settings: RayTracingSettings = this.settings,
     signal?: AbortSignal,
   ): Promise<void> {
-    this.cancel();
+    this.interrupt();
     if (this.disposed) return;
     this.settings = settings;
     if (!this.available) {
@@ -84,14 +89,14 @@ export class ProgressiveRayTracer {
     }
     const generation = this.generation,
       abort = (this.abort = new AbortController());
-    const cancel = () => {
-      if (generation === this.generation) this.cancel();
+    const interrupt = () => {
+      if (generation === this.generation) this.interrupt();
     };
-    signal?.addEventListener("abort", cancel, { once: true });
+    signal?.addEventListener("abort", interrupt, { once: true });
     this.removeExternalAbort = () =>
-      signal?.removeEventListener("abort", cancel);
+      signal?.removeEventListener("abort", interrupt);
     if (signal?.aborted) {
-      this.cancel();
+      this.interrupt();
       return;
     }
     let ownedScene: Awaited<ReturnType<typeof serializeTraceScene>> | undefined;
@@ -112,32 +117,40 @@ export class ProgressiveRayTracer {
         size.height,
         scene.budget,
       );
-      const canvas = (this.canvas = document.createElement("canvas"));
-      canvas.setAttribute("aria-hidden", "true");
-      canvas.className = "ray-tracing-overlay";
-      Object.assign(canvas.style, {
-        position: "absolute",
-        inset: "0",
-        width: "100%",
-        height: "100%",
-        pointerEvents: "none",
-        zIndex: "1",
-        visibility: "hidden",
-      });
-      this.host.appendChild(canvas);
-      const offscreen = canvas.transferControlToOffscreen(),
-        worker = (this.worker = new Worker(
+      const reuse = !!this.worker && !!this.canvas;
+      let offscreen: OffscreenCanvas | undefined;
+      if (!reuse) {
+        const canvas = (this.canvas = document.createElement("canvas"));
+        canvas.setAttribute("aria-hidden", "true");
+        canvas.className = "ray-tracing-overlay";
+        Object.assign(canvas.style, {
+          position: "absolute",
+          inset: "0",
+          width: "100%",
+          height: "100%",
+          pointerEvents: "none",
+          zIndex: "1",
+          visibility: "hidden",
+        });
+        this.host.appendChild(canvas);
+        offscreen = canvas.transferControlToOffscreen();
+        this.worker = new Worker(
           new URL("../workers/ray-tracing.worker.ts", import.meta.url),
           { type: "module" },
-        ));
-      const canceled = () => {
-        if (generation === this.generation) this.cancel();
-      };
-      abort.signal.addEventListener("abort", canceled, { once: true });
+        );
+      }
+      const worker = this.worker!,
+        canvas = this.canvas!;
       await new Promise<void>((resolve) => {
         this.resolvePrepare = resolve;
         worker.onmessage = ({ data }) => {
-          if (generation !== this.generation) return;
+          if (
+            (data.type === "state" ||
+              data.type === "prepared" ||
+              data.type === "failed") &&
+            data.id !== generation
+          )
+            return;
           if (data.type === "state") {
             if (
               (data.status === "rendering" || data.status === "ready") &&
@@ -146,10 +159,7 @@ export class ProgressiveRayTracer {
             )
               canvas.style.visibility = "visible";
             if (data.status === "unsupported" || data.status === "error") {
-              canvas.style.visibility = "hidden";
-              this.prepared = false;
-              worker.terminate();
-              if (this.worker === worker) this.worker = undefined;
+              this.stopWorker();
               this.rejectSnapshots(
                 data.reason || "Ray tracing is unavailable.",
               );
@@ -185,25 +195,25 @@ export class ProgressiveRayTracer {
               event.message ||
               "Ray-tracing worker failed; raster remains available.",
           });
-          canvas.style.visibility = "hidden";
-          this.prepared = false;
-          worker.terminate();
-          if (this.worker === worker) this.worker = undefined;
+          this.stopWorker();
           this.rejectSnapshots(event.message || "Ray-tracing worker failed.");
           this.resolvePrepare?.();
           this.resolvePrepare = undefined;
         };
-        worker.postMessage(
-          {
-            type: "init",
-            scene,
-            canvas: offscreen,
-            settings: this.settings,
-            ...size,
-            paused: true,
-          },
-          [offscreen, ...traceTransfers(scene)],
-        );
+        const message = {
+          type: reuse ? "scene" : "init",
+          id: generation,
+          scene,
+          settings: this.settings,
+          ...size,
+          paused: true,
+        };
+        if (offscreen)
+          worker.postMessage({ ...message, canvas: offscreen }, [
+            offscreen,
+            ...traceTransfers(scene),
+          ]);
+        else worker.postMessage(message, traceTransfers(scene));
         transferred = true;
       });
     } catch (error) {
@@ -272,7 +282,8 @@ export class ProgressiveRayTracer {
       pending.reject(new Error(reason));
     this.snapshots.clear();
   }
-  cancel() {
+  /** Stops the current pass and any prepare in flight; the worker, its device and its kernels stay for the next. */
+  private interrupt() {
     this.generation++;
     this.removeExternalAbort?.();
     this.removeExternalAbort = undefined;
@@ -280,14 +291,24 @@ export class ProgressiveRayTracer {
     const abort = this.abort;
     this.abort = undefined;
     if (abort && !abort.signal.aborted) abort.abort();
-    this.worker?.terminate();
-    this.worker = undefined;
-    this.canvas?.remove();
-    this.canvas = undefined;
+    this.worker?.postMessage({ type: "pause" });
+    if (this.canvas) this.canvas.style.visibility = "hidden";
     this.prepared = false;
     this.resolvePrepare?.();
     this.resolvePrepare = undefined;
     this.rejectSnapshots("Ray tracing canceled");
+  }
+  private stopWorker() {
+    this.prepared = false;
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.canvas?.remove();
+    this.canvas = undefined;
+  }
+  /** Ray tracing is off: ends the worker, which releases its GPU device and everything on it. */
+  cancel() {
+    this.interrupt();
+    this.stopWorker();
   }
   dispose() {
     this.disposed = true;

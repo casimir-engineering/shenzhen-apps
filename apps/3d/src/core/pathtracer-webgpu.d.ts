@@ -14,7 +14,11 @@ declare module "three-gpu-pathtracer/webgpu" {
     renderDelay: number;
     synchronizeRenderSize: boolean;
     setScene(scene: Scene, camera: Camera): void;
+    /** The camera given to setScene()/setCamera(). */
+    readonly camera: Camera | undefined;
+    /** Rebuilds the material kernel (a new pipeline compile); updateCamera() only re-reads the matrices. */
     setCamera(camera: Camera): void;
+    updateCamera(): void;
     setSize(width: number, height: number): void;
     reset(): void;
     renderSample(): void;
