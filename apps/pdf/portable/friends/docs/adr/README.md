@@ -145,3 +145,8 @@ and 0007 (search no longer holds mentions' IDs and keys).
   helper keeps sessions with protocol 1 peers without direct Wi-Fi, AES sessions or a boost (PROTOCOL.md § Friends
   protocol 1 and 2); their support goes after 2027-06-30, every path tagged `FRIENDS-PROTOCOL-1: remove after
   2027-06-30`.
+- [0025 Lanes for pulls](0025-lanes-for-pulls.md) (Accepted by lead): Download here and Get again add a lane over
+  another route when their holders move under 4 MB/s; the sync session with another of the person's devices forms a
+  lane group (Bluetooth only, either side dials, crossed lanes admitted, no promotion), the puller dials a friend's
+  lane by ADR 0018 § 6's rules, each lane is a holder of its own, and WANT BLOCKS asked on a lane is served there.
+  No wire change; older helpers refuse own-device lanes and serve Get again as the session's.
