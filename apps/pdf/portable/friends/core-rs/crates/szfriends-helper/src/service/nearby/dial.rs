@@ -178,13 +178,13 @@ impl State {
         let mut notes: Vec<String> = sighted
             .iter()
             .filter(|r| !tried.contains(r))
-            .map(|r| format!("{r:?} skipped (backing off, or not usable here)"))
+            .map(|r| format!("{r} skipped (backing off, or not usable here)"))
             .collect();
         let mut started = false;
         for attempt in attempts {
             let route = attempt.sighting.route;
             if !should_start(&attempt, current) {
-                notes.push(format!("{route:?} not dialed (no better than the live {current:?})"));
+                notes.push(format!("{route} not dialed (no better than the live {current})"));
                 continue;
             }
             let options = self.ik_options(person, route);
@@ -192,12 +192,12 @@ impl State {
             plan.conversation = Some(conversation.clone());
             let dialing = self.dial(plan, attempt.delay);
             notes.push(match dialing {
-                true => format!("{route:?} dialing in {:.1} s", attempt.delay),
-                false => format!("{route:?} already being dialed"),
+                true => format!("{route} dialing in {:.1} s", attempt.delay),
+                false => format!("{route} already being dialed"),
             });
             started |= dialing;
         }
-        let line = format!("seen on {sighted:?}, live {current:?}; {}", notes.join("; "));
+        let line = super::trace::routes_line(&sighted, current, &notes);
         self.trace_routes(conversation, line);
         if started && live.is_none() && deliverable {
             self.mark_connecting(conversation);
@@ -373,7 +373,18 @@ impl State {
             let adapter = self.nearby.adapters.iter_mut().find(|a| a.method() == plan.method);
             let started = adapter.is_some_and(|a| a.dial(&plan.endpoint, dial));
             if started {
-                self.trace_dial(&plan, Some(dial), "started");
+                // Why we dial, in the Mac's helper's words: a lane, a faster route than the live session, or no
+                // session (they may not see us). The dial's number shows on the line that says how it ended.
+                let why = match live.and_then(|id| self.sessions.map.get(&id)) {
+                    _ if plan.lane.is_some() => "opening a lane".to_owned(),
+                    Some(s) => format!(
+                        "opening: faster than session #{} on {}",
+                        live.unwrap_or(0),
+                        s.meta.race_route(&s.channel)
+                    ),
+                    None => "opening: no session with them, so we dial".to_owned(),
+                };
+                self.trace_dial(&plan, None, &why);
                 self.nearby.dials.insert(dial, plan);
             } else {
                 self.trace_dial(&plan, Some(dial), "could not start (adapter off, or nothing known to open)");

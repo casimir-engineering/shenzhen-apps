@@ -15,10 +15,11 @@ impl PullArea {
         self.current.as_ref().is_some_and(|c| Some(&c.transfer_id) == transfer.as_ref() && c.holders.contains_key(&id))
     }
 
-    /// The sessions of the person's own devices that hold the file being pulled (not their lanes).
-    pub(crate) fn own_heads(&self) -> Vec<u64> {
+    /// The sessions of the devices that hold the file being pulled (not their lanes), and whether each is one of the
+    /// person's own.
+    pub(crate) fn holder_heads(&self) -> Vec<(u64, bool)> {
         let Some(current) = self.current.as_ref() else { return Vec::new() };
-        current.holders.iter().filter(|(id, h)| h.via == Via::Sync && h.head == **id).map(|(id, _)| *id).collect()
+        current.holders.iter().filter(|(id, h)| h.head == **id).map(|(id, h)| (*id, h.via == Via::Sync)).collect()
     }
 }
 
@@ -204,7 +205,7 @@ impl State {
         let Some(current) = self.pulls.current.take() else { return true };
         let blocks = current.pull.as_ref().map_or(1, |p| p.geometry().blocks);
         for (holder, state) in &current.holders {
-            if !state.out {
+            if state.serves_stop(*holder) {
                 for frame in frames::have(wire, &[(0, blocks)], &[]) {
                     self.send_on(*holder, &frame);
                 }
@@ -217,7 +218,7 @@ impl State {
             .values()
             .map(|h| {
                 format!(
-                    "{} on {:?} {}{}",
+                    "{} on {} {}{}",
                     if h.via == Via::Again { "friend" } else { "own device" },
                     h.route,
                     h.delivered,
@@ -263,7 +264,8 @@ impl State {
         let Some(current) = self.pulls.current.as_mut() else { return };
         if let Some(holder) = current.holders.remove(&id) {
             if holder.head != id {
-                crate::log!("pull: the {:?} lane #{id} of own device #{} left the pull", holder.route, holder.head);
+                let who = if holder.via == Via::Again { "friend" } else { "own device" };
+                crate::log!("pull: the {} lane #{id} of {who} #{} left the pull", holder.route, holder.head);
             }
             if let Some(pull) = current.pull.as_mut() {
                 pull.source_down(id, monotonic_now());
@@ -355,7 +357,8 @@ impl PullCopy {
             .iter()
             .map(|(id, h)| {
                 let who = match (h.via, h.head == *id) {
-                    (Via::Again, _) => format!("friend #{id}"),
+                    (Via::Again, true) => format!("friend #{id}"),
+                    (Via::Again, false) => format!("friend #{} lane #{id}", h.head),
                     (Via::Sync, true) => format!("own device #{id}"),
                     (Via::Sync, false) => format!("own device #{} lane #{id}", h.head),
                 };
@@ -366,7 +369,7 @@ impl PullCopy {
                 } else {
                     ""
                 };
-                format!("{who} on {:?} {:.2} MB{state}", h.route, h.bytes as f64 / 1e6)
+                format!("{who} on {} {:.2} MB{state}", h.route, h.bytes as f64 / 1e6)
             })
             .collect();
         lines.join(", ")

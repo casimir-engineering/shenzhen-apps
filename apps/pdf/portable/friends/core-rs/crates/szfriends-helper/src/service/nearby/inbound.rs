@@ -412,7 +412,9 @@ impl State {
         let ids: Vec<u64> = self.sessions.map.keys().copied().collect();
         let mut idlest: Option<(u64, f64)> = None;
         for id in ids {
-            let with_friend = self.session_is_with_friend(id);
+            // A lane is its group's first session's: a friend's lane carries no conversation of its own, and its frames
+            // count as the first session's, so judged alone it looked idle and closed after a minute.
+            let with_friend = self.session_is_with_friend(id) || self.session_is_with_friend(self.head_of(id));
             let Some(session) = self.sessions.map.get_mut(&id) else { continue };
             if session.channel.is_closed() {
                 continue;

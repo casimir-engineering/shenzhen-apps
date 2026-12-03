@@ -141,13 +141,13 @@ impl State {
         let mut notes: Vec<String> = sighted
             .iter()
             .filter(|r| !attempts.iter().any(|a| a.sighting.route == **r))
-            .map(|r| format!("{r:?} skipped (backing off, or not usable here)"))
+            .map(|r| format!("{r} skipped (backing off, or not usable here)"))
             .collect();
         let mut started = false;
         for attempt in attempts.iter().filter(|a| !a.sighting.public) {
             let route = attempt.sighting.route;
             if !should_start(attempt, current) {
-                notes.push(format!("{route:?} not dialed (no better than the live {current:?})"));
+                notes.push(format!("{route} not dialed (no better than the live {current})"));
                 continue;
             }
             let Some(options) = self.own_device_options(&device, route) else { return true };
@@ -155,12 +155,12 @@ impl State {
             plan.conversation = candidate.conversation_id.clone();
             let dialing = self.dial(plan, attempt.delay);
             notes.push(match dialing {
-                true => format!("{route:?} dialing in {:.1} s", attempt.delay),
-                false => format!("{route:?} already being dialed"),
+                true => format!("{route} dialing in {:.1} s", attempt.delay),
+                false => format!("{route} already being dialed"),
             });
             started = dialing || started;
         }
-        let line = format!("seen on {sighted:?}, live {current:?}; {}", notes.join("; "));
+        let line = super::trace::routes_line(&sighted, current, &notes);
         self.trace_routes_of(&who, &name, &line);
         if started && live.is_none() {
             // Not again for a while, however it ends: a session that goes live clears this.

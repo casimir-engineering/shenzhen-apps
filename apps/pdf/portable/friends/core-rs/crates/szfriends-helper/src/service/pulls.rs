@@ -54,6 +54,14 @@ struct Holder {
     delivered: u32,
 }
 
+impl Holder {
+    /// Whether it hears the HAVE that stops a pull: not when out, nor a lane that never served (a released helper
+    /// answers a lane's ask on its session, and the Mac's took a HAVE on a lane it serves nothing on for an error).
+    pub(crate) fn serves_stop(&self, id: u64) -> bool {
+        !self.out && (self.up || self.head == id)
+    }
+}
+
 /// How long a pull waits on silent holders before it asks them again (unstick_pull), doubled for each round nobody
 /// answers: 10, 20 then 40 s.
 const STALL_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
@@ -246,7 +254,7 @@ impl State {
         if let Some(wire) = super::unhex(&current.transfer_id) {
             let blocks = Geometry::new(current.copy_size(), current.copy.shift()).map_or(1, |g| g.blocks);
             for (holder, state) in &current.holders {
-                if !state.out {
+                if state.serves_stop(*holder) {
                     for frame in frames::have(&wire, &[(0, blocks)], &[]) {
                         self.send_on(*holder, &frame);
                     }
@@ -335,6 +343,12 @@ impl State {
             for id in ids {
                 if self.pulls_copies(id) && self.again_session_conversation(id).as_deref() == Some(friend.as_str()) {
                     found.push((id, Via::Again, id));
+                    // Its group's live lanes (own_lanes.rs: one the pull asked for, or one a transfer opened) serve as
+                    // holders of their own; a released helper answers on the session instead.
+                    let group = self.sessions.groups.by_head.get(&id).filter(|g| g.device.is_none());
+                    for (lane, ..) in group.into_iter().flat_map(|g| g.lanes.live()).filter(|(lane, ..)| *lane != id) {
+                        found.push((lane, Via::Again, id));
+                    }
                 }
             }
         }
@@ -352,7 +366,7 @@ impl State {
             let transfer = current.transfer_id.clone();
             self.ask_holder(id, via, &transfer, shift, vec![(probe, 1)]);
             if head != id {
-                self.trace_own_lane(id, "joins the pull as a holder, asked for one block");
+                self.trace_copy_lane(id, "joins the pull as a holder, asked for one block");
             }
         }
     }

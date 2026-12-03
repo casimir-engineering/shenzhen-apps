@@ -73,6 +73,8 @@ pub struct Group {
     pub device: Option<[u8; 32]>,
     /// Own-device groups: when a pull or a serve last used each lane this side dialed.
     pub(crate) used_at: HashMap<u64, std::time::Instant>,
+    /// A friend's group: the lanes this side dialed for a pull (`own_lanes.rs` closes them once unused).
+    pub(crate) copy_lanes: std::collections::HashSet<u64>,
 }
 
 #[derive(Default)]
@@ -163,7 +165,8 @@ impl State {
         if device.is_some() {
             lanes.admit_crossed_lanes();
         }
-        let group = Group { lanes, dialed: HashMap::new(), device, used_at: HashMap::new() };
+        let group =
+            Group { lanes, dialed: HashMap::new(), device, used_at: HashMap::new(), copy_lanes: Default::default() };
         self.sessions.groups.by_head.insert(id, group);
     }
 
@@ -243,6 +246,7 @@ impl State {
             let route = group.lanes.route_of(id);
             group.lanes.lane_down(id);
             group.used_at.remove(&id);
+            group.copy_lanes.remove(&id);
             if let Some(route) = route {
                 group.dialed.insert(route, unix_now());
             }
@@ -310,6 +314,7 @@ impl State {
         self.sessions.groups.head_of.remove(&provisional);
         if let Some(group) = self.sessions.groups.by_head.get_mut(&head) {
             group.lanes.lane_down(provisional);
+            group.copy_lanes.remove(&provisional);
         }
     }
 
@@ -320,6 +325,9 @@ impl State {
         match self.sessions.groups.by_head.get_mut(&head) {
             Some(group) => {
                 group.lanes.rename(provisional, id);
+                if group.copy_lanes.remove(&provisional) {
+                    group.copy_lanes.insert(id);
+                }
                 self.sessions.groups.head_of.insert(id, head);
             }
             None => self.close(id, CloseReason::Normal),
@@ -383,22 +391,27 @@ impl State {
     /// The scheduler asked for a lane on `route`: dialed to where the friend's device is seen on it, if anywhere; false
     /// when none was dialed.
     pub(crate) fn open_lane(&mut self, head: u64, route: RouteMethod) -> bool {
+        self.open_lane_id(head, route).is_some()
+    }
+
+    /// The same, with the id the lane is known by while it is dialed (`lane_dialed` renames it).
+    pub(crate) fn open_lane_id(&mut self, head: u64, route: RouteMethod) -> Option<u64> {
         if !self.lanes || matches!(route, RouteMethod::Relay | RouteMethod::Internet | RouteMethod::None) {
-            return false; // online lanes are data channels in the peer connection: not built yet
+            return None; // online lanes are data channels in the peer connection: not built yet
         }
-        let Some(session) = self.sessions.map.get(&head) else { return false };
+        let session = self.sessions.map.get(&head)?;
         let (Some(conversation), Some(remote_static)) =
             (session.conversation.clone(), session.channel.remote_static().copied())
         else {
-            return false;
+            return None;
         };
-        let Some(group) = self.sessions.groups.by_head.get(&head) else { return false };
+        let group = self.sessions.groups.by_head.get(&head)?;
         let identity = *group.lanes.identity();
         let now = unix_now();
         let relayed = session.meta.race_route(&session.channel) == RouteMethod::Relay;
         let redial = if relayed { super::nearby::RELAY_PROBE_SECONDS } else { REDIAL_SECONDS };
         if group.dialed.get(&route).is_some_and(|at| now - at < redial) {
-            return false;
+            return None;
         }
         let sighting = self
             .nearby
@@ -409,12 +422,12 @@ impl State {
             .flat_map(|c| c.sightings.iter())
             .find(|s| s.route == route && method_for(route) == Some(s.method))
             .map(|s| (s.endpoint.clone(), s.method));
-        let Some((endpoint, method)) = sighting else { return false };
-        let Some(person) = self.store.person_with_conversation(&conversation).ok().flatten() else { return false };
+        let (endpoint, method) = sighting?;
+        let person = self.store.person_with_conversation(&conversation).ok().flatten()?;
         let provisional = self.sessions.groups.provisional();
         let group = self.sessions.groups.by_head.get_mut(&head).expect("looked up");
         group.dialed.insert(route, now);
-        let Some((_, token)) = group.lanes.reserve(provisional, route) else { return false };
+        let (_, token) = group.lanes.reserve(provisional, route)?;
         let mut options = self.ik_options(&person, route);
         options.remote_static = Some(remote_static);
         options.expected_identity = Some(identity);
@@ -440,9 +453,9 @@ impl State {
         self.sessions.groups.head_of.insert(provisional, head);
         if !self.dial(plan.clone(), 0.0) {
             self.lane_dial_failed(&plan);
-            return false;
+            return None;
         }
-        true
+        Some(provisional)
     }
 
     /// Whether a file moves by blocks within this session's group, and whether the peer owes us something: the

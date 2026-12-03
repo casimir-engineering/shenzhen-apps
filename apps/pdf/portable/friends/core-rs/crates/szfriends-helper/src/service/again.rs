@@ -57,30 +57,37 @@ impl State {
 
     /// An AGAIN frame: a WANT for a file we sent them, or the PART or NONE answering ours.
     pub(crate) fn again_frame(&mut self, id: u64, frame: &Frame) {
-        let Some(conversation) = self.again_session(id) else { return };
-        let Some(message) = frame.get(tag::AGAIN).and_then(AgainMessage::decode) else { return };
+        self.again_frame_via(id, id, frame);
+    }
+
+    /// The same for a frame that came on `via`, the session itself or a lane of its group (own_lanes.rs): blocks asked
+    /// there are served there, and a holder's answer there is that lane's. `false` when a lane's frame is none of
+    /// these: the session handles it as its own.
+    pub(crate) fn again_frame_via(&mut self, id: u64, via: u64, frame: &Frame) -> bool {
+        let Some(conversation) = self.again_session(id) else { return via == id };
+        let Some(message) = frame.get(tag::AGAIN).and_then(AgainMessage::decode) else { return via == id };
         // A holder's answer to a pull from several holders (pulls.rs).
         if let Some((transfer, answer)) = super::pulls::again_pull_message(&message) {
-            if self.pull_message(id, &transfer, answer) {
-                return;
+            if self.pull_message(via, &transfer, answer) {
+                return true;
             }
         }
         // More blocks of a file already given again by blocks on this session (a pull asks bit by bit): the same
         // serve takes them, so what it was asked before stays asked; its tree and leaves go again, for a requester
         // that started over.
         if let AgainMessage::WantBlocks { id: transfer, ranges, shift } = &message {
-            if let Some(serving) = self.again.serving.get_mut(&(id, transfer.clone())) {
+            if let Some(serving) = self.again.serving.get_mut(&(via, transfer.clone())) {
                 if serving.serve.geometry().shift == *shift && serving.serve.want(ranges).is_ok() {
                     serving.heard();
                     let (hashes, root) = (serving.serve.hashes_frames(), serving.root);
                     let follow = AgainMessage::BlocksFollow { id: transfer.clone(), root, shift: *shift };
                     if let Some(bytes) = follow.encode() {
-                        self.send_on(id, &Frame::new(FrameType::Again).with(tag::AGAIN, bytes));
+                        self.send_on(via, &Frame::new(FrameType::Again).with(tag::AGAIN, bytes));
                     }
                     for frame in hashes {
-                        self.send_on(id, &frame);
+                        self.send_on(via, &frame);
                     }
-                    return;
+                    return true;
                 }
             }
         }
@@ -92,25 +99,31 @@ impl State {
             match served {
                 Ok(blocks) => {
                     if let Some(follow) = blocks.follow.encode() {
-                        self.send_on(id, &Frame::new(FrameType::Again).with(tag::AGAIN, follow));
+                        self.send_on(via, &Frame::new(FrameType::Again).with(tag::AGAIN, follow));
                     }
                     for frame in blocks.serve.hashes_frames() {
-                        self.send_on(id, &frame);
+                        self.send_on(via, &frame);
                     }
                     let root = match &blocks.follow {
                         AgainMessage::BlocksFollow { root, .. } => *root,
                         _ => [0; 32],
                     };
                     let serving = Serving::new(blocks.serve, blocks.path, false, root);
-                    self.again.serving.insert((id, message.id().to_owned()), serving);
+                    self.again.serving.insert((via, message.id().to_owned()), serving);
+                    if via != id {
+                        self.trace_copy_lane(via, "serves the blocks asked there");
+                    }
                 }
                 Err(answers) => {
                     for answer in answers.iter().filter_map(AgainMessage::encode) {
-                        self.send_on(id, &Frame::new(FrameType::Again).with(tag::AGAIN, answer));
+                        self.send_on(via, &Frame::new(FrameType::Again).with(tag::AGAIN, answer));
                     }
                 }
             }
-            return;
+            return true;
+        }
+        if via != id {
+            return false; // anything else on a lane is the session's own
         }
         if matches!(message, AgainMessage::Want { .. }) {
             let mut server = std::mem::take(&mut self.again.server);
@@ -119,9 +132,9 @@ impl State {
             for answer in answers.iter().filter_map(AgainMessage::encode) {
                 self.send_on(id, &Frame::new(FrameType::Again).with(tag::AGAIN, answer));
             }
-            return;
+            return true;
         }
-        let Some(mut requester) = self.again.requesters.remove(&id) else { return };
+        let Some(mut requester) = self.again.requesters.remove(&id) else { return true };
         let changed = requester.receive(&mut self.devices.engine, &self.store, &message);
         self.again.requesters.insert(id, requester);
         self.flush_again(id);
@@ -129,6 +142,15 @@ impl State {
             // A finished copy is held here again: our other computers hear it.
             self.pump_sync();
             self.changed();
+        }
+        true
+    }
+
+    /// A friend's copy served by blocks on one session or lane ended: the friend's one-file-at-a-time slot is free
+    /// once no serve of that file is left (a lane and its session may serve the same file).
+    fn again_serve_ended(&mut self, transfer: &str) {
+        if !self.again.serving.iter().any(|((_, t), s)| t == transfer && !s.sync) {
+            self.again.server.finished_serving(transfer);
         }
     }
 
@@ -204,7 +226,7 @@ impl State {
                 if serving.serve.all_acknowledged() {
                     self.again.serving.remove(&(id, transfer.clone()));
                     if !sync {
-                        self.again.server.finished_serving(&transfer); // the friend may ask for another file now
+                        self.again_serve_ended(&transfer); // the friend may ask for another file now
                     }
                 }
                 if sync {
@@ -310,7 +332,7 @@ impl State {
                     self.again.serving.remove(&key);
                     self.changed();
                     if !sync {
-                        self.again.server.finished_serving(&key.1);
+                        self.again_serve_ended(&key.1);
                     }
                     if sync {
                         let mut none = vec![6u8, key.1.len() as u8];
@@ -358,7 +380,7 @@ impl State {
             self.again.serving.iter().filter(|((s, _), v)| *s == id && !v.sync).map(|((_, t), _)| t.clone()).collect();
         self.again.serving.retain(|(session, _), _| *session != id);
         for transfer in ended {
-            self.again.server.finished_serving(&transfer);
+            self.again_serve_ended(&transfer);
         }
         self.pull_session_closed(id);
     }

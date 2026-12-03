@@ -262,9 +262,9 @@ impl State {
                     self.part_on(head, id, &frame);
                 }
                 Event::Frame(frame) => {
-                    // On a lane of a group with another of our devices, a copy's frames are the lane's (own_lanes.rs).
+                    // On a lane, a copy's frames (asked, answered or served there) are the lane's (own_lanes.rs).
                     let head = self.head_of(id);
-                    if head == id || !self.own_lane_frame(head, id, &frame) {
+                    if head == id || !self.copy_lane_frame(head, id, &frame) {
                         self.frame(head, frame);
                     }
                 }
