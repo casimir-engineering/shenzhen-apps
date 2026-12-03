@@ -71,6 +71,8 @@ static BOOL SZFriendsCreatesFriendship(SZFriendsFrameType type) {
             if ([self ownLane:link receivedFrame:frame]) return;
         } else {
             [head.blocks heard:link.laneSerial];
+            // A Get again pulled on lanes (+OwnLanes): a copy's own frames there are the lane's.
+            if ([self friendLane:link receivedFrame:frame]) return;
             if (frame.type == SZFriendsFrameTypeHashes || frame.type == SZFriendsFrameTypeWant ||
                 frame.type == SZFriendsFrameTypePart || frame.type == SZFriendsFrameTypeHave) {
                 [self link:link receivedBlockFrame:frame];

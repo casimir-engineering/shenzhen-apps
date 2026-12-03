@@ -429,8 +429,8 @@ static BOOL SZFriendsEndWasSupersededByPeer(NSError *error) {
         SZFriendsPeerLink *head = link.laneHead;
         [head.lanes removeObject:link];
         [self laneOfHead:head down:link.laneSerial];
-        // What it served for one of our devices (+OwnLanes) is no longer shown as being copied from here.
-        for (NSString *transferID in link.servedCopies.allKeys) [head.syncExchange finishedServing:transferID];
+        // What it served (+OwnLanes) is no longer shown as being copied from here, and a friend's slot frees.
+        for (NSString *transferID in link.servedCopies.allKeys) [self endServe:transferID onLink:link];
         link.servedCopies = nil;
         if (link.dialKey != nil) [self.dialing removeObject:link.dialKey];
         return;

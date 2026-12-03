@@ -1,6 +1,6 @@
-// Lanes with the person's own devices (ADR 0018 § 6 and § 9.6), as the Rust helper's service/own_lanes.rs: the sync
-// session with another of the person's devices forms a group like a friend's first session (+Sync, +Blocks), and a copy
-// pulled over a slow route gets a Bluetooth lane beside it. Either side dials it: the puller when its pull's scheduler
+// Lanes that carry copies (ADR 0018 § 6 and § 9.6), as the Rust helper's service/own_lanes.rs. With the person's own
+// devices: the sync session with another of the person's devices forms a group like a friend's first session (+Sync,
+// +Blocks), and a copy pulled over a slow route gets a Bluetooth lane beside it. Either side dials it: the puller when its pull's scheduler
 // asks for Bluetooth (its holders measure under 4 MB/s together), the holder when its serve moves under 4 MB/s for
 // 3 s, as one may see the other on Bluetooth when the other cannot (a phone's scans are held in the background while
 // its advertising goes on). Bluetooth only, to where the device is seen on it; never the session race, never the sync.
@@ -10,7 +10,15 @@
 // there are the lane's holder's, which the pull counts as a holder of its own. Everything else on it is handled as on
 // the sync session. The side that dialed a lane closes it once no pull and no serve used it for 30 s; the session's end
 // ends its lanes.
+//
+// With a friend (Get again, a pull from the friend who sent the file): the puller acts on its pull's lane requests by
+// the friends' lane rules (+Blocks' -openLaneOfLink:route:, where the friend's device is seen, never the relay, one lane
+// on Bluetooth, peer-to-peer Wi-Fi only under ADR 0022), and the group's live lanes join the pull as holders of their
+// own. AGAIN WANT BLOCKS asked on a lane is served there, and the answer, HASHES and PARTs there are the lane's holder's,
+// as above; a released helper answers on the session instead, and the copy finishes there. A lane dialed for a pull
+// closes once no copy used it for 30 s and no file moves by blocks in the group.
 
+#import "service/helper/nearby/SZFriendsNearbyDevices.h"
 #import "service/helper/nearby/SZFriendsNearbyInternal.h"
 #import "service/sync/SZFriendsSync.h"
 #import "service/transfer/SZFriendsLaneGroup.h"
@@ -111,12 +119,62 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
     return YES;
 }
 
+#pragma mark - Frames on a friend's lane
+
+- (BOOL)friendLane:(SZFriendsPeerLink *)lane receivedFrame:(SZFriendsFrame *)frame {
+    SZFriendsPeerLink *head = lane.laneHead;
+    if (head == nil || head.closed || head.ownLanes != nil) return NO;
+    switch (frame.type) {
+    case SZFriendsFrameTypeAgain: {
+        NSData *message = [frame dataForTag:SZFriendsFieldAgain];
+        const uint8_t *p = message.bytes;
+        if (message.length < 17 || [self againExchangeForLink:head] == nil ||
+            [self.services.store personWithConversationID:head.conversationID].relation != SZFriendsRelationFriend) {
+            return NO;
+        }
+        NSString *transferID = SZFriendsLinkHex([message subdataWithRange:NSMakeRange(1, 16)]);
+        if (p[0] == 4 && message.length > 18) { // WANT BLOCKS: served on the lane
+            NSData *ranges = SZFriendsCopyRangesDecode(p + 18, message.length - 18);
+            if (ranges == nil) return NO;
+            [self lane:lane againWantBlocks:transferID shift:p[17] ranges:ranges];
+            return YES;
+        }
+        if (p[0] == 5 && message.length == 17 + 33) { // BLOCKS FOLLOW: the lane's holder's tree
+            return [self link:lane pullAnswer:transferID root:[message subdataWithRange:NSMakeRange(17, 32)] shift:p[49]
+                         gone:NO];
+        }
+        if (p[0] == 3 && message.length == 18) { // NONE
+            return [self link:lane pullAnswer:transferID root:nil shift:0 gone:p[17] == 0];
+        }
+        return NO; // anything else on a lane is the session's own
+    }
+    case SZFriendsFrameTypeHave: return [self link:lane receivedCopyHave:frame]; // a serve kept on the lane
+    case SZFriendsFrameTypeHashes:
+    case SZFriendsFrameTypePart:
+        if (![self pullHolderLink:lane sentFrame:frame]) return NO;
+        // The lane's own holder of the pull; a PART of it is acknowledged by pieces there (+Copies).
+        [self link:lane receivedCopyFrame:frame];
+        return YES;
+    default: return NO;
+    }
+}
+
 #pragma mark - Opening
 
 - (void)pullWantsLane:(SZFriendsRouteMethod)route {
-    if (route != SZFriendsRouteMethodBluetooth) return; // other routes are not opened for own devices
-    for (SZFriendsPeerLink *head in [self pullOwnHeads]) {
-        [self openOwnLaneOfLink:head why:@"the pull's holders move under 4 MB/s"];
+    if (route == SZFriendsRouteMethodBluetooth) { // other routes are not opened for own devices
+        for (SZFriendsPeerLink *head in [self pullOwnHeads]) {
+            [self openOwnLaneOfLink:head why:@"the pull's holders move under 4 MB/s"];
+        }
+    }
+    // The friend the file is pulled from: a lane on that route by the friends' rules (+Blocks).
+    for (SZFriendsPeerLink *head in [self pullFriendHeads]) {
+        if (head.closed || [self blocksOnLink:head] == nil) continue;
+        uint64_t serial = 0;
+        if (![self openLaneOfLink:head route:route serial:&serial]) continue;
+        if (head.pullLaneSerials == nil) head.pullLaneSerials = [NSMutableIndexSet indexSet];
+        [head.pullLaneSerials addIndex:(NSUInteger)serial];
+        [self scheduleOwnLanesPass];
     }
 }
 
@@ -190,7 +248,8 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
 - (void)traceOwnLane:(SZFriendsPeerLink *)lane what:(NSString *)what {
     SZFriendsPeerLink *head = lane.laneHead;
     NSData *device = head.channel.remoteIdentityKey;
-    NSString *who = device.length == 32
+    NSString *who = head.ownLanes == nil ? [self traceWhoOfLink:head]
+                    : device.length == 32
                         ? [@"own device " stringByAppendingString:[SZFriendsLinkHex(device) substringToIndex:8]]
                         : @"own device";
     SZFriendsHelperLog(@"lane #%llu (%@) of %@, session #%llu: %@", (unsigned long long)lane.traceID,
@@ -205,6 +264,7 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
     if (self.ownLanesPassScheduled || self.shutDown) return;
     BOOL any = NO;
     for (SZFriendsPeerLink *link in self.syncLinkTable.allValues) any |= link.ownLanes != nil && !link.closed;
+    for (SZFriendsPeerLink *link in self.links) any |= link.pullLaneSerials.count > 0 && !link.closed;
     if (!any) return;
     self.ownLanesPassScheduled = YES;
     __weak SZFriendsNearbyService *weakSelf = self;
@@ -219,14 +279,25 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
     });
 }
 
-// Lanes this side dialed to the person's devices close once no pull and no serve used them for 30 s.
+// Lanes this side dialed to the person's devices, or to a friend's for a pull, close once no pull and no serve used them
+// for 30 s (a friend's, also while no file moves by blocks in the group).
 - (void)closeIdleOwnLanes:(double)now {
     NSMutableArray<SZFriendsPeerLink *> *idle = [NSMutableArray array];
+    NSMutableArray<SZFriendsPeerLink *> *heads = [NSMutableArray array];
     for (SZFriendsPeerLink *head in self.syncLinkTable.allValues) {
-        if (head.ownLanes == nil || head.closed) continue;
+        if (head.ownLanes != nil) [heads addObject:head];
+    }
+    for (SZFriendsPeerLink *head in self.links) {
+        if (head.ownLanes == nil && head.pullLaneSerials.count > 0) [heads addObject:head];
+    }
+    for (SZFriendsPeerLink *head in heads) {
+        if (head.closed) continue;
+        BOOL own = head.ownLanes != nil;
+        BOOL transfers = !own && (head.blocks.sending.count > 0 || head.blocks.receiving.count > 0);
         for (SZFriendsPeerLink *lane in head.lanes.allObjects) {
             if (!lane.live || lane.closed || !lane.channel.isInitiator || lane.channel.localCloseReason >= 0) continue;
-            BOOL used = [self pullHoldsLink:lane] || lane.servedCopies.count > 0;
+            if (!own && ![head.pullLaneSerials containsIndex:(NSUInteger)lane.laneSerial]) continue;
+            BOOL used = transfers || [self pullHoldsLink:lane] || lane.servedCopies.count > 0;
             if (used || lane.ownLaneUsedAt <= 0) {
                 lane.ownLaneUsedAt = now;
             } else if (now - lane.ownLaneUsedAt >= SZFriendsOwnLaneIdleClose) {

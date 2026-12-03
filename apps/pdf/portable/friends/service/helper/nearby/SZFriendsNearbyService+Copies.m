@@ -10,6 +10,7 @@
 #import <sys/stat.h>
 #import <unistd.h>
 
+#import "service/helper/nearby/SZFriendsNearbyDevices.h"
 #import "service/helper/nearby/SZFriendsNearbyInternal.h"
 #import "service/sync/SZFriendsAgain.h"
 #import "service/sync/SZFriendsSync.h"
@@ -74,6 +75,36 @@ static double SZFriendsCopyNow(void) {
     return (double)clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9;
 }
 
+// Test homes only (SZFRIENDS_STATE_DIR set): SZFRIENDS_TEST_ROUTE_RATES ("lan=25000,bluetooth=90000"), the bytes per
+// second copies are served at on each route, as the Rust helper's test homes write at, so a lane beside a slow route
+// can be measured on one Mac. tools/release.sh refuses to run with any SZFRIENDS_TEST_* variable set; 0 otherwise.
+static double SZFriendsCopyTestRate(SZFriendsRouteMethod route) {
+    static NSDictionary<NSNumber *, NSNumber *> *rates;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSDictionary<NSString *, NSString *> *env = NSProcessInfo.processInfo.environment;
+        NSMutableDictionary<NSNumber *, NSNumber *> *found = [NSMutableDictionary dictionary];
+        NSDictionary<NSString *, NSNumber *> *names = @{
+            @"lan" : @(SZFriendsRouteMethodLAN),
+            @"p2p_wifi" : @(SZFriendsRouteMethodPeerToPeerWiFi),
+            @"bluetooth" : @(SZFriendsRouteMethodBluetooth),
+            @"internet" : @(SZFriendsRouteMethodInternet),
+            @"relay" : @(SZFriendsRouteMethodRelay),
+        };
+        NSString *text = env[@"SZFRIENDS_STATE_DIR"] != nil ? env[@"SZFRIENDS_TEST_ROUTE_RATES"] : nil;
+        for (NSString *pair in [text ?: @"" componentsSeparatedByString:@","]) {
+            NSArray<NSString *> *parts = [pair componentsSeparatedByString:@"="];
+            NSNumber *named = parts.count == 2 ? names[[parts[0] stringByTrimmingCharactersInSet:
+                                                                   NSCharacterSet.whitespaceCharacterSet]]
+                                               : nil;
+            if (named != nil && parts[1].doubleValue > 0) found[named] = @(parts[1].doubleValue);
+        }
+        if (found.count > 0) SZFriendsHelperLog(@"test home: copies served at %@ bytes/s by route", text);
+        rates = found;
+    });
+    return rates[@(route)].doubleValue;
+}
+
 @implementation SZFriendsNearbyService (Copies)
 
 // The sync exchange a copy served on this link belongs to: its own, or on a lane with one of our devices (+OwnLanes)
@@ -93,6 +124,52 @@ static double SZFriendsCopyNow(void) {
         [strongLink.channel sendFrame:[SZFriendsFrame frameWithType:SZFriendsFrameTypeSync
                                                              fields:@{@(SZFriendsFieldSync) : message}]];
     };
+}
+
+// The Get again exchange a copy served on this link belongs to: its own, or on a lane of a friend's group (+OwnLanes)
+// its first session's, whose one-file-at-a-time slot it takes.
+- (nullable SZFriendsAgainExchange *)againExchangeServingOnLink:(SZFriendsPeerLink *)link {
+    if (link.againExchange != nil || !link.lane) return link.againExchange;
+    SZFriendsPeerLink *head = link.laneHead;
+    return head != nil && head.ownLanes == nil && !head.closed ? [self againExchangeForLink:head] : nil;
+}
+
+// AGAIN NONE on this link itself (a lane has no exchange of its own).
+- (void)sendAgainNone:(NSString *)transferID reason:(SZFriendsAgainAnswer)reason onLink:(SZFriendsPeerLink *)link {
+    NSData *wire = SZFriendsLinkBytesFromHex(transferID);
+    if (wire.length != 16 || link.closed) return;
+    NSMutableData *none = [NSMutableData dataWithBytes:(uint8_t[]){3} length:1];
+    [none appendData:wire];
+    uint8_t byte = reason;
+    [none appendBytes:&byte length:1];
+    [link.channel sendFrame:[SZFriendsFrame frameWithType:SZFriendsFrameTypeAgain fields:@{@(SZFriendsFieldAgain) : none}]];
+}
+
+- (void)lane:(SZFriendsPeerLink *)lane againWantBlocks:(NSString *)transferID shift:(uint8_t)shift ranges:(NSData *)ranges {
+    SZFriendsAgainExchange *exchange = [self againExchangeServingOnLink:lane];
+    if (exchange == nil) return;
+    uint64_t size = 0;
+    SZFriendsAgainAnswer answer = SZFriendsAgainAnswerNotHere;
+    NSString *path = [exchange beginServingBlocks:transferID size:&size answer:&answer];
+    BOOL served = path != nil && [self serveCopyOnLink:lane transfer:transferID path:path size:size shift:shift
+                                                ranges:ranges sync:NO];
+    if (!served) {
+        [self sendAgainNone:transferID reason:path != nil ? SZFriendsAgainAnswerNotHere : answer onLink:lane];
+    } else if (((SZFriendsCopyServe *)lane.servedCopies[transferID]).asks == 1) {
+        [self traceOwnLane:lane what:@"serves the blocks asked there"];
+    }
+}
+
+// Whether a friend's group (the first session and its lanes) still serves this file by blocks elsewhere than `link`.
+- (BOOL)groupOfLink:(SZFriendsPeerLink *)link servesElsewhere:(NSString *)transferID {
+    SZFriendsPeerLink *head = link.lane ? link.laneHead : link;
+    if (head == nil) return NO;
+    NSMutableArray<SZFriendsPeerLink *> *members = [NSMutableArray arrayWithObject:head];
+    [members addObjectsFromArray:head.lanes.allObjects];
+    for (SZFriendsPeerLink *member in members) {
+        if (member != link && !member.closed && member.servedCopies[transferID] != nil) return YES;
+    }
+    return NO;
 }
 
 // One line for helper.log about a copy served by blocks: who, how long, what went and what came back.
@@ -212,7 +289,10 @@ static double SZFriendsCopyNow(void) {
     if (served == nil) return;
     // A copy to another of our computers: the You row stops saying it is being copied from here.
     if (served.sync) [[self syncExchangeServingOnLink:link] finishedServing:transferID];
-    else [link.againExchange finishedServing:transferID];
+    // A lane and its session may serve the same file: the slot is free once neither does.
+    else if (![self groupOfLink:link servesElsewhere:transferID]) {
+        [[self againExchangeServingOnLink:link] finishedServing:transferID];
+    }
 }
 
 // Writes completing on the link pump the copies (after whatever else listens), and a tick does while any is served.
@@ -264,10 +344,13 @@ static double SZFriendsCopyNow(void) {
         if (now - served.loggedAt >= 2) [self logServe:served transfer:transferID link:link what:@"runs"];
         while (link.channel.queuedBulkFrames < SZFriendsCopyBulkDepth) {
             NSUInteger partLength = serve.nextPartLength;
+            double rate = partLength > 0 ? SZFriendsCopyTestRate(link.raceRoute) : 0;
+            if (rate > 0 && [self paceCopiesOnLink:link bytes:partLength rate:rate]) return;
             SZFriendsFrame *part = [serve nextPart];
             if (part != nil) {
                 if (![link.channel sendFrame:part]) return;
                 served.bytesSent += partLength;
+                if (rate > 0) link.paceBytes += partLength;
                 continue;
             }
             uint32_t block = 0;
@@ -283,11 +366,30 @@ static double SZFriendsCopyNow(void) {
                 void (^lane)(NSData *) = served.sync ? [self syncSendOnLane:link] : nil;
                 if (lane) [[self syncExchangeServingOnLink:link] sendNone:transferID via:lane];
                 else if (served.sync) [link.syncExchange sendNone:transferID];
-                else [link.againExchange sendNone:transferID reason:SZFriendsAgainAnswerNotHere];
+                else [self sendAgainNone:transferID reason:SZFriendsAgainAnswerNotHere onLink:link];
                 break;
             }
         }
     }
+}
+
+// A test home's rate (SZFriendsCopyTestRate): YES holds the part back, and the copies are pumped again when it is due.
+- (BOOL)paceCopiesOnLink:(SZFriendsPeerLink *)link bytes:(NSUInteger)bytes rate:(double)rate {
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (link.paceStart == 0) link.paceStart = now;
+    double due = (double)(link.paceBytes + bytes) / rate - (now - link.paceStart);
+    if (due <= 0) return NO;
+    if (!link.pumpScheduled) {
+        link.pumpScheduled = YES;
+        __weak SZFriendsNearbyService *weakSelf = self;
+        __weak SZFriendsPeerLink *weakLink = link;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(due * NSEC_PER_SEC)), self.queue, ^{
+            SZFriendsPeerLink *strongLink = weakLink;
+            strongLink.pumpScheduled = NO;
+            if (strongLink != nil) [weakSelf pumpCopiesOnLink:strongLink];
+        });
+    }
+    return YES;
 }
 
 - (BOOL)link:(SZFriendsPeerLink *)link receivedCopyFrame:(SZFriendsFrame *)frame {

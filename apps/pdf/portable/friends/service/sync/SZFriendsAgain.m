@@ -387,18 +387,24 @@ static NSMutableData *SZFriendsAgainHead(SZFriendsAgainMessage type, NSData *ide
 }
 
 - (nullable NSString *)beginServingBlocks:(NSString *)transferID size:(uint64_t *)size {
+    SZFriendsAgainAnswer answer = SZFriendsAgainAnswerNotHere;
+    NSString *path = [self beginServingBlocks:transferID size:size answer:&answer];
+    if (path == nil) [self sendNone:transferID reason:answer];
+    return path;
+}
+
+- (nullable NSString *)beginServingBlocks:(NSString *)transferID
+                                     size:(uint64_t *)size
+                                   answer:(SZFriendsAgainAnswer *)answer {
     BOOL busy = _servingID != nil && ![_servingID isEqualToString:transferID] && !_servingDone &&
                 [[NSDate date] timeIntervalSinceDate:_servingAt] < SZFriendsAgainOneAtATime;
     if (busy) {
-        [self sendNone:transferID reason:SZFriendsAgainAnswerNotNow];
+        *answer = SZFriendsAgainAnswerNotNow;
         return nil;
     }
-    SZFriendsAgainAnswer answer = SZFriendsAgainAnswerNotHere;
-    NSString *path = self.servePath ? self.servePath(transferID, size, &answer) : nil;
-    if (path == nil) {
-        [self sendNone:transferID reason:answer];
-        return nil;
-    }
+    *answer = SZFriendsAgainAnswerNotHere;
+    NSString *path = self.servePath ? self.servePath(transferID, size, answer) : nil;
+    if (path == nil) return nil;
     _servingID = transferID;
     _servingAt = [NSDate date];
     _servingDone = NO;
