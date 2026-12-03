@@ -483,9 +483,11 @@ static BOOL SZFriendsEndWasSupersededByPeer(NSError *error) {
             }
         }
     }
-    // The friend superseded this session and nothing here replaces it: it kept one with another of our computers.
-    if (conversationID != nil && link.live && !link.probe && SZFriendsEndWasSupersededByPeer(error) &&
-        [self liveLinkForConversation:conversationID] == nil) {
+    // The friend superseded this session and nothing here replaces it: it kept one with another of our computers. So
+    // did they when it never carried the conversation here: a session with another of their devices does, and this
+    // one reached a device of theirs that keeps its own with us. Dialing again at once was closed again at once.
+    BOOL replaced = [self liveLinkForConversation:conversationID] != nil && wasActive;
+    if (conversationID != nil && link.live && !link.probe && SZFriendsEndWasSupersededByPeer(error) && !replaced) {
         [self noteSessionKeptElsewhereForConversation:conversationID];
     }
     // What this link had in flight is Queued again: the session carrying the conversation now sends it (the

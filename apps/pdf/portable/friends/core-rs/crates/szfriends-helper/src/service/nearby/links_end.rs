@@ -83,9 +83,13 @@ impl State {
                 }
             }
             // The friend superseded this session and nothing here replaces it: it kept one with another of our devices.
+            // So did they when it never carried the conversation here: a session with another of their devices does
+            // (a phone of theirs over Bluetooth), and this one reached a device of theirs that keeps its own with us.
+            // Dialing again at once was closed again at once, some twenty times a second.
             let superseded_by_peer =
                 matches!(&error, Some(SessionError::PeerClosed(reason)) if *reason == CloseReason::Superseded as u8);
-            if superseded_by_peer && meta.live && !meta.probe && self.sessions.live_for(conversation).is_none() {
+            let replaced = self.sessions.live_for(conversation).is_some() && was_adopted;
+            if superseded_by_peer && meta.live && !meta.probe && !replaced {
                 self.note_session_kept_elsewhere(conversation);
             }
             self.deliver_to(conversation);
