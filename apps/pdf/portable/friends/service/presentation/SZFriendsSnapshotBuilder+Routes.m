@@ -2,8 +2,8 @@
 // the words about things still waiting to go (PROTOCOL.md § Shared objects, Route).
 //
 // The reader wants to know whether their message can reach the friend now. A live session answers it by its route
-// ("Nearby, over Bluetooth LE", "Online, direct", "Online, through the Friends relay"), joined by every other way the
-// friend is seen nearby ("Nearby, on your network and over Bluetooth LE"); without one, a helper that reaches
+// ("Nearby, over Bluetooth", "Online, direct", "Online, through the Friends relay"), joined by every other way the
+// friend is seen nearby ("Nearby, on your network and over Bluetooth"); without one, a helper that reaches
 // friends online also says whether it is trying ("Connecting to Mei…") or tried and failed ("Couldn’t connect just
 // now").
 // An M1 helper never says anything about online: its friends are reached nearby only, and the words say so.
@@ -36,9 +36,9 @@
 }
 
 // Every way someone can be reached right now, not only the one their session took: a friend on the same Wi-Fi with
-// Bluetooth on reads "Nearby, on your network and over Bluetooth LE". The ways nearby (`found`, as Nearby finds them)
+// Bluetooth on reads "Nearby, on your network and over Bluetooth". The ways nearby (`found`, as Nearby finds them)
 // come in the order Nearby lists them, whichever carries the session; a session online keeps its words and adds them
-// after ("Online, direct, and nearby over Bluetooth LE"). With nothing more than the session's own way, its words alone.
+// after ("Online, direct, and nearby over Bluetooth"). With nothing more than the session's own way, its words alone.
 - (NSString *)liveRouteLabelForMethod:(SZFriendsRouteMethod)method
                                online:(BOOL)online
                                 found:(nullable NSArray<NSNumber *> *)found {

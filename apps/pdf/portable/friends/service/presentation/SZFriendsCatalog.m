@@ -134,13 +134,13 @@ static NSDictionary<NSString *, NSString *> *CoreEntries(void) {
         // Routes and estimates
         @"route.lan" : @"Nearby, on your network",
         @"route.p2p_wifi" : @"Nearby, over direct Wi-Fi",
-        @"route.bluetooth" : @"Nearby, over Bluetooth LE",
+        @"route.bluetooth" : @"Nearby, over Bluetooth",
         @"route.local" : @"Nearby",
         // Every way a friend nearby can be reached right now, when there is more than one: "Nearby, on your network and
-        // over Bluetooth LE"; after a session online, "Online, direct, and nearby over Bluetooth LE".
+        // over Bluetooth"; after a session online, "Online, direct, and nearby over Bluetooth".
         @"route.way.lan" : @"on your network",
         @"route.way.p2p_wifi" : @"over direct Wi-Fi",
-        @"route.way.bluetooth" : @"over Bluetooth LE",
+        @"route.way.bluetooth" : @"over Bluetooth",
         @"route.nearby.ways" : @"Nearby, {ways}",
         @"route.online.nearby" : @"{route}, and nearby {ways}",
         @"route.online" : @"Online",
@@ -154,7 +154,7 @@ static NSDictionary<NSString *, NSString *> *CoreEntries(void) {
         @"route.connecting" : @"Connecting to {first}…",
         // They answered, but every way failed, the relay included; things keep waiting (composer.note.unreachable).
         @"route.unreachable" : @"Couldn’t connect just now",
-        @"estimate.bluetooth" : @"Over Bluetooth LE",
+        @"estimate.bluetooth" : @"Over Bluetooth",
         @"estimate.relay" : @"Through the Friends relay",
         @"estimate.with_time" : @"{route}, {duration}",
 
@@ -332,7 +332,7 @@ static NSDictionary<NSString *, NSString *> *CoreEntries(void) {
         // How someone nearby was found (nearby.found): the methods that see them, joined.
         @"found.lan" : @"Local network",
         @"found.p2p_wifi" : @"Direct Wi-Fi",
-        @"found.bluetooth" : @"Bluetooth LE",
+        @"found.bluetooth" : @"Bluetooth",
         @"found.join" : @"{first} and {second}",
         @"found.join3" : @"{first}, {second} and {third}",
         @"found.spoken" : @"Found over {methods}",

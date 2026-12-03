@@ -62,9 +62,9 @@ impl SnapshotBuilder {
     }
 
     /// Every way someone can be reached right now, not only the one their session took: a friend on the same Wi-Fi
-    /// with Bluetooth on reads "Nearby, on your network and over Bluetooth LE". The ways nearby (`found`, as Nearby
+    /// with Bluetooth on reads "Nearby, on your network and over Bluetooth". The ways nearby (`found`, as Nearby
     /// finds them) come in the order Nearby lists them, whichever carries the session; a session online keeps its
-    /// words and adds them after ("Online, direct, and nearby over Bluetooth LE"). With nothing more than the
+    /// words and adds them after ("Online, direct, and nearby over Bluetooth"). With nothing more than the
     /// session's own way, its words alone.
     fn live_route_label(&self, method: RouteMethod, online: bool, found: &[RouteMethod]) -> String {
         let s = &self.strings;

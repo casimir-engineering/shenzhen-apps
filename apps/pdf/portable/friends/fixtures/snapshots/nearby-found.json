@@ -37,10 +37,10 @@
             "lan",
             "bluetooth"
           ],
-          "label": "Local network and Bluetooth LE"
+          "label": "Local network and Bluetooth"
         },
         "nearby_id": null,
-        "accessibility_label": "Kenji Sato, friend, on your network, Found over Local network and Bluetooth LE"
+        "accessibility_label": "Kenji Sato, friend, on your network, Found over Local network and Bluetooth"
       },
       {
         "avatar": {
@@ -63,10 +63,10 @@
           "methods": [
             "bluetooth"
           ],
-          "label": "Bluetooth LE"
+          "label": "Bluetooth"
         },
         "nearby_id": "n_7c1e",
-        "accessibility_label": "Lena Weber, visible now, Found over Bluetooth LE"
+        "accessibility_label": "Lena Weber, visible now, Found over Bluetooth"
       },
       {
         "avatar": {
@@ -113,10 +113,10 @@
             "p2p_wifi",
             "bluetooth"
           ],
-          "label": "Local network, Direct Wi-Fi and Bluetooth LE"
+          "label": "Local network, Direct Wi-Fi and Bluetooth"
         },
         "nearby_id": "n_9d44",
-        "accessibility_label": "coral‑lagoon, no name set, Found over Local network, Direct Wi-Fi and Bluetooth LE"
+        "accessibility_label": "coral‑lagoon, no name set, Found over Local network, Direct Wi-Fi and Bluetooth"
       }
     ],
     "footer": {
