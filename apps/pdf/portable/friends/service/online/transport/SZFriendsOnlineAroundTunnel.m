@@ -80,7 +80,45 @@ static const NSUInteger kNetworksMax = 32;
     }
 }
 
+- (void)peerInsideTunnelOnNetwork:(NSString *)network {
+    @synchronized(self) {
+        SZFriendsOnlineTunnelChoice *choice = _choices[network];
+        if (choice == nil) {
+            choice = [SZFriendsOnlineTunnelChoice new];
+            _choices[network] = choice;
+            [_order addObject:network];
+            if (_order.count > kNetworksMax) {
+                [_choices removeObjectForKey:_order.firstObject];
+                [_order removeObjectAtIndex:0];
+            }
+        }
+        choice.around = NO;
+        choice.confirmed = NO;
+        choice.failures = 0;
+    }
+}
+
 @end
+
+BOOL SZFriendsOnlineAddressInsideTunnel(NSString *address, NSString *tunnel) {
+    struct in_addr peer;
+    struct ifaddrs *list = NULL;
+    if (tunnel == nil || inet_pton(AF_INET, address.UTF8String, &peer) != 1 || getifaddrs(&list) != 0) return NO;
+    BOOL inside = NO;
+    for (const struct ifaddrs *entry = list; entry != NULL && !inside; entry = entry->ifa_next) {
+        if (entry->ifa_addr == NULL || entry->ifa_netmask == NULL || entry->ifa_addr->sa_family != AF_INET ||
+            entry->ifa_name == NULL || strcmp(entry->ifa_name, tunnel.UTF8String) != 0) {
+            continue;
+        }
+        uint32_t own = ntohl(((const struct sockaddr_in *)(const void *)entry->ifa_addr)->sin_addr.s_addr);
+        uint32_t mask = ntohl(((const struct sockaddr_in *)(const void *)entry->ifa_netmask)->sin_addr.s_addr);
+        if (mask == 0xffffffffu) mask = 0xffffff00u;
+        uint32_t other = ntohl(peer.s_addr);
+        inside = other != own && (other & mask) == (own & mask);
+    }
+    freeifaddrs(list);
+    return inside;
+}
 
 NSString *SZFriendsOnlineTunnelNetwork(NSString *around, const char *tunnel) {
     struct ifaddrs *list = NULL;

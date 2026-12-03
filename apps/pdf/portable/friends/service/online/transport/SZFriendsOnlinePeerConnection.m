@@ -100,7 +100,11 @@ static const char kChannelLabel[] = "szfriends";
         BOOL goesAround = self.tunnelNetwork == nil ||
                           [[SZFriendsOnlineTunnelMemory sharedMemory] goesAroundOnNetwork:self.tunnelNetwork];
         self.aroundInterface = goesAround ? around : nil;
-        if (self.aroundInterface != nil) stackBind = [@"%" stringByAppendingString:self.aroundInterface];
+        if (self.aroundInterface != nil) {
+            stackBind = [@"%" stringByAppendingString:self.aroundInterface];
+            SZFriendsOnlineDefaultRoutes routes = SZFriendsOnlineReadDefaultRoutes();
+            self.tunnelInterface = routes.ipv4[0] ? @(routes.ipv4) : nil;
+        }
     }
     const char *kindName = _kind == SZFriendsOnlineConnectionDirect           ? "direct"
                            : _kind == SZFriendsOnlineConnectionProbeHandover ? "probe handover"
@@ -255,7 +259,35 @@ static const char kChannelLabel[] = "szfriends";
     [self logLine:[NSString stringWithFormat:@"trying their %@", SZFriendsOnlineCandidateSummary(candidate)]];
     self.remoteCandidates[candidate.endpoint] = candidate;
     self.remoteTechniques[candidate.endpoint] = @(technique);
+    if (!candidate.tcp) [self checkPeerInsideTunnel:candidate];
     return YES;
+}
+
+// A friend on the same VPN as this Mac (Raph's phone and Mac both on one AmneziaWG server, 2026-12-03): their host
+// address is inside the tunnel's network, which a socket kept around the tunnel never reaches, so that connection
+// waited out the whole direct phase (40 s) before the next one went through the VPN. Now, unless a pair connects
+// within kPeerInsideTunnelGrace, it ends at once and the next connection on this network follows the default route.
+static const NSTimeInterval kPeerInsideTunnelGrace = 5;
+
+- (void)checkPeerInsideTunnel:(SZFriendsOnlineCandidate *)candidate {
+    if (self.aroundInterface == nil || self.tunnelNetwork == nil || self.peerInsideTunnel || self.iceConnected ||
+        candidate.ipv6 || candidate.type != SZFriendsOnlineCandidateHost ||
+        !SZFriendsOnlineAddressInsideTunnel(candidate.address, self.tunnelInterface)) {
+        return;
+    }
+    self.peerInsideTunnel = YES;
+    [self logLine:[NSString stringWithFormat:@"their host IPv4 is inside %@, out of reach around it", self.tunnelInterface]];
+    __weak SZFriendsOnlinePeerConnection *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kPeerInsideTunnelGrace * NSEC_PER_SEC)), self.queue, ^{
+        SZFriendsOnlinePeerConnection *connection = weakSelf;
+        if (connection == nil || connection.closed || connection.iceConnected) return;
+        connection.tunnelOutcomeNoted = YES;
+        [[SZFriendsOnlineTunnelMemory sharedMemory] peerInsideTunnelOnNetwork:connection.tunnelNetwork];
+        NSError *error = SZFriendsOnlineMakeError(SZFriendsOnlineErrorConnectivityFailed,
+                                                  @"their address is inside the VPN: the next connection goes through it");
+        [connection logLine:[NSString stringWithFormat:@"ended: %@", error.localizedDescription]];
+        [connection failWithError:error];
+    });
 }
 
 - (void)remoteCandidatesDidEnd {
