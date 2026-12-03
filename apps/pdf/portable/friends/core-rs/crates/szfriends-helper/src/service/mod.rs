@@ -56,6 +56,7 @@ mod room;
 pub mod seed;
 mod serving;
 mod sessions;
+mod shown_files;
 mod tcp_health;
 mod test_routes;
 mod transfers;
@@ -379,6 +380,8 @@ pub(crate) struct State {
     pub pulls: pulls::PullArea,
     /// System notifications: what was seen, focus, this device's switches, the notifier.
     pub notify: notifications::NotifyArea,
+    /// The files the open conversations show, looked at for moves and deletions (`shown_files.rs`).
+    pub shown_files: shown_files::ShownFiles,
     /// Something changed since the views were last brought up to date.
     pub dirty: bool,
     /// When the views were last brought up to date: while a copy runs every PART marks them changed, and building
@@ -448,6 +451,7 @@ fn run(mut state: State, inbox: Receiver<Input>) {
             Err(RecvTimeoutError::Disconnected) => break,
         }
         state.service_sessions();
+        state.look_at_shown_files();
         state.notify_pass(state.dirty);
         // Only while a copy moves; otherwise every change shows at once. (The 40 s stall once blamed on the throttle
         // in szfriends-interop's pulls test was the friend's Get again slot, held for a minute after a serve by

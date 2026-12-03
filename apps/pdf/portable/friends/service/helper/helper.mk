@@ -43,7 +43,7 @@ FRIENDS_HELPER_CORE_NAMES := SZFriendsStatePaths SZFriendsInstanceLock SZFriends
 	SZFriendsHelperSupport SZFriendsClientContext SZFriendsIPCConnection SZFriendsIPCServer SZFriendsHelperLifecycle
 # The dispatch layer and startup, which reach every other area through its header.
 FRIENDS_HELPER_DISPATCH_NAMES := SZFriendsHelperServices SZFriendsHelperFacts SZFriendsHelperCapabilities \
-	SZFriendsSubscriptions \
+	SZFriendsSubscriptions SZFriendsFileWatch \
 	SZFriendsIntentRouter SZFriendsIntentRouter+Profile SZFriendsIntentRouter+People SZFriendsIntentRouter+Content \
 	SZFriendsIntentRouter+History \
 	SZFriendsIntentRouter+Cancel SZFriendsIntentRouter+Mentions SZFriendsIntentRouter+Links SZFriendsHelperLinks \

@@ -179,7 +179,10 @@ int SZFriendsHelperMain(int argc, const char *_Nonnull argv[_Nonnull]) {
         server.welcomeBuilder = ^NSDictionary *(SZFriendsClientContext *client) {
             return [weakRouter welcomeForClient:client] ?: @{};
         };
-        server.onConnectionsChanged = ^(SZFriendsIPCConnection *closed) { [weakLifecycle connectionsChanged:closed]; };
+        server.onConnectionsChanged = ^(SZFriendsIPCConnection *closed) {
+            [weakLifecycle connectionsChanged:closed];
+            [weakPublisher shownViewsChanged]; // a closed client's views watch nothing
+        };
         // Nearby and the host check-in exist only with an identity and a store: an identity-unavailable helper
         // shows its reset path and contacts nobody, until Reset Friends makes a new identity or a read works again.
         BOOL (^makeNearby)(void) = ^BOOL {

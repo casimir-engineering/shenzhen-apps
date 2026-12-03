@@ -2,6 +2,9 @@
 
 #import "service/helper/SZFriendsSubscriptions.h"
 
+#import "service/helper/SZFriendsFileWatch.h"
+#import "service/helper/nearby/SZFriendsNearbyInternal.h"
+
 #import "client/szfriends_client.h"
 #import "service/helper/nearby/SZFriendsNearbyJoin.h"
 #import "service/presentation/SZFriendsPresentationDevices.h"
@@ -56,6 +59,8 @@ static const CFTimeInterval SZFriendsSnapshotInterval = 0.1;
     dispatch_source_t _midnightTimer;
     dispatch_source_t _hourlyTimer;
     BOOL _ticking;
+    SZFriendsFileWatch *_fileWatch; // made on the first conversation that shows a file
+    BOOL _watchScheduled;
 }
 
 - (instancetype)initWithServices:(SZFriendsHelperServices *)services
@@ -179,6 +184,7 @@ static const CFTimeInterval SZFriendsSnapshotInterval = 0.1;
     subscription.rev += 1;
     subscription.lastData = data;
     subscription.lastSentAt = CFAbsoluteTimeGetCurrent();
+    if ([subscription.view hasPrefix:@"conversation"]) [self shownViewsChanged];
     [connection sendFrame:@{
         @"type" : @"snapshot",
         @"subscription" : subscription.subscriptionID,
@@ -285,6 +291,62 @@ static const CFTimeInterval SZFriendsSnapshotInterval = 0.1;
     });
 }
 
+#pragma mark - Shown files
+
+- (void)shownViewsChanged {
+    if (_watchScheduled) return;
+    _watchScheduled = YES;
+    // Half a second after the views settle, never with the first snapshot: watching is no part of showing.
+    __weak SZFriendsPublisher *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), _queue, ^{
+        SZFriendsPublisher *strongSelf = weakSelf;
+        if (strongSelf == nil) return;
+        strongSelf->_watchScheduled = NO;
+        [strongSelf watchShownFiles];
+    });
+}
+
+// The paths the items of every subscribed conversation depend on: where a received file or a copy was saved, an
+// outgoing file's snapshot, and the file it was sent from.
+- (void)watchShownFiles {
+    NSMutableSet<NSString *> *transferIDs = [NSMutableSet set];
+    for (SZFriendsIPCConnection *connection in _server.connections) {
+        SZFriendsClientState *state = [self stateForConnection:connection];
+        for (SZFriendsSubscription *subscription in state.subscriptions.allValues) {
+            if (![subscription.view hasPrefix:@"conversation"]) continue;
+            id items = subscription.lastData[@"items"];
+            if (![items isKindOfClass:NSArray.class]) continue;
+            for (id item in items) {
+                id transferID = [item isKindOfClass:NSDictionary.class] ? item[@"transfer_id"] : nil;
+                if ([transferID isKindOfClass:NSString.class]) [transferIDs addObject:transferID];
+            }
+        }
+    }
+    NSMutableSet<NSString *> *paths = [NSMutableSet set];
+    for (NSString *transferID in transferIDs) {
+        SZFriendsTransferRecord *transfer = [_services.transfers transferWithID:transferID];
+        if (transfer.receivedPath.length) {
+            [paths addObject:transfer.receivedPath];
+            // A received document is its folder: that folder moving shows in the one holding it.
+            if (transfer.document != nil) [paths addObject:transfer.receivedPath.stringByDeletingLastPathComponent];
+        }
+        if (transfer.stagedPath.length) [paths addObject:transfer.stagedPath];
+        if (transfer.sourcePath.length) [paths addObject:transfer.sourcePath];
+    }
+    if (_fileWatch == nil && paths.count == 0) return;
+    if (_fileWatch == nil) {
+        __weak SZFriendsPublisher *weakSelf = self;
+        _fileWatch = [[SZFriendsFileWatch alloc] initWithQueue:_queue onChange:^{ [weakSelf shownFileChanged]; }];
+    }
+    [_fileWatch watchFilesAtPaths:paths];
+}
+
+- (void)shownFileChanged {
+    [_services.nearby scheduleSyncCapture]; // whether we hold it reaches our other devices
+    [self publishAllCoalesced];
+    [self shownViewsChanged]; // a folder that moved is looked for again
+}
+
 #pragma mark - Timers
 
 // While visible, Nearby's countdown changes every second; when the deadline passes, visibility ends on its own.
@@ -362,6 +424,7 @@ static const CFTimeInterval SZFriendsSnapshotInterval = 0.1;
 }
 
 - (void)stop {
+    [_fileWatch watchFilesAtPaths:[NSSet set]];
     if (_tickTimer != nil) dispatch_source_cancel(_tickTimer);
     if (_midnightTimer != nil) dispatch_source_cancel(_midnightTimer);
     if (_hourlyTimer != nil) dispatch_source_cancel(_hourlyTimer);

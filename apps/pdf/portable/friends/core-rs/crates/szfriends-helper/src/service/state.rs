@@ -98,6 +98,7 @@ impl State {
             again: again::AgainArea::default(),
             pulls: pulls::PullArea::default(),
             notify,
+            shown_files: Default::default(),
             dirty: false,
             views_at: None,
             stopped: None,

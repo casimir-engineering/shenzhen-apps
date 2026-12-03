@@ -64,6 +64,9 @@ extern const NSUInteger SZFriendsPreviewWindow;       // 60 items: conversation_
 // The conversations no notification is posted for now: each focus a client declared with set_focus, and every open
 // conversation of a client that does not send it (notifications.focus), so older apps stay quiet rather than noisy.
 - (NSSet<NSString *> *)focusedConversations;
+// A subscription or connection went away, or a conversation's items changed: the files watched follow what the open
+// conversations show (SZFriendsFileWatch.h), half a second later.
+- (void)shownViewsChanged;
 // The helper is going away: no more timers.
 - (void)stop;
 @end

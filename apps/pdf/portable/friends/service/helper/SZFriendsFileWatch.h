@@ -1,0 +1,24 @@
+// The folders of the files the open conversations show, watched (DISPATCH_SOURCE_TYPE_VNODE): a file received here, a
+// copy from another device, or the file one was sent from, moved, deleted or put back changes what its item says
+// ("Moved or deleted", "Here and on …", "Not here or on …") and what our other devices hear we hold, and nothing else
+// would bring the views up to date then. Internal to the helper; the Rust helper looks at the same paths once a
+// second (core-rs szfriends-helper service/shown_files.rs).
+//
+// One source per folder, not per file: entries added, removed or renamed in it, or the folder itself moved or
+// deleted. A folder that is not there is watched through its nearest existing parent, so putting it back counts.
+
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface SZFriendsFileWatch : NSObject
+// `onChange` runs on `queue`, once per burst of changes (coalesced over a quarter second).
+- (instancetype)initWithQueue:(dispatch_queue_t)queue onChange:(dispatch_block_t)onChange NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+// Watches the folders holding `paths` and nothing else: folders no longer needed are released. An empty set
+// releases every watch.
+- (void)watchFilesAtPaths:(NSSet<NSString *> *)paths;
+@property(nonatomic, readonly) NSUInteger watchedFolderCount;
+@end
+
+NS_ASSUME_NONNULL_END

@@ -394,6 +394,7 @@ static const NSUInteger SZFriendsMessageStatusMax = 16;
     SZFriendsSubscription *subscription = [self subscriptionForIntent:intent connection:connection reply:reply];
     if (subscription == nil) return;
     [[self.publisher stateForConnection:connection].subscriptions removeObjectForKey:subscription.subscriptionID];
+    [self.publisher shownViewsChanged];
     reply(@{}, nil, nil, nil);
 }
 
