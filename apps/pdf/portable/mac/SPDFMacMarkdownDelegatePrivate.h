@@ -40,6 +40,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSString*)displayNameForPathConsideringOpenTabs:(NSString*)path;
 - (void)copyPathStringToPasteboard:(NSString*)path statusMessage:(NSString*)statusMessage;
 - (void)copyTabFileToPasteboardAtIndex:(NSInteger)index;
+// Edit > Copy (SPDFMacTabFileActions.mm, -copy:): the selection, or else the document in front as its file.
+- (BOOL)hasCopyableSelection;
+- (BOOL)canCopyFrontDocument;
 - (void)selectPreviousTab:(nullable id)sender;
 - (void)selectNextTab:(nullable id)sender;
 - (void)beginOrSustainKeyboardScrollInDirection:(CGFloat)direction

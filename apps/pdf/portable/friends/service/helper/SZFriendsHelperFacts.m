@@ -47,6 +47,8 @@ SZFriendsItemFacts *SZFriendsItemFactsFromRecord(SZFriendsItemRecord *record, SZ
     facts.outboxWritten = record.outboxWritten;
     if (record.kind == SZFriendsItemKindTransfer && record.transferID != nil) {
         SZFriendsTransferRecord *transfer = [services.transfers transferWithID:record.transferID];
+        // A received file the person moved in Finder is where it is now, not missing (SZFriendsTransfers ReceivedMoves).
+        if (transfer != nil) transfer = [services.transfers followReceivedFile:transfer];
         facts.transferID = record.transferID;
         if (transfer != nil) {
             facts.fileName = transfer.fileName;

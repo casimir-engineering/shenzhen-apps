@@ -225,7 +225,9 @@ BOOL SPDFAnnotatePayloadEnabled(SPDFMacFillController* controller, id payload, N
         BOOL undo = [name isEqual:@"history.undo"];
         return undo ? (session.canUndo || [controller canUndo]) : (session.canRedo || [controller canRedo]);
     }
-    if (SPDFAnnotateNeedsSelection(name, payload) || [payload[@"id"] isEqual:SPDFAnnotateSelectedIds] ||
+    // Copy (scope auto) of a canvas or a picture with nothing selected is its whole image; a PDF page needs a selection.
+    BOOL wholeImage = [name isEqual:@"doc.copy"] && [payload[@"scope"] isEqual:@"auto"] && kind != SPDFAnnotateDocumentPDF;
+    if ((SPDFAnnotateNeedsSelection(name, payload) && !wholeImage) || [payload[@"id"] isEqual:SPDFAnnotateSelectedIds] ||
         [payload[@"ids"] isEqual:SPDFAnnotateSelectedIds]) {
         BOOL objects = [payload[@"id"] isEqual:SPDFAnnotateSelectedIds] || [payload[@"ids"] isEqual:SPDFAnnotateSelectedIds];
         NSDictionary* state = SPDFAnnotateCachedState(controller);

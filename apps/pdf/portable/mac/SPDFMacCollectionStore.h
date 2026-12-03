@@ -88,6 +88,9 @@ FOUNDATION_EXPORT NSNotificationName const SPDFCollectionStoreDidChangeNotificat
 // Disabled: none, but they are recorded, so turning Collection on later imports nothing received meanwhile.
 // Unset (no Collection is created for this), a damaged index or an unavailable location: nil, nothing recorded.
 - (nullable NSArray<NSString*>*)claimReceivedFiles:(NSDictionary<NSString*, NSNumber*>*)files;
+// Received files the person moved in Finder, at `paths` now: each entry that held one of them (the same file, no
+// longer at its old path) points at it, keeping its history. A path that has an entry already is left alone.
+- (void)followMovedReceivedPaths:(NSArray<NSString*>*)paths;
 @end
 @interface SPDFMacCollectionStore (Access)
 - (BOOL)setExcluded:(BOOL)excluded path:(NSString*)path error:(NSError**)error;

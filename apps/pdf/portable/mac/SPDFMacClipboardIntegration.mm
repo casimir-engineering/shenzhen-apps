@@ -4,8 +4,17 @@
 - (void)showError:(NSString*)message detail:(NSString*)detail;
 @end
 @implementation ShenzhenMacDelegate (SPDFMacClipboard)
+// Paste was pressed in this app, so the document it opens is meant to be seen: when another of its windows had the
+// keyboard (Settings, the assistant's chat window, a panel), the document window comes in front of it. Before, the
+// document opened behind that window and a second Cmd+V seemed needed.
+- (void)showWindowForPastedDocument {
+    if (_window && !_window.isKeyWindow) [_window makeKeyAndOrderFront:nil];
+}
 - (BOOL)pasteClipboardDocument:(NSPasteboard*)pasteboard {
-    if ([self openFilesFromPasteboard:pasteboard]) return YES;
+    if ([self openFilesFromPasteboard:pasteboard]) {
+        [self showWindowForPastedDocument];
+        return YES;
+    }
     NSData* imageData = SPDFClipboardImageData(pasteboard);
     if (!imageData) return NO;
     // Durable, app-owned sources allow normal YAML session restoration even
@@ -19,7 +28,10 @@
             dispatch_async(dispatch_get_main_queue(), ^{
                 ShenzhenMacDelegate* owner = weakSelf;
                 if (!owner) return;
-                if (path) [owner openPath:path];
+                if (path) {
+                    [owner openPath:path];
+                    [owner showWindowForPastedDocument];
+                }
                 else [owner showError:@"Could not open clipboard image" detail:error.localizedDescription];
             });
         }

@@ -13647,9 +13647,8 @@ static NSString* SPDFTranslationBatchScope(NSArray<NSDictionary*>* items, NSUInt
             [self trimmedSelectedTextForCommand].length > 0;
     if (action == @selector(showSelectionTranslationPanel:))
         return spdf_translation_selection_enabled([self translationContext]);
-    if (action == @selector(copySelection:))
-        return [self trimmedSelectedTextForCommand].length > 0 ||
-               (markdown && [self.activeMarkdownSession selectionContainsImage]);
+    if (action == @selector(copy:)) return !_presentationMode && ([self hasCopyableSelection] || [self canCopyFrontDocument]);
+    if (action == @selector(copySelection:)) return [self hasCopyableSelection];
     if (action == @selector(addComment:)) return [self canAddCommentNow];
     if (action == @selector(editComment:) || action == @selector(deleteComment:)) return [self canEditCommentForSender:menuItem];
     if (action == @selector(rotateClockwise:) || action == @selector(rotateAnticlockwise:))

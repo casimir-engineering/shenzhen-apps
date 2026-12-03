@@ -223,6 +223,10 @@ static void* kSearchHiddenContext = &kSearchHiddenContext;
     if (fileURLs.count) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:fileURLs];
 }
 
+- (void)friendsBridgeOpenInDefaultApp:(NSURL*)fileURL {
+    if (![NSWorkspace.sharedWorkspace openURL:fileURL]) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[fileURL]];
+}
+
 - (void)friendsBridgeServicesChanged:(id<SZFriendsServices>)services {
     [self friendsState].services = services;
     [self friendsAssistantAvailabilityDidChange];

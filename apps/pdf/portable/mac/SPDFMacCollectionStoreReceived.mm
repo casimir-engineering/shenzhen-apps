@@ -59,4 +59,28 @@ static const NSUInteger SPDFCollectionReceivedHandledLimit = 500;
     return claimed;
 }
 
+- (void)followMovedReceivedPaths:(NSArray<NSString*>*)paths {
+    NSMutableDictionary<NSString*, NSString*>* byIdentity = [NSMutableDictionary dictionary];
+    for (NSString* path in paths) {
+        struct stat info = {};
+        if (path.length && stat(path.fileSystemRepresentation, &info) == 0 && S_ISREG(info.st_mode))
+            byIdentity[[NSString stringWithFormat:@"%llu:%llu", (unsigned long long)info.st_dev,
+                                                  (unsigned long long)info.st_ino]] = SPDFCollectionPath(path);
+    }
+    if (!byIdentity.count || ![self isEnabled]) return;
+    NSArray<NSDictionary*>* documents = [self documents];
+    NSMutableSet<NSString*>* held = [NSMutableSet set];
+    for (NSDictionary* document in documents)
+        if (![document[@"sourceReplaced"] boolValue] && [document[@"path"] isKindOfClass:NSString.class])
+            [held addObject:document[@"path"]];
+    for (NSDictionary* document in documents) {
+        NSString* before = document[@"path"], *now = byIdentity[document[@"fileIdentity"] ?: @""];
+        if (!now || [held containsObject:now] || [document[@"sourceReplaced"] boolValue] ||
+            [document[@"excluded"] boolValue] || ![before isKindOfClass:NSString.class] ||
+            [NSFileManager.defaultManager fileExistsAtPath:before])
+            continue;
+        if ([self rebaseDocumentID:document[@"id"] toPath:now forgettingPath:before error:nil]) [held addObject:now];
+    }
+}
+
 @end

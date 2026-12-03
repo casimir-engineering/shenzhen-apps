@@ -58,10 +58,20 @@ static BOOL SPDFAnnotateTakesEdits(SPDFMacFillController* controller, SEL action
     if (kind == SPDFAnnotateDocumentNone || kind == SPDFAnnotateDocumentText) return NO;
     if (action == @selector(undo:) || action == @selector(redo:)) return YES;  // one undo stack per tab
     SPDFMacAnnotateSession* session = SPDFAnnotateCurrentSession(controller, NO);
-    // Whatever tool is chosen: a picture on the clipboard is pasted as a Picture object, and Annotate's selected
-    // objects are what Copy and Cut take (the page's text is copied with nothing of Annotate's selected).
-    if (action == @selector(paste:) && SPDFAnnotatePasteboardHasPicture(NSPasteboard.generalPasteboard)) return YES;
+    // Whatever tool is chosen: a picture on the clipboard is pasted onto a canvas or a PDF page as a Picture object.
+    // On a picture (a photo, a screenshot being marked up), Cmd+V opens what was copied as its own document, as it does
+    // everywhere else: pasting a new screenshot there is for looking at it, not for stamping it onto the last one (the
+    // context menu's Paste still puts it in). Anything that is not a picture goes to the reader, which opens it.
+    if (action == @selector(paste:))
+        return kind != SPDFAnnotateDocumentPicture && SPDFAnnotatePasteboardHasPicture(NSPasteboard.generalPasteboard);
+    // Annotate's selected objects are what Copy and Cut take (the page's text is copied with nothing of Annotate's
+    // selected).
     if ((action == @selector(copy:) || action == @selector(cut:)) && session.selectedObjects.count) return YES;
+    // Copy with nothing of Annotate's selected: a canvas or a picture copies its whole image (all its layers as they
+    // look, at full size); a PDF page leaves it to the reader, which copies the text selected or the document's file.
+    if (action == @selector(copy:) && kind == SPDFAnnotateDocumentPDF &&
+        !SPDFAnnotatePayloadEnabled(controller, @{@"op" : @"doc.copy"}, NULL))
+        return NO;
     NSString* tool = SPDFAnnotateChosenToolName(session);
     NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow",
                                               @"double_arrow", @"select", @"" ]];
