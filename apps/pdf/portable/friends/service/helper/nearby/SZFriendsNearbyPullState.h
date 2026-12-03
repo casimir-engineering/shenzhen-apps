@@ -47,6 +47,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) uint64_t loggedBytes;
 @property(nonatomic) uint32_t stalls;       // the watchdog's rounds since a holder last sent anything
 @property(nonatomic) double askedAgainAt;  // when the watchdog last asked the holders again; 0 before
+// What the friend's devices answered that could not serve it: Get again ends as gone only once every holder is out,
+// none said not now, and one said gone.
+@property(nonatomic) BOOL saidGone;
+@property(nonatomic) BOOL saidNotNow;
 @end
 
 // Monotonic seconds, the pulls' clock.

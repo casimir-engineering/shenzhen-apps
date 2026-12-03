@@ -38,9 +38,19 @@ impl State {
         match follow {
             None => {
                 holder.out = true;
-                // The friend who sent it no longer has it: Get again ends, as from one holder.
-                if holder.via == Via::Again && answer == PullAnswer::Gone {
-                    if let Origin::Again(_) = current.origin {
+                let via = holder.via;
+                if via == Via::Again {
+                    current.said_gone |= answer == PullAnswer::Gone;
+                    current.said_not_now |= answer == PullAnswer::NotNow;
+                }
+                if let Some(pull) = current.pull.as_mut() {
+                    pull.source_down(id, now);
+                }
+                if current.holders.values().all(|h| h.out) {
+                    // The friend no longer has it: Get again ends. One of their devices saying so is not enough while
+                    // another still serves it (a phone of theirs never had the file the Mac sent).
+                    let gone = current.said_gone && !current.said_not_now;
+                    if gone && matches!(current.origin, Origin::Again(_)) {
                         let _ = szfriends_core::sync::set_again_state(
                             &self.store,
                             transfer,
@@ -53,13 +63,15 @@ impl State {
                         self.reconsider_pulls();
                         return true;
                     }
-                }
-                if let Some(pull) = current.pull.as_mut() {
-                    pull.source_down(id, now);
-                }
-                if current.holders.values().all(|h| h.out) {
                     self.pull_gives_up();
                     return true;
+                }
+                if via == Via::Again && answer == PullAnswer::Gone {
+                    crate::log!(
+                        "pull {}: #{id} does not have it; {} other holders left",
+                        &transfer[..transfer.len().min(8)],
+                        current.holders.values().filter(|h| !h.out).count()
+                    );
                 }
             }
             Some((root, shift)) => {

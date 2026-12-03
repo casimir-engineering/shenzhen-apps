@@ -350,8 +350,16 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     current.heardAt = now;
     if (root == nil) {
         holder.out = YES;
-        if (!holder.sync && gone && current.again != nil) {
-            // The friend who sent it no longer has it: Get again ends, as from one holder.
+        if (!holder.sync) {
+            if (gone) current.saidGone = YES;
+            else current.saidNotNow = YES;
+        }
+        [current.pull sourceDown:holder.source now:now];
+        NSUInteger left = 0;
+        for (SZFriendsPullHolder *other in current.holders) left += !other.out;
+        if (left == 0 && current.again != nil && current.saidGone && !current.saidNotNow) {
+            // The friend no longer has it: Get again ends. One of their devices saying so is not enough while another
+            // still serves it (a phone of theirs never had the file their Mac sent).
             self.pullCurrent = nil;
             [self watchPullHolders];
             [self stopHoldersOf:current];
@@ -361,10 +369,13 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
             [self schedulePullReconsider];
             return YES;
         }
-        [current.pull sourceDown:holder.source now:now];
-        BOOL anyLeft = NO;
-        for (SZFriendsPullHolder *other in current.holders) anyLeft |= !other.out;
-        if (!anyLeft) [self pullGivesUp];
+        if (left == 0) {
+            [self pullGivesUp];
+        } else if (!holder.sync && gone) {
+            SZFriendsHelperLog(@"pull %@: a holder does not have it; %lu other holders left",
+                               [transferID substringToIndex:MIN((NSUInteger)8, transferID.length)],
+                               (unsigned long)left);
+        }
     } else {
         if (current.root == nil && [current.blockCopy followRoot:root shift:shift]) {
             current.root = root;

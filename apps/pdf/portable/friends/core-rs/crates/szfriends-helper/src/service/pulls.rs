@@ -90,6 +90,10 @@ pub struct PullCopy {
     /// The watchdog's rounds since a holder last sent anything, and when it last asked them again.
     stalls: u32,
     asked_again_at: Option<std::time::Instant>,
+    /// What the friend's devices answered that could not serve it: one said it no longer has the file, one said not
+    /// now. Get again ends as gone only once every holder is out, none said not now, and one said gone.
+    pub(crate) said_gone: bool,
+    pub(crate) said_not_now: bool,
 }
 
 /// The pull running now (one file at a time, as the requesters copy).
@@ -314,6 +318,8 @@ impl State {
             heard_at: std::time::Instant::now(),
             stalls: 0,
             asked_again_at: None,
+            said_gone: false,
+            said_not_now: false,
         });
         // A copy resumed whole (its map holds every block): nobody needs asking, and nobody would answer with the
         // PART that completes it, so without this it waited on its holders for ever.
