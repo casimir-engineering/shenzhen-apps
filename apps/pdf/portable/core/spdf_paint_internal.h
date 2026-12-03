@@ -145,6 +145,7 @@ typedef struct spdf_paint_line_params { /* pen and arrow */
     int point_count;
     spdf_paint_color color;
     float width;
+    int double_headed;        /* arrow: a head at the tail too (a distance marking) */
 } spdf_paint_line_params;
 
 /* A Fill & Sign item on a PDF page, as an object of this model (§ 5: "objects of this model as they are"). The core

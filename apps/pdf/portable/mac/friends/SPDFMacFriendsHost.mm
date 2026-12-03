@@ -120,10 +120,14 @@
 - (void)friendsOpenReceivedFileAtURL:(NSURL*)fileURL {
     struct stat st = {};
     if (!fileURL.isFileURL || stat(fileURL.fileSystemRepresentation, &st) != 0) return;
-    // Open applies only to formats ShenzhenPDF reads; anything else, and any folder, is shown in Finder instead of
-    // being handed to a reader that would fail on it.
+    // A format ShenzhenPDF reads opens in a tab. Any other file opens in the app the Mac opens it with, never in a
+    // reader that would fail on it; a folder is shown in Finder.
     if (!S_ISREG(st.st_mode) || ![_formats containsObject:fileURL.pathExtension.lowercaseString]) {
-        [_bridge friendsBridgeRevealFiles:@[fileURL]];
+        id<SPDFMacFriendsReaderBridge> bridge = _bridge;
+        if (S_ISREG(st.st_mode) && [bridge respondsToSelector:@selector(friendsBridgeOpenInDefaultApp:)])
+            [bridge friendsBridgeOpenInDefaultApp:fileURL];
+        else
+            [bridge friendsBridgeRevealFiles:@[fileURL]];
         return;
     }
     // A friend's document arrives as its folder and opens as it is; from ShenzhenPDF 26.11.3-2 it came as a .zip of

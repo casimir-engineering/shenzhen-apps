@@ -230,6 +230,7 @@ static void read_fill(spdf_paint_doc* doc, const spdf_fill_item* it, spdf_rect b
         o->u.line.point_count = it->point_count;
         o->u.line.color = spdf_paint_pdf_from_rgb(it->rgb, 3);
         o->u.line.width = it->width;
+        o->u.line.double_headed = it->kind == SPDF_FILL_ARROW && it->double_headed;
     } else {
         o = object_for(doc, layer, it->kind == SPDF_FILL_TEXT                                ? SPDF_PAINT_OBJ_FILL_TEXT
                                    : it->kind == SPDF_FILL_CHECK || it->kind == SPDF_FILL_CROSS ? SPDF_PAINT_OBJ_FILL_MARK
@@ -247,6 +248,8 @@ static void read_fill(spdf_paint_doc* doc, const spdf_fill_item* it, spdf_rect b
         char name[SPDF_PAINT_NAME_MAX];
         snprintf(name, sizeof name, "Text: %.60s", it->text);
         set_layer_name(*layer, name);
+    } else if (it->kind == SPDF_FILL_ARROW && it->double_headed) {
+        set_layer_name(*layer, "Double arrow");
     } else if ((int)it->kind >= 0 && (int)it->kind <= SPDF_FILL_ARROW) {
         set_layer_name(*layer, names[it->kind]);
     }

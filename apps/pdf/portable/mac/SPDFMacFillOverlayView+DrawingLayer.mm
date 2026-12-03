@@ -83,13 +83,15 @@ static CGPathRef SPDFFillCreateCGPath(NSBezierPath* path) {
     int count = item.pointCount;
     if (!count) return path;
     if (item.kind == SPDF_FILL_ARROW && count >= 2) {
-        spdf_fill_point head[3];
-        spdf_ink_arrow_head(p[0], p[1], (float)item.lineWidth, head);
+        spdf_fill_point head[6];
+        int n = spdf_ink_arrow_heads(p[0], p[1], (float)item.lineWidth, item.doubleHeaded, head);
         [path moveToPoint:NSMakePoint(p[0].x, p[0].y)];
         [path lineToPoint:NSMakePoint(p[1].x, p[1].y)];
-        [path moveToPoint:NSMakePoint(head[0].x, head[0].y)];
-        [path lineToPoint:NSMakePoint(head[1].x, head[1].y)];
-        [path lineToPoint:NSMakePoint(head[2].x, head[2].y)];
+        for (int i = 0; i < n; i += 3) {
+            [path moveToPoint:NSMakePoint(head[i].x, head[i].y)];
+            [path lineToPoint:NSMakePoint(head[i + 1].x, head[i + 1].y)];
+            [path lineToPoint:NSMakePoint(head[i + 2].x, head[i + 2].y)];
+        }
     } else {
         [path moveToPoint:NSMakePoint(p[0].x, p[0].y)];
         for (int i = 1; i < count; ++i) [path lineToPoint:NSMakePoint(p[i].x, p[i].y)];
@@ -152,7 +154,7 @@ static CGPathRef SPDFFillCreateCGPath(NSBezierPath* path) {
           [ring stroke];
         }];
     }
-    if (tool == SPDFFillToolArrow) return NSCursor.crosshairCursor;
+    if (SPDFFillToolIsArrow(tool)) return NSCursor.crosshairCursor;
     return NSCursor.arrowCursor;
 }
 

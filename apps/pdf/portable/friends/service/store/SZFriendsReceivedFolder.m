@@ -303,6 +303,7 @@ NSString *_Nullable SZFriendsPublishReceivedFile(NSString *staged, NSString *fil
 
 - (NSArray<SZFriendsReceivedFile *> *)receivedFilesWithLimit:(NSUInteger)limit {
     NSMutableArray<SZFriendsReceivedFile *> *files = [NSMutableArray array];
+    NSMutableArray<SZFriendsReceivedFile *> *away = [NSMutableArray array]; // not where they were saved
     [self.store performRead:^(SZFriendsStoreDB *_Nullable db) {
         // Rows whose file was moved or deleted since are skipped, so read a few more than asked.
         [db run:@"SELECT transfer_id, received_path, coalesce(received_at, updated_at), received_via FROM transfers "
@@ -312,8 +313,9 @@ NSString *_Nullable SZFriendsPublishReceivedFile(NSString *staged, NSString *fil
               row:^(sqlite3_stmt *statement) {
                   if (files.count >= limit) return;
                   NSString *path = SZFriendsColumnText(statement, 1);
+                  if (path == nil) return;
                   struct stat info;
-                  if (path == nil || lstat(path.fileSystemRepresentation, &info) != 0) return;
+                  BOOL here = lstat(path.fileSystemRepresentation, &info) == 0;
                   SZFriendsReceivedFile *file = [[SZFriendsReceivedFile alloc] init];
                   file.transferID = SZFriendsColumnText(statement, 0) ?: @"";
                   file.path = path;
@@ -322,10 +324,27 @@ NSString *_Nullable SZFriendsPublishReceivedFile(NSString *staged, NSString *fil
                   file.source = via == SZFriendsReceivedSourceLink     ? SZFriendsReceivedSourceLink
                                 : via == SZFriendsReceivedSourceDevice ? SZFriendsReceivedSourceDevice
                                                                        : SZFriendsReceivedSourceFriend;
-                  [files addObject:file];
+                  [here ? files : away addObject:file];
               }
             error:NULL];
     }];
+    // Moved in Finder: listed where it is now. Each one is remembered while it is here (ReceivedMoves).
+    for (SZFriendsReceivedFile *file in files) [self followReceivedFileWithID:file.transferID path:file.path];
+    BOOL added = NO;
+    for (SZFriendsReceivedFile *file in away) {
+        NSString *now = [self followReceivedFileWithID:file.transferID path:file.path];
+        if (!now) continue;
+        file.path = now;
+        [files addObject:file];
+        added = YES;
+    }
+    if (added) {
+        [files sortUsingComparator:^NSComparisonResult(SZFriendsReceivedFile *a, SZFriendsReceivedFile *b) {
+            NSComparisonResult order = [b.receivedAt compare:a.receivedAt];
+            return order != NSOrderedSame ? order : [a.transferID compare:b.transferID];
+        }];
+        if (files.count > limit) [files removeObjectsInRange:NSMakeRange(limit, files.count - limit)];
+    }
     return files;
 }
 

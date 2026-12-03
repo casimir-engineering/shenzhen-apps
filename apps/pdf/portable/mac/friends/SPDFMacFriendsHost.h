@@ -37,6 +37,9 @@ NS_ASSUME_NONNULL_BEGIN
 // unpacked beside it; nil for any other archive, which opens as it always has. (Documents sent now arrive as their
 // folder, and Open opens the document itself.)
 - (nullable NSString*)friendsBridgeMarkdownInReceivedArchive:(NSURL*)archiveURL;
+// A received file ShenzhenPDF does not read, clicked in a conversation: opens in the app the Mac opens it with.
+// Absent: it is shown in Finder.
+- (void)friendsBridgeOpenInDefaultApp:(NSURL*)fileURL;
 @end
 
 @interface SPDFMacFriendsHost : NSObject <SZFriendsHost>

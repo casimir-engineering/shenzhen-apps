@@ -127,6 +127,8 @@ FOUNDATION_EXPORT NSString* _Nullable SPDFAnnotateRecentPath(NSString* _Nullable
 - (BOOL)annotateRightPanelHoldsLayers;
 - (BOOL)annotateRightPanelShowsLayers;
 - (void)annotateShowLayersInRightPanel:(BOOL)show;
+- (void)prepareRightPanelShown:(BOOL)show;           // -toggleMinimap: before it shows or hides the right panel
+- (NSString*)rightPanelToggleText:(BOOL)menu;        // the View menu item's title (YES) or the button's tooltip
 - (CGFloat)persistedMinimapWidth;
 // After Done's write: the reader shows the written file, then the canvas stops covering the page.
 - (void)annotateShowWrittenPictureOfSession:(SPDFMacAnnotateSession*)session;

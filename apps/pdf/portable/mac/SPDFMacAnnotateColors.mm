@@ -220,7 +220,7 @@ static char kSPDFAnnotateColorsViewKey;
     SPDFAnnotateSend(controller, @{@"op" : @"colors.set", second ? @"color2" : @"color1" : SPDFAnnotateHex(color)}, nil);
     // Pen and Arrow draw in Color 1 once it is chosen, as well as in Fill & Sign's four colours.
     NSString* tool = SPDFAnnotateChosenToolName(SPDFAnnotateCurrentSession(controller, NO));
-    if (!second && ([tool isEqual:@"pen"] || [tool isEqual:@"arrow"]))
+    if (!second && SPDFAnnotateIsLineToolName(tool))
         SPDFAnnotateChooseTool(controller, tool, @{@"color" : SPDFAnnotateHex(color)});
 }
 

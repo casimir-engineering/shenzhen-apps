@@ -20,18 +20,34 @@ static spdf_fill_point SPDFFillPoint(NSPoint p) {
     return out;
 }
 
-// A line's points for hit tests: a pen line as drawn; an arrow's shaft and head as one path.
+// A line's points for hit tests: a pen line as drawn; an arrow's shaft and head as one path (a double arrow's tail
+// head after them, reached from its tail).
 static std::vector<spdf_fill_point> SPDFFillHitPoints(SPDFFillItem* item) {
     std::vector<spdf_fill_point> points(item.pointBytes, item.pointBytes + item.pointCount);
     if (item.kind == SPDF_FILL_ARROW && points.size() >= 2) {
-        spdf_fill_point head[3];
-        spdf_ink_arrow_head(points[0], points[1], (float)item.lineWidth, head);
+        spdf_fill_point head[6], tail = points[0];
+        int n = spdf_ink_arrow_heads(points[0], points[1], (float)item.lineWidth, item.doubleHeaded, head);
         points.resize(2);
-        points.push_back(head[0]);
-        points.push_back(head[1]);
-        points.push_back(head[2]);
+        points.insert(points.end(), head, head + 3);
+        if (n == 6) {
+            points.push_back(head[1]);  // back along the shaft to the tail, then its head
+            points.push_back(tail);
+            points.insert(points.end(), head + 3, head + 6);
+        }
     }
     return points;
+}
+
+// An arrow from ends[0] to ends[1]; a double arrow has a head at both ends.
+static SPDFFillItem* SPDFFillArrowItem(NSInteger page, const spdf_fill_point ends[2], SPDFFillRGB color, CGFloat width,
+                                       BOOL doubleHeaded) {
+    SPDFFillItem* item = [SPDFFillItem strokeOfKind:SPDF_FILL_ARROW page:page points:ends count:2 color:color
+                                              width:width];
+    if (doubleHeaded) {
+        item.doubleHeaded = YES;
+        [item updateDrawingBounds];
+    }
+    return item;
 }
 
 @implementation SPDFMacFillOverlayView (DrawingHooks)
@@ -93,11 +109,12 @@ static std::vector<spdf_fill_point> SPDFFillHitPoints(SPDFFillItem* item) {
     if (![self locateViewPoint:point page:&page pagePoint:NULL]) return YES;
     [self.controller.editor commitAndClose];
     [self.window makeFirstResponder:self];
-    if (tool != SPDFFillToolPen && tool != SPDFFillToolArrow) [self.controller writePendingStrokes];
+    if (tool != SPDFFillToolPen && !SPDFFillToolIsArrow(tool)) [self.controller writePendingStrokes];
     [self commitNudge];
     switch (tool) {
         case SPDFFillToolPen: [self trackPenFrom:point page:page]; break;
-        case SPDFFillToolArrow: [self trackArrowFrom:point page:page]; break;
+        case SPDFFillToolArrow:
+        case SPDFFillToolDoubleArrow: [self trackArrowFrom:point page:page doubleHeaded:tool == SPDFFillToolDoubleArrow]; break;
         case SPDFFillToolEraser: [self trackEraserFrom:point page:page]; break;
         default: [self trackSelectFrom:point page:page event:event]; break;
     }
@@ -163,7 +180,7 @@ static std::vector<spdf_fill_point> SPDFFillHitPoints(SPDFFillItem* item) {
     [self.controller addDrawnStrokes:strokes];
 }
 
-- (void)trackArrowFrom:(NSPoint)start page:(NSInteger)page {
+- (void)trackArrowFrom:(NSPoint)start page:(NSInteger)page doubleHeaded:(BOOL)doubleHeaded {
     SPDFMacFillDrawingStyle* style = [SPDFMacFillDrawingStyle sharedStyle];
     SPDFFillDrawingState* state = [self drawingState];
     spdf_fill_point ends[2];
@@ -175,8 +192,7 @@ static std::vector<spdf_fill_point> SPDFFillHitPoints(SPDFFillItem* item) {
         last = [self convertPoint:event.locationInWindow fromView:nil];
         ends[1] = SPDFFillPoint([self pagePointForViewPoint:last page:page]);
         if (event.modifierFlags & NSEventModifierFlagShift) ends[1] = [self snapAngleFrom:ends[0] to:ends[1] page:page];
-        state.live = [SPDFFillItem strokeOfKind:SPDF_FILL_ARROW page:page points:ends count:2 color:style.color
-                                          width:style.width];
+        state.live = SPDFFillArrowItem(page, ends, style.color, style.width, doubleHeaded);
         self.needsDisplay = YES;
         if (event.type == NSEventTypeLeftMouseUp) {
             finished = YES;
@@ -184,8 +200,7 @@ static std::vector<spdf_fill_point> SPDFFillHitPoints(SPDFFillItem* item) {
         }
     }
     if (!finished || hypot(last.x - start.x, last.y - start.y) < 4) return;
-    [self.controller addDrawnStrokes:@[ [SPDFFillItem strokeOfKind:SPDF_FILL_ARROW page:page points:ends count:2
-                                                             color:style.color width:style.width] ]];
+    [self.controller addDrawnStrokes:@[ SPDFFillArrowItem(page, ends, style.color, style.width, doubleHeaded) ]];
 }
 
 // Shift: the direction from `from` in 15 degree steps, same length, kept on the page.
@@ -250,30 +265,38 @@ static std::vector<spdf_fill_point> SPDFFillHitPoints(SPDFFillItem* item) {
 }
 
 // Parts: what the eraser leaves of one line. An arrow keeps its head on the piece that still ends at its tip, unless
-// the head itself was rubbed; every other piece is a plain pen line.
+// the head itself was rubbed; a double arrow's piece that still starts at its tail keeps that head too (alone, it stays
+// an arrow pointing back to the tail); every other piece is a plain pen line.
 - (void)erase:(SPDFFillItem*)line swath:(const std::vector<spdf_fill_point>&)swath radius:(CGFloat)radius
     originals:(NSMutableArray*)originals pieces:(NSMutableArray*)pieces {
     float reach = (float)(radius + line.lineWidth / 2);
     BOOL arrow = line.kind == SPDF_FILL_ARROW;
     int count = arrow ? MIN(2, line.pointCount) : line.pointCount;
-    BOOL headRubbed = NO;
+    BOOL both = arrow && line.doubleHeaded;
+    BOOL headRubbed = NO, tailRubbed = NO;
     if (arrow && count == 2) {
-        spdf_fill_point head[3];
-        spdf_ink_arrow_head(line.pointBytes[0], line.pointBytes[1], (float)line.lineWidth, head);
+        spdf_fill_point head[6];
+        spdf_ink_arrow_heads(line.pointBytes[0], line.pointBytes[1], (float)line.lineWidth, both, head);
         headRubbed = spdf_ink_polyline_distance(head, 3, swath.data(), (int)swath.size()) <= reach;
+        tailRubbed = both && spdf_ink_polyline_distance(head + 3, 3, swath.data(), (int)swath.size()) <= reach;
     }
     spdf_ink_runs runs;
     if (!spdf_ink_erase(line.pointBytes, count, swath.data(), (int)swath.size(), reach, (float)line.lineWidth, &runs))
         return;
-    if (runs.touched || headRubbed) {
+    if (runs.touched || headRubbed || tailRubbed) {
         [originals addObject:line];
         spdf_fill_point* p = runs.points;
         for (int i = 0; i < runs.run_count; p += runs.run_lengths[i], ++i) {
-            BOOL keepsHead = arrow && !headRubbed && i == runs.run_count - 1 && runs.last_run_keeps_end;
+            BOOL keepsTip = arrow && !headRubbed && i == runs.run_count - 1 && runs.last_run_keeps_end;
+            BOOL keepsTail = both && !tailRubbed && i == 0 && runs.first_run_keeps_start;
             spdf_fill_point shaft[2] = {p[0], p[runs.run_lengths[i] - 1]};
-            int n = keepsHead ? 2 : spdf_ink_simplify(p, runs.run_lengths[i], 0.05f);
-            [pieces addObject:[SPDFFillItem strokeOfKind:keepsHead ? SPDF_FILL_ARROW : SPDF_FILL_PEN page:line.page
-                                                  points:keepsHead ? shaft : p count:n color:line.color
+            if (keepsTail && !keepsTip) std::swap(shaft[0], shaft[1]);
+            if (keepsTip || keepsTail) {
+                [pieces addObject:SPDFFillArrowItem(line.page, shaft, line.color, line.lineWidth, keepsTip && keepsTail)];
+                continue;
+            }
+            int n = spdf_ink_simplify(p, runs.run_lengths[i], 0.05f);
+            [pieces addObject:[SPDFFillItem strokeOfKind:SPDF_FILL_PEN page:line.page points:p count:n color:line.color
                                                    width:line.lineWidth]];
         }
     }

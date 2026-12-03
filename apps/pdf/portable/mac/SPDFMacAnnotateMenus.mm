@@ -58,12 +58,23 @@ static BOOL SPDFAnnotateTakesEdits(SPDFMacFillController* controller, SEL action
     if (kind == SPDFAnnotateDocumentNone || kind == SPDFAnnotateDocumentText) return NO;
     if (action == @selector(undo:) || action == @selector(redo:)) return YES;  // one undo stack per tab
     SPDFMacAnnotateSession* session = SPDFAnnotateCurrentSession(controller, NO);
-    // Whatever tool is chosen: a picture on the clipboard is pasted as a Picture object, and Annotate's selected
-    // objects are what Copy and Cut take (the page's text is copied with nothing of Annotate's selected).
-    if (action == @selector(paste:) && SPDFAnnotatePasteboardHasPicture(NSPasteboard.generalPasteboard)) return YES;
+    // Whatever tool is chosen: a picture on the clipboard is pasted onto a canvas or a PDF page as a Picture object.
+    // On a picture (a photo, a screenshot being marked up), Cmd+V opens what was copied as its own document, as it does
+    // everywhere else: pasting a new screenshot there is for looking at it, not for stamping it onto the last one (the
+    // context menu's Paste still puts it in). Anything that is not a picture goes to the reader, which opens it.
+    if (action == @selector(paste:))
+        return kind != SPDFAnnotateDocumentPicture && SPDFAnnotatePasteboardHasPicture(NSPasteboard.generalPasteboard);
+    // Annotate's selected objects are what Copy and Cut take (the page's text is copied with nothing of Annotate's
+    // selected).
     if ((action == @selector(copy:) || action == @selector(cut:)) && session.selectedObjects.count) return YES;
+    // Copy with nothing of Annotate's selected: a canvas or a picture copies its whole image (all its layers as they
+    // look, at full size); a PDF page leaves it to the reader, which copies the text selected or the document's file.
+    if (action == @selector(copy:) && kind == SPDFAnnotateDocumentPDF &&
+        !SPDFAnnotatePayloadEnabled(controller, @{@"op" : @"doc.copy"}, NULL))
+        return NO;
     NSString* tool = SPDFAnnotateChosenToolName(session);
-    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow", @"select", @"" ]];
+    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow",
+                                              @"double_arrow", @"select", @"" ]];
     return kind != SPDFAnnotateDocumentPDF || ![fillTools containsObject:tool];
 }
 
@@ -272,8 +283,8 @@ static void SPDFAnnotateStepSize(SPDFMacFillController* c, NSString* tool, NSInt
     double scale = SPDFAnnotateSizeScale(SPDFAnnotateCurrentSession(c, NO)), low = 0, high = 0;
     if (!SPDFAnnotateSizeRange(tool, scale, &low, &high)) return;  // a tool without a size
     double size = SPDFAnnotateToolSize(tool, scale);
-    double next = size + step * MAX(1.0, round(scale));
-    next = MIN(high, MAX(low, scale > 1 ? round(next) : next));
+    double by = SPDFAnnotateSizeStep(tool, scale), next = size + step * by;
+    next = MIN(high, MAX(low, by > 1 ? round(next) : next));
     if (next == size) return;
     SPDFAnnotateChooseTool(c, tool, SPDFAnnotateSizeOptions(tool, next, scale));
 }
@@ -322,7 +333,8 @@ BOOL SPDFAnnotateHandleKey(NSEvent* event, SPDFMacFillController* controller) {
     SPDFMacAnnotateSession* session = SPDFAnnotateCurrentSession(controller, YES);
     NSString* tool = SPDFAnnotateChosenToolName(session);
     BOOL pdf = kind == SPDFAnnotateDocumentPDF;
-    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow", @"select" ]];
+    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow",
+                                              @"double_arrow", @"select" ]];
     BOOL shift = NO;
     NSString* letter = SPDFAnnotateKeyLetter(event, &shift);
     if (!letter) return !(pdf && [fillTools containsObject:tool]) && SPDFAnnotateSelectionKey(event, controller, tool);
@@ -331,7 +343,7 @@ BOOL SPDFAnnotateHandleKey(NSEvent* event, SPDFMacFillController* controller) {
     NSDictionary* options = nil;
     switch (k) {
         case 'p': next = @"pen"; break;
-        case 'a': next = @"arrow"; break;
+        case 'a': next = shift ? @"double_arrow" : @"arrow"; break;
         case 'n': next = @"pencil"; break;
         case 'f': next = @"fill"; break;
         case 'i': next = @"color_picker"; break;

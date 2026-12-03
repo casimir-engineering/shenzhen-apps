@@ -446,9 +446,11 @@ static const CGFloat kSPDFMarkdownCanvasInset = 24.0;
 }
 
 - (void)copy:(id)sender {
-    (void)sender;
     if (!_selectedRange.length || NSMaxRange(_selectedRange) > _attributedString.length) {
-        NSBeep();
+        // Nothing selected: the reader copies the document itself.
+        id reader = self.reader;
+        if ([reader respondsToSelector:@selector(copy:)]) [reader copy:sender];
+        else NSBeep();
         return;
     }
     if (self.reader) {

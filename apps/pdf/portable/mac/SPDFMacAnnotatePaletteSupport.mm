@@ -73,6 +73,8 @@ NSArray<SPDFAnnotateEntry*>* SPDFAnnotateTools(void) {
         tools = SPDFAnnotateTable(@[
             @[ @"pen", @"Pen", @"pencil.tip", @"P", @"Draws a line you can move or change later." ],
             @[ @"arrow", @"Arrow", @"arrow.up.right", @"A", @"Drag from the tail to the tip." ],
+            @[ @"double_arrow", @"Double arrow", @"spdf.doublearrow", @"⇧A",
+               @"Marks a distance: drag from one end to the other." ],
             @[ @"pencil", @"Pencil", @"pencil", @"N", @"Draws thin, hard-edged lines." ],
             @[ @"fill", @"Fill", @"spdf.paintbucket", @"F", @"Click inside a shape or an outline you drew to fill it with Color 1. "
                                                              @"Right-click: Color 2." ],
@@ -205,6 +207,7 @@ NSString* SPDFAnnotateChosenToolName(SPDFMacAnnotateSession* session) {
         case SPDFAnnotateToolFreeformSelect: return @"freeform_select";
         case SPDFAnnotateToolPen: return @"pen";
         case SPDFAnnotateToolArrow: return @"arrow";
+        case SPDFAnnotateToolDoubleArrow: return @"double_arrow";
         case SPDFAnnotateToolPencil: return @"pencil";
         case SPDFAnnotateToolFill: return @"fill";
         case SPDFAnnotateToolTextBox: return @"text_box";
@@ -231,7 +234,7 @@ NSDictionary* SPDFAnnotateToolOptions(NSString* tool) {
             @"text_box" : @{@"font" : @"Helvetica Neue", @"size" : @24, @"bold" : @NO, @"italic" : @NO,
                             @"underline" : @NO, @"strikethrough" : @NO, @"align" : @"left",
                             @"background" : @"transparent"},
-            @"pen" : @{@"width" : @2}, @"arrow" : @{@"width" : @2},
+            @"pen" : @{@"width" : @2}, @"arrow" : @{@"width" : @2}, @"double_arrow" : @{@"width" : @2},
             @"rect_select" : @{@"transparent" : @NO}, @"freeform_select" : @{@"transparent" : @NO},
         } mutableCopy];
         for (SPDFAnnotateEntry* entry in SPDFAnnotateBrushes()) d[entry.name] = brush;

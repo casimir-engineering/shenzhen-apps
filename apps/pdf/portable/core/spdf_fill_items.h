@@ -8,7 +8,8 @@
  * - check and cross: an Ink annotation (one three-point stroke for a check, two diagonals for a cross), round caps;
  * - signature and initials: a Stamp drawn from filled vector outlines, or from a PNG for a picture;
  * - pen line: an Ink annotation with one dense polyline, its colour and width, round caps (spdf_fill_ink.h);
- * - arrow: an Ink annotation with two strokes, the shaft (tail, tip) and an open head through the tip.
+ * - arrow: an Ink annotation with two strokes, the shaft (tail, tip) and an open head through the tip; a double arrow
+ *   (a distance marking) has a third stroke, the same head through the tail.
  * Each carries /NM, which is how we find our own items again (no private keys):
  *   text and marks   spdf-fill-<uuid>
  *   comb text cells  <group nm>-c00, -c01, ...
@@ -64,6 +65,7 @@ typedef struct spdf_fill_item {
     float width;
     spdf_fill_point* points;
     int point_count;
+    int double_headed; /* arrows: a head at the tail too (three strokes in the PDF) */
 } spdf_fill_item;
 
 typedef struct spdf_fill_items {

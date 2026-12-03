@@ -131,6 +131,8 @@ CGImageRef _Nullable SZFriendsCopyThumbnailImage(NSString *path, NSInteger width
 // the route's icon before its words, as the conversation header draws them. Both hidden without a route.
 @property(nonatomic, strong, readonly) NSView *routeIconView;
 @property(nonatomic, strong, readonly) NSTextField *routeLabel;
+// The card itself; a click on it opens the file (SZFriendsTransferItemClick.m).
+@property(nonatomic, strong, readonly) SZFriendsFlippedView *card;
 @end
 
 NS_ASSUME_NONNULL_END

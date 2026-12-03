@@ -3,6 +3,7 @@
 #import "SPDFMacAnnotatePaletteButton.h"
 #import "SPDFMacAnnotatePaletteGroups.h"
 #import "SPDFMacAnnotatePaletteSupport.h"
+#import "SPDFMacAnnotateToolOptions.h"
 #import "SPDFMacCollectionStyle.h"
 #import "SPDFMacFillController.h"
 #import "SPDFMacFillDrawingOptions.h"
@@ -46,11 +47,14 @@ static NSImage* SPDFPaletteSymbol(NSString* name, NSString* description) {
     __weak NSView* _area;  // the page area the palette sits over (narrower than its superview beside the minimap)
     BOOL _note;          // the second line holds a note
     BOOL _placing;       // the drawing tools can be chosen
+    BOOL _selectOptions; // the drawing options show Select's: the selected lines' style
 }
 
 - (instancetype)initWithController:(SPDFMacFillController*)controller {
     if ((self = [super initWithFrame:NSZeroRect])) {
         _controller = controller;
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(annotateChanged:)
+                                                   name:SPDFAnnotateSessionDidChangeNotification object:nil];
         self.translatesAutoresizingMaskIntoConstraints = NO;
         self.wantsLayer = YES;
         self.shadow = [NSShadow new];
@@ -247,6 +251,7 @@ static NSString* SPDFPaletteFillToolName(SPDFFillSession* session) {
         case SPDFFillToolSignature: return @"form_signature";
         case SPDFFillToolPen: return @"pen";
         case SPDFFillToolArrow: return @"arrow";
+        case SPDFFillToolDoubleArrow: return @"double_arrow";
         case SPDFFillToolEraser: return @"eraser";
         case SPDFFillToolSelect: return @"select";
     }
@@ -260,13 +265,14 @@ static NSString* SPDFPaletteFillToolName(SPDFFillSession* session) {
     // On a PDF, Fill & Sign's own tools change inside Fill & Sign too (a signature placed goes back to Text): the
     // Annotate session follows it while one of them is chosen.
     NSString* tool = SPDFAnnotateChosenToolName(annotate);
-    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow", @"select", @"" ]];
+    NSSet* fillTools = [NSSet setWithArray:@[ @"form_text", @"form_mark", @"form_signature", @"pen", @"arrow",
+                                              @"double_arrow", @"select", @"" ]];
     if (pdf && session && [fillTools containsObject:tool]) {
         tool = SPDFPaletteFillToolName(session);
         if (annotate) annotate.tool = (SPDFAnnotateTool)[@{@"form_text" : @(SPDFAnnotateToolFormText),
             @"form_mark" : @(SPDFAnnotateToolFormMark), @"form_signature" : @(SPDFAnnotateToolFormSignature),
             @"pen" : @(SPDFAnnotateToolPen), @"arrow" : @(SPDFAnnotateToolArrow), @"eraser" : @(SPDFAnnotateToolEraser),
-            @"select" : @(SPDFAnnotateToolSelect)}[tool] integerValue];
+            @"double_arrow" : @(SPDFAnnotateToolDoubleArrow), @"select" : @(SPDFAnnotateToolSelect)}[tool] integerValue];
     }
     _progressText = pdf ? progress : nil;
     _progress.stringValue = _progressText ?: @"";
@@ -278,13 +284,19 @@ static NSString* SPDFPaletteFillToolName(SPDFFillSession* session) {
     _cross.state = mark && session.markCross ? NSControlStateValueOn : NSControlStateValueOff;
     _signature.state = [tool isEqual:@"form_signature"] ? NSControlStateValueOn : NSControlStateValueOff;
     _signatureMenu.state = _done.state = NSControlStateValueOff;  // a click turns them on; they are never "chosen"
-    // Fill & Sign's colours and widths: Pen and Arrow everywhere, Select on a PDF (restyles the selected lines).
-    BOOL lines = [tool isEqual:@"pen"] || [tool isEqual:@"arrow"] || (pdf && [tool isEqual:@"select"]);
+    // Fill & Sign's colours and widths: Pen and the arrows everywhere, Select on a PDF (restyles the selected lines).
+    BOOL lines = SPDFAnnotateIsLineToolName(tool) || (pdf && [tool isEqual:@"select"]);
     _options.hidden = !lines;
+    _selectOptions = NO;
     if (lines) {
-        SPDFFillTool fillTool = [tool isEqual:@"pen"] ? SPDFFillToolPen : [tool isEqual:@"arrow"] ? SPDFFillToolArrow : SPDFFillToolSelect;
+        SPDFFillTool fillTool = [tool isEqual:@"pen"]            ? SPDFFillToolPen
+                                : [tool isEqual:@"arrow"]        ? SPDFFillToolArrow
+                                : [tool isEqual:@"double_arrow"] ? SPDFFillToolDoubleArrow
+                                                                 : SPDFFillToolSelect;
+        _selectOptions = fillTool == SPDFFillToolSelect;
+        BOOL styleable = [_controller selectionHasDrawings] || SPDFAnnotateSelectionIsLine(_controller);
         [_options showTool:fillTool selectionColor:[_controller selectionColorIndex]
-                     width:[_controller selectionWidthIndex] styleable:[_controller selectionHasDrawings]];
+                     width:[_controller selectionWidthIndex] styleable:styleable];
     }
     BOOL placing = !pdf || !session.hasSummary || session.summary.can_add_items;
     _groups.enabled = placing;
@@ -343,10 +355,24 @@ static NSString* SPDFPaletteFillToolName(SPDFFillSession* session) {
                            ((spdf_paint_color)lround(c.b * 255) << 8) | 0xFFu);
 }
 
-// Pen and Arrow remember the colour and width chosen here (tool.choose options) as well as Fill & Sign's style.
+// Pen and the arrows remember the colour and width chosen here (tool.choose options) as well as Fill & Sign's style;
+// the pen line or arrow selected with them takes it, as with the Size slider.
+// Select's colours and widths come on as a pen line or arrow is selected in Annotate (its selection changes without
+// the palette being refreshed).
+- (void)annotateChanged:(NSNotification*)note {
+    if (_options.hidden || !_selectOptions || note.object != SPDFAnnotateCurrentSession(_controller, NO)) return;
+    BOOL styleable = [_controller selectionHasDrawings] || SPDFAnnotateSelectionIsLine(_controller);
+    [_options showTool:SPDFFillToolSelect selectionColor:[_controller selectionColorIndex]
+                 width:[_controller selectionWidthIndex] styleable:styleable];
+}
+
 - (void)chooseLineOptions:(NSDictionary*)options {
-    NSString* tool = SPDFAnnotateChosenToolName(SPDFAnnotateCurrentSession(_controller, NO));
-    if ([tool isEqual:@"pen"] || [tool isEqual:@"arrow"]) SPDFAnnotateChooseTool(_controller, tool, options);
+    SPDFMacAnnotateSession* session = SPDFAnnotateCurrentSession(_controller, NO);
+    NSString* tool = SPDFAnnotateChosenToolName(session);
+    if ([tool isEqual:@"select"]) return SPDFAnnotateRestyleSelection(_controller, tool, options, 1);  // points
+    if (!SPDFAnnotateIsLineToolName(tool)) return;
+    SPDFAnnotateChooseTool(_controller, tool, options);
+    SPDFAnnotateRestyleSelection(_controller, tool, options, SPDFAnnotateSizeScale(session));
 }
 
 - (void)drawingOptionsChoseColor:(NSInteger)index {

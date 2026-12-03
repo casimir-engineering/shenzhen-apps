@@ -485,4 +485,16 @@ typedef NS_ENUM(NSInteger, SZFriendsBlockPartResult) {
 - (NSArray<SZFriendsReceivedFile *> *)receivedFilesWithLimit:(NSUInteger)limit;
 @end
 
+// A received file the person moved in Finder, or whose folder they moved, is still theirs: each received file keeps a
+// bookmark (received-bookmarks.plist in the state directory, never synced), and when the file is no longer where it
+// was saved the row's path follows it to where it is now. A file in the Trash, deleted, or moved to another disk is
+// not followed: the item then says it was moved or deleted, as before (ADR 0016).
+@interface SZFriendsTransfers (ReceivedMoves)
+// `transfer` as it is now: the same record while its file is where it was saved (remembered the first time), or a
+// copy at the file's new path, already written to the store. Anything other than a received incoming file: as is.
+- (SZFriendsTransferRecord *)followReceivedFile:(SZFriendsTransferRecord *)transfer;
+// The same for a row read without its record: the file's new path, or nil when it did not move or cannot be found.
+- (nullable NSString *)followReceivedFileWithID:(NSString *)transferID path:(NSString *)path;
+@end
+
 NS_ASSUME_NONNULL_END

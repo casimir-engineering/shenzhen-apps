@@ -28,8 +28,8 @@ typedef NS_ENUM(NSInteger, SPDFAnnotateDocumentKind) {
 };
 
 // The tools of § 2, as the palette, keys and tool.choose name them. A PDF's form group is Fill & Sign's own tools
-// (SPDFFillTool): FormText, FormMark and FormSignature map to SPDFFillToolText, Mark and Signature; Pen, Arrow, Eraser
-// (whole lines) and Select stay Fill & Sign's on a PDF.
+// (SPDFFillTool): FormText, FormMark and FormSignature map to SPDFFillToolText, Mark and Signature; Pen, Arrow, Double
+// arrow, Eraser (whole lines) and Select stay Fill & Sign's on a PDF.
 typedef NS_ENUM(NSInteger, SPDFAnnotateTool) {
     SPDFAnnotateToolFormText = 0,     // "form_text"   T on a PDF
     SPDFAnnotateToolFormMark,         // "form_mark"
@@ -46,8 +46,18 @@ typedef NS_ENUM(NSInteger, SPDFAnnotateTool) {
     SPDFAnnotateToolColorPicker,      // "color_picker"     I
     SPDFAnnotateToolMagnifier,        // "magnifier"        Z
     SPDFAnnotateToolBrush,            // "brush", "calligraphy1" ... "watercolor": B (B again cycles); see .brush
-    SPDFAnnotateToolShape             // "shape"            U (U again cycles), L Line; see .shape
+    SPDFAnnotateToolShape,            // "shape"            U (U again cycles), L Line; see .shape
+    SPDFAnnotateToolDoubleArrow       // "double_arrow"     Shift-A: an arrow with a head at both ends
 };
+
+// The Arrow and the Double arrow (a distance marking): the same object, one or two heads.
+static inline BOOL SPDFAnnotateToolIsArrow(SPDFAnnotateTool tool) {
+    return tool == SPDFAnnotateToolArrow || tool == SPDFAnnotateToolDoubleArrow;
+}
+// "pen", "arrow" or "double_arrow": Fill & Sign's vector lines, which draw in its colours and widths.
+static inline BOOL SPDFAnnotateIsLineToolName(NSString* _Nullable name) {
+    return [name isEqual:@"pen"] || [name isEqual:@"arrow"] || [name isEqual:@"double_arrow"];
+}
 
 // The tool.choose name ("pencil", "brush"...) and back. A brush name gives SPDFAnnotateToolBrush and sets *brush;
 // returns NO for an unknown name.

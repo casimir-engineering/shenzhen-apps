@@ -193,13 +193,20 @@ impl State {
                 )
                 .unwrap_or(0);
             item.accepted_automatically = automatic != 0;
-            // Moved or deleted: a file received or copied here whose bytes are gone from where they were saved, or one
-            // the person sent to You here whose bytes are no longer here (the file it was sent from moved or changed).
+            // Moved or deleted: a file received or copied here that is gone from where it was saved, or one the person
+            // sent to You here whose bytes are no longer here (the file it was sent from moved or changed). A received
+            // file still there is here whatever its size (the person may have edited it); whether it holds the bytes as
+            // sent is holds_transfer's question, for the person's other computers.
             let synced = sync_files::transfer(conn, &transfer.transfer_id).ok().flatten();
             let you = item.outgoing && transfer.conversation_id == szfriends_core::store::sync_log::YOU;
             let kept =
                 you || transfer.received_path.is_some() && (item.outgoing || transfer.state == TransferState::Received);
-            if kept && synced.is_some_and(|t| !holds_transfer(&self.store, &t)) {
+            let received_here = !item.outgoing
+                && transfer
+                    .received_path
+                    .as_deref()
+                    .is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()));
+            if kept && !received_here && synced.is_some_and(|t| !holds_transfer(&self.store, &t)) {
                 item.file_missing = true;
                 item.local_path = None;
                 item.saved_in = None;

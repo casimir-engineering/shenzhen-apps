@@ -89,7 +89,7 @@ static void spdf_launch_log_first_document_paint(NSUInteger pageCount, double st
 }
 
 - (void)copy:(id)sender {
-    [self.reader copySelection:sender];
+    [(id)self.reader copy:sender]; // the selection, or the document itself when nothing is selected
 }
 
 - (void)updateTrackingAreas {

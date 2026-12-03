@@ -47,6 +47,8 @@ SZFriendsItemFacts *SZFriendsItemFactsFromRecord(SZFriendsItemRecord *record, SZ
     facts.outboxWritten = record.outboxWritten;
     if (record.kind == SZFriendsItemKindTransfer && record.transferID != nil) {
         SZFriendsTransferRecord *transfer = [services.transfers transferWithID:record.transferID];
+        // A received file the person moved in Finder is where it is now, not missing (SZFriendsTransfers ReceivedMoves).
+        if (transfer != nil) transfer = [services.transfers followReceivedFile:transfer];
         facts.transferID = record.transferID;
         if (transfer != nil) {
             facts.fileName = transfer.fileName;
@@ -78,10 +80,12 @@ SZFriendsItemFacts *SZFriendsItemFactsFromRecord(SZFriendsItemRecord *record, SZ
             BOOL you = transfer.outgoing && [record.conversationID isEqualToString:@"you"];
             BOOL copyHere = you || (transfer.receivedPath.length > 0 &&
                                     (transfer.outgoing || transfer.state == SZFriendsTransferStateReceived));
-            // A received document is its folder now, no longer the archive's bytes: here while its document is.
-            BOOL documentHere = transfer.document && !transfer.outgoing &&
-                                SZFriendsReceivedDocumentIsHere(transfer.receivedPath);
-            if (copyHere && !documentHere && SZFriendsSyncLocalPathOfTransfer(transfer) == nil) {
+            // A received file is here while it is where it was saved (or where the person moved it, followed above),
+            // whatever its size: one the person edited is theirs, not gone. Whether it still holds the bytes as sent,
+            // for the person's other computers and Get there, is SZFriendsSyncLocalPathOfTransfer's own question. A
+            // received document is its folder now, no longer the archive's bytes: here while its document is.
+            BOOL receivedHere = !transfer.outgoing && SZFriendsReceivedDocumentIsHere(transfer.receivedPath);
+            if (copyHere && !receivedHere && SZFriendsSyncLocalPathOfTransfer(transfer) == nil) {
                 facts.fileMissing = YES;
                 facts.localPath = nil;
                 facts.savedToDownloads = NO;

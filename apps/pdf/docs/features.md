@@ -51,7 +51,8 @@ macOS ImageIO where that decoder is available. GIFs use MuPDF's static reading
 representation rather than animated playback.
 
 **Paste images (macOS)** — Cmd+V in the reader opens copied image files or PNG,
-TIFF and JPEG clipboard pictures. Pasting inside a text field keeps its normal
+TIFF and JPEG clipboard pictures, on the first press, from any tab and from a
+picture open in Annotate. Pasting inside a text field keeps its normal
 behavior. Clipboard pictures have a red unsaved dot and survive session restoration
 in app-owned storage. **Save As** offers the original image format or PDF and opens
 the saved file. Image copies preserve the original bytes, including transparency,
@@ -204,6 +205,13 @@ does not re-trigger the macOS access prompt.
 - **Text selection and copy**, including *Copy Selected Document Text* and an
   optional *Replace Line Breaks When Copying Text*. Copying is always allowed —
   a PDF's own copy-permission flag never blocks it.
+- **Copy the document** (<kbd>Cmd+C</kbd> with nothing selected): copies the
+  document in front as its file, with the PDF's or picture's own data, so it
+  pastes into Finder, Mail, Messages, WeChat or Slack. In Annotate, a picture or
+  canvas with nothing selected copies the whole image as it looks.
+- **Moved files stay open**: a tab whose file you move or rename in Finder (or
+  whose folder you move) follows it and keeps showing it; only a file deleted or
+  put in the Trash shows *File moved or deleted*.
 - **Rotate page** clockwise / anticlockwise (<kbd>Cmd+R</kbd> /
   <kbd>Cmd+Shift+R</kbd>). On a Markdown document the same commands turn the
   *paper* landscape, and the text stays upright. Writable raster images use the

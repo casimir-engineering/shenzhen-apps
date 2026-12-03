@@ -51,7 +51,7 @@ void spdf_paint_layer_display_name(const spdf_paint_doc* doc, const spdf_paint_l
     case SPDF_PAINT_OBJ_TEXT: text_name(o->u.text.utf8, out, cap); return;
     case SPDF_PAINT_OBJ_PICTURE: snprintf(out, cap, "Picture"); return;
     case SPDF_PAINT_OBJ_PEN: snprintf(out, cap, "Pen line"); return;
-    case SPDF_PAINT_OBJ_ARROW: snprintf(out, cap, "Arrow"); return;
+    case SPDF_PAINT_OBJ_ARROW: snprintf(out, cap, o->u.line.double_headed ? "Double arrow" : "Arrow"); return;
     case SPDF_PAINT_OBJ_FILL_TEXT: text_name(o->u.fill.text, out, cap); return;
     case SPDF_PAINT_OBJ_FILL_MARK: snprintf(out, cap, o->u.fill.fill_kind == 2 ? "Cross" : "Check"); return;
     case SPDF_PAINT_OBJ_FILL_SIGNATURE:
