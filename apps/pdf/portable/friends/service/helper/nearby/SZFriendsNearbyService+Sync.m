@@ -248,7 +248,12 @@ static NSData *_Nullable SZFriendsKeyFromHex(NSString *hex) {
         SZFriendsHelperLog(@"sync with one of our devices %@: %@", left ? @"ended" : @"failed",
                            error.localizedDescription ?: @"no message");
         [link.channel closeWithReason:left ? SZFriendsCloseReasonNormal : SZFriendsCloseReasonProtocolError];
+        return;
     }
+    // A HELLO or an ACK says what the other device holds now: the You items it lists or holds say so ("Ready to
+    // download on …", "Here and on …"), not only at the next change of something else.
+    uint8_t kind = ((const uint8_t *)message.bytes)[0];
+    if (kind == 1 || kind == 3) [self changed];
 }
 
 - (void)syncLinkClosed:(SZFriendsPeerLink *)link {
