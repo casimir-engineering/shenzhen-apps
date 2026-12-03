@@ -16,6 +16,10 @@ NS_ASSUME_NONNULL_BEGIN
 // A friend's direct connection while a tunnel holds the route: the network SZFriendsOnlineTunnelMemory learns on, and
 // whether what it came to has been told (once: ICE connected, or it ended without after both descriptions).
 @property(nonatomic, copy, nullable) NSString *tunnelNetwork;
+// The VPN interface a connection kept around goes around ("utun5"), and whether a friend's address was found inside
+// its network (SZFriendsOnlineAddressInsideTunnel), which ends that connection early.
+@property(nonatomic, copy, nullable) NSString *tunnelInterface;
+@property(nonatomic) BOOL peerInsideTunnel;
 @property(nonatomic) BOOL tunnelOutcomeNoted, descriptionsApplied;
 - (void)noteTunnelOutcome:(BOOL)connected;
 @property(nonatomic) CFAbsoluteTime startedAt; // for the log lines

@@ -36,6 +36,7 @@ extern "C" {
     fn szf_tls_write(tls: *mut Context, buf: *const u8, len: usize) -> c_int;
     fn szf_tls_close_notify(tls: *mut Context);
     fn szf_tls_verified(tls: *mut Context, hostname: *const c_char) -> c_int;
+    fn szf_tls_verify_flags(tls: *mut Context) -> std::ffi::c_uint;
 }
 
 /// Which certificates the server's chain must end in.
@@ -142,7 +143,9 @@ impl TlsStream {
         let handshake = unsafe { szf_tls_handshake(this.tls) };
         // SAFETY: as above; `name` outlives the call.
         if handshake != 0 || unsafe { szf_tls_verified(this.tls, name.as_ptr()) } != 1 {
-            return Err(io::Error::new(ErrorKind::PermissionDenied, "the host's certificate was not accepted"));
+            // SAFETY: the context is live.
+            let flags = unsafe { szf_tls_verify_flags(this.tls) };
+            return Err(io::Error::new(ErrorKind::PermissionDenied, refusal(handshake, flags)));
         }
         Ok(this)
     }
@@ -194,5 +197,23 @@ impl Drop for TlsStream {
             szf_tls_close_notify(self.tls);
             szf_tls_free(self.tls);
         }
+    }
+}
+
+/// Why a handshake or its check failed, for the helper's log: the certificate's dates named, as they were when the
+/// Friends host's certificate expired (2026-12-02) and every device went silent.
+fn refusal(handshake: c_int, flags: std::ffi::c_uint) -> String {
+    const EXPIRED: std::ffi::c_uint = 0x01; // MBEDTLS_X509_BADCERT_EXPIRED
+    const FUTURE: std::ffi::c_uint = 0x0200; // MBEDTLS_X509_BADCERT_FUTURE
+    if flags & EXPIRED != 0 {
+        "the host's certificate has expired".to_owned()
+    } else if flags & FUTURE != 0 {
+        "the host's certificate is not valid yet".to_owned()
+    } else if flags != 0 {
+        format!("the host's certificate was not accepted (flags {flags:#x})")
+    } else if handshake != 0 {
+        format!("the TLS handshake failed (-{:#06x})", handshake.unsigned_abs())
+    } else {
+        "the host's certificate was not accepted".to_owned()
     }
 }

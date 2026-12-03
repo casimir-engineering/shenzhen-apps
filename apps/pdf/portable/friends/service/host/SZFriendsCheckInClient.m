@@ -258,6 +258,10 @@ void SZFriendsHostCancelTimer(dispatch_source_t __strong *timer) {
     }
     if (_releaseCompletion || phase < SZFriendsCheckInPhaseCheckedIn) {
         // Before a welcome (or a release answer), a close means this host did not work out: try the next one.
+        id<SZFriendsCheckInDelegate> delegate = self.delegate;
+        if (error && [delegate respondsToSelector:@selector(checkInCouldNotReachHost:)]) {
+            [delegate checkInCouldNotReachHost:error];
+        }
         _candidateIndex += 1;
         [self connectCandidate];
         return;

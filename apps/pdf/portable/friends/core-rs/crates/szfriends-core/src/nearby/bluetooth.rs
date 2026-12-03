@@ -37,6 +37,11 @@ pub const PRESENCE_CACHE_LIFE_SECONDS: f64 = 300.0;
 pub const MAX_CONCURRENT_READS: usize = 2;
 /// A channel replaced at a new window stays published, unadvertised, this long for people already opening it.
 pub const CHANNEL_OVERLAP_SECONDS: f64 = 30.0;
+/// After a failed read a device is read again on a sighting only this long later, doubled for each failure in a row up
+/// to [`READ_RETRY_MOST_SECONDS`] ([`read_retry_delay`]).
+pub const READ_RETRY_FIRST_SECONDS: f64 = 15.0;
+/// The longest wait between reads of a device whose reads keep failing.
+pub const READ_RETRY_MOST_SECONDS: f64 = 60.0;
 
 const VERSION: u8 = 1;
 const FIXED_LENGTH: usize = 15;
@@ -96,6 +101,15 @@ impl Presence {
             public_psm: u16::from_be_bytes([value[12], value[13]]),
         })
     }
+}
+
+/// How long after `failures` failed reads in a row a device is read again (`SZFriendsBluetoothAdapter.m`'s
+/// kReadRetryFirst and kReadRetryMost). Without it a device this side cannot connect to was connected to again on
+/// every sighting: a phone that dropped its pairing with a Mac took one of the Mac's two read slots, and a 10 s
+/// connection attempt, in a loop that never ended (2026-12-02).
+pub fn read_retry_delay(failures: u32) -> f64 {
+    let doublings = failures.saturating_sub(1).min(8);
+    (READ_RETRY_FIRST_SECONDS * f64::from(1u32 << doublings)).min(READ_RETRY_MOST_SECONDS)
 }
 
 /// Whether a cached read still stands for a re-sighting: within its window (tags rotate), within its life (callback

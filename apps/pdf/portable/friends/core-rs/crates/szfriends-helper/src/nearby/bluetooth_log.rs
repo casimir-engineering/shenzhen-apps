@@ -24,6 +24,17 @@ pub(super) fn read(peripheral: &str, before: Option<u16>, now: u16) {
     }
 }
 
+/// A presence read that failed (no connection, or nothing readable): the device is read again only after `wait`.
+/// Logged for the first failure in a row and once the wait is at its longest, not for every failure.
+pub(super) fn read_failed(peripheral: &str, failures: u32, wait: f64, longest: bool) {
+    if failures == 1 || (longest && wait > szfriends_core::nearby::bluetooth::read_retry_delay(failures - 1)) {
+        log!(
+            "bluetooth: reading device {} failed ({failures} in a row): read again in {wait:.0} s",
+            handle(peripheral)
+        );
+    }
+}
+
 /// A dial opens `psm` on the device, from a read `age` seconds old.
 pub(super) fn opening(peripheral: &str, psm: u16, age: Option<f64>) {
     let age = age.map_or("not read".to_owned(), |a| format!("read {a:.0} s ago"));

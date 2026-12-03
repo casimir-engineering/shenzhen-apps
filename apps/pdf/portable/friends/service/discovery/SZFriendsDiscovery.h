@@ -249,6 +249,9 @@ extern const NSTimeInterval SZFriendsFirstMessageTimeout; // 2 s
 // Creating one creates no browser, listener or Bluetooth manager; only -start does.
 id<SZFriendsDiscoveryAdapter> SZFriendsMakeNetworkAdapter(dispatch_queue_t queue);
 id<SZFriendsDiscoveryAdapter> SZFriendsMakeBluetoothAdapter(dispatch_queue_t queue);
+// Where the production Bluetooth radio writes the few lines worth a developer's eye (the helper's log); set before
+// SZFriendsMakeBluetoothAdapter. Nothing is written while unset.
+void SZFriendsSetBluetoothRadioLog(void (^_Nullable log)(NSString *line));
 // The network adapter restricted to the loopback interface, without peer-to-peer Wi-Fi, for the two-helper harness
 // and tests: it never reaches the network, so it never asks for Local Network access. `serviceType` keeps test
 // instances apart from a real helper browsing on the same Mac (for example "_szfriendstest._tcp").

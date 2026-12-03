@@ -31,6 +31,9 @@ struct Record {
     /// What the advertisement said when the value was read.
     read_public: bool,
     reading: bool,
+    /// Failed reads in a row, and when the device may be read again after them.
+    failed_reads: u32,
+    read_retry_at: Option<f64>,
     public_sighted: bool,
     last_seen: f64,
 }
@@ -277,7 +280,7 @@ impl BluetoothAdapter {
             return self.report(&peripheral);
         }
         record.read_public = public;
-        if record.reading || self.read_queue.contains(&peripheral) {
+        if record.reading || self.read_queue.contains(&peripheral) || record.read_retry_at.is_some_and(|at| now < at) {
             return Vec::new();
         }
         self.read_queue.push_back(peripheral);
@@ -307,7 +310,16 @@ impl BluetoothAdapter {
                 record.reading = false;
                 self.reads_in_flight = self.reads_in_flight.saturating_sub(1);
             }
-            if let Some(presence) = value.as_deref().and_then(Presence::from_value) {
+            let presence = value.as_deref().and_then(Presence::from_value);
+            if presence.is_none() {
+                record.failed_reads += 1;
+                let wait = bt::read_retry_delay(record.failed_reads);
+                record.read_retry_at = Some(now + wait);
+                trace::read_failed(&peripheral, record.failed_reads, wait, wait >= bt::READ_RETRY_MOST_SECONDS);
+            }
+            if let Some(presence) = presence {
+                record.failed_reads = 0;
+                record.read_retry_at = None;
                 trace::read(&peripheral, record.presence.as_ref().map(|p| p.hidden_psm), presence.hidden_psm);
                 record.presence = Some(presence);
                 // Each field from the characteristic that owns it: a public PSM in the hidden value is not one.
@@ -450,12 +462,14 @@ impl super::Adapter for BluetoothAdapter {
         if let Some(record) = self.peripherals.get_mut(peripheral) {
             trace::reread(peripheral);
             record.read_at = None;
+            record.read_retry_at = None;
         }
     }
 
     fn reread(&mut self) {
         for record in self.peripherals.values_mut() {
             record.read_at = None;
+            record.read_retry_at = None;
         }
         self.refresh();
     }

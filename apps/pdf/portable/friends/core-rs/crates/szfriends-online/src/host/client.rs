@@ -233,7 +233,9 @@ impl HostClient {
             let reader = sink.clone();
             let socket = Endpoint::parse(&url).and_then(|endpoint| {
                 let events = move |event| reader(HostInput::Socket(generation, event));
-                Socket::connect(&endpoint, &roots, events, CONNECT_TIMEOUT).ok()
+                let connected = Socket::connect(&endpoint, &roots, events, CONNECT_TIMEOUT);
+                note_unreachable(connected.as_ref().err());
+                connected.ok()
             });
             sink(HostInput::Connected(generation, socket));
         });
@@ -487,4 +489,17 @@ impl HostClient {
     pub fn is_checked_in(&self) -> bool {
         self.phase == Phase::CheckedIn
     }
+}
+
+/// Why the host could not be reached, logged once per reason until a connection opens (`SZFriendsHostCheckIn.m`'s
+/// -checkInCouldNotReachHost:). Without it an expired certificate on the host (2026-12-02) left only "checking in"
+/// and silence: no signalling, so no Internet route, on any device.
+fn note_unreachable(error: Option<&std::io::Error>) {
+    static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let reason = error.map(ToString::to_string);
+    if let Some(reason) = reason.as_ref().filter(|r| last.as_ref() != Some(*r)) {
+        crate::transport::log_line(&format!("online: could not reach the Friends host: {reason}"));
+    }
+    *last = reason;
 }

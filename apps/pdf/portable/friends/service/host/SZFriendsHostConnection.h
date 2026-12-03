@@ -193,6 +193,9 @@ typedef NS_ENUM(NSInteger, SZFriendsHostState) {
 // The host says this app's protocol is too old for online Friends; reading and Nearby keep working.
 - (void)checkInRequiresUpdate;
 @optional
+// A host could not be reached before checking in (refused, timed out, its certificate not accepted): `error` is the
+// socket's. For the helper's log; the client tries the next host or retries as before.
+- (void)checkInCouldNotReachHost:(NSError *)error;
 // The host closed with 4002: another of the person's devices removed this one. The client has stopped for good.
 - (void)checkInDeviceWasRevoked;
 // A host attested the ID just reserved or renamed to (after -checkInDidReserveID: or -checkInDidRenameIDFrom:to:).

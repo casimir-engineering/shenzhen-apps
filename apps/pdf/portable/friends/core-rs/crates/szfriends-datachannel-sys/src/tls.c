@@ -184,6 +184,13 @@ static int platform_verify(const mbedtls_x509_crt *peer, const char *hostname) {
 }
 #endif
 
+// Mbed TLS's certificate check flags (MBEDTLS_X509_BADCERT_*), 0 when it passed or did not run: why a handshake with
+// roots failed, for the log.
+unsigned int szf_tls_verify_flags(szf_tls *tls) {
+    uint32_t flags = mbedtls_ssl_get_verify_result(&tls->ssl);
+    return flags == (uint32_t)-1 ? 0 : flags;
+}
+
 // After the handshake: 1 when the server is who `hostname` names. With roots added, Mbed TLS's own check (which the
 // handshake already required); without, the system's.
 int szf_tls_verified(szf_tls *tls, const char *hostname) {
