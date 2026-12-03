@@ -6,6 +6,12 @@
 
 static NSString *const kEndpointPrefix = @"bluetooth:";
 static NSString *const kPublicSuffix = @"/public";
+// A device whose read failed is read again on a sighting only after this, doubled for each failure in a row up to
+// kReadRetryMost (the Rust adapter's bt::read_retry_delay). Without it a device this Mac cannot connect to was
+// connected to again on every sighting: a phone that dropped its pairing with this Mac took a read slot of two, and a
+// 10 s connection attempt, in a loop that never ended (2026-12-02).
+static const NSTimeInterval kReadRetryFirst = 15;
+static const NSTimeInterval kReadRetryMost = 60;
 
 @implementation SZFriendsBluetoothAdapterOptions
 
@@ -31,6 +37,8 @@ static NSString *const kPublicSuffix = @"/public";
 @property(nonatomic, nullable) NSDate *readAt;
 @property(nonatomic) BOOL readPublicEntry; // what the advertisement said when the payload was read
 @property(nonatomic) BOOL reading;
+@property(nonatomic) NSUInteger failedReads;          // failed in a row
+@property(nonatomic, nullable) NSDate *readRetryAt;   // after a failed read: not read again before this
 @property(nonatomic) BOOL publicSighted;
 @property(nonatomic) NSDate *lastSeen;
 @end
@@ -192,7 +200,10 @@ static NSString *const kPublicSuffix = @"/public";
 }
 
 - (void)rereadDiscovery {
-    for (SZFriendsPeripheralRecord *record in _peripherals.allValues) record.readAt = nil;
+    for (SZFriendsPeripheralRecord *record in _peripherals.allValues) {
+        record.readAt = nil;
+        record.readRetryAt = nil;
+    }
     [self refreshDiscovery];
 }
 
@@ -341,6 +352,7 @@ static NSString *const kPublicSuffix = @"/public";
     }
     record.readPublicEntry = publicEntry;
     if (record.reading || [_readQueue containsObject:peripheralID]) return;
+    if (record.readRetryAt && [now compare:record.readRetryAt] == NSOrderedAscending) return;
     [_readQueue addObject:peripheralID];
     [self pumpReads];
 }
@@ -363,7 +375,14 @@ static NSString *const kPublicSuffix = @"/public";
         if (_readsInFlight) _readsInFlight--;
     }
     SZFriendsBluetoothPresence *presence = value ? [SZFriendsBluetoothPresence presenceFromValue:value] : nil;
+    if (record && !presence) {
+        record.failedReads++;
+        NSTimeInterval wait = MIN(kReadRetryMost, kReadRetryFirst * (double)(1u << MIN(record.failedReads - 1, (NSUInteger)8)));
+        record.readRetryAt = [_options.clock() dateByAddingTimeInterval:wait];
+    }
     if (record && presence) {
+        record.failedReads = 0;
+        record.readRetryAt = nil;
         record.presence = presence;
         // Each field from the characteristic that owns it: a public PSM in the hidden value is not one.
         record.publicPSM = publicValue ? [SZFriendsBluetoothPresence presenceFromValue:publicValue].publicPSM : 0;
@@ -448,6 +467,7 @@ static NSString *const kPublicSuffix = @"/public";
     BOOL stale = record.presence.hiddenPSM == psm || record.publicPSM == psm;
     if (!stale) return; // read again meanwhile
     record.readAt = nil;
+    record.readRetryAt = nil;
     if (record.reading || [_readQueue containsObject:peripheralID]) return;
     [_readQueue addObject:peripheralID];
     [self pumpReads];
