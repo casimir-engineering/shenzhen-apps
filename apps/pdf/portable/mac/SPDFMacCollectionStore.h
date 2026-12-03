@@ -17,10 +17,6 @@ FOUNDATION_EXPORT NSNotificationName const SPDFCollectionStoreDidChangeNotificat
 - (NSDictionary*)settings;
 - (BOOL)updateSettings:(NSDictionary*)changes error:(NSError**)error;
 - (BOOL)isEnabled;
-// Metadata-only: no volume query.
-- (BOOL)isStorageLimited;
-// Explicit settings/cleanup only; never called during construction or launch.
-- (NSDictionary*)storageBudget;
 - (NSArray<NSDictionary*>*)documents;
 - (nullable NSDictionary*)documentForPath:(NSString*)path;
 - (NSArray<NSDictionary*>*)versionsForDocumentID:(NSString*)documentID;
@@ -127,13 +123,19 @@ FOUNDATION_EXPORT NSNotificationName const SPDFCollectionStoreDidChangeNotificat
 // Collections containing editable copies must stay on the same disk to preserve live file writes.
 - (BOOL)relocateToURL:(NSURL*)URL error:(NSError**)error;
 @end
-@interface SPDFMacCollectionStore (Cleanup)
+@interface SPDFMacCollectionStore (Capacity)
+// Metadata-only: no volume query.
+- (BOOL)isStorageLimited;
+// Explicit settings/cleanup only; never called during construction or launch.
+- (NSDictionary*)storageBudget;
 // Preview does not create storage. Applying rejects a stale review without deleting anything.
 // Plan: storageLimitBytes, usedBytes, projectedBytes, reclaimedBytes, canApply,
 // removedVersionCount, removedDocumentCount, reviewToken, removals (documentID,
 // versionID, title, capturedAt, openCount, stage: previousVersion/document).
 - (NSDictionary*)previewStoragePolicy:(NSDictionary*)policy;
 - (BOOL)applyStoragePolicy:(NSDictionary*)policy reviewedPlan:(NSDictionary*)plan error:(NSError**)error;
+@end
+@interface SPDFMacCollectionStore (Cleanup)
 - (NSDictionary*)previewStorageLimit:(unsigned long long)limit;
 - (BOOL)applyStorageLimit:(unsigned long long)limit reviewedPlan:(NSDictionary*)plan error:(NSError**)error;
 // Explicit user opens only; callers exclude restoration, capture and history previews.

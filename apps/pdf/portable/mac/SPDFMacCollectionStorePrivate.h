@@ -65,9 +65,12 @@ FOUNDATION_EXPORT NSString* SPDFCollectionCommentsFileName(NSString* documentPat
                                   manifest:(NSMutableDictionary*)manifest error:(NSError**)error;
 @end
 
-@interface SPDFMacCollectionStore (CleanupPrivate)
+@interface SPDFMacCollectionStore (CapacityPrivate)
 - (nullable NSNumber*)availableCapacityBytes;
 - (NSDictionary*)storageBudgetForManifest:(NSDictionary*)manifest settings:(NSDictionary*)settings;
+@end
+
+@interface SPDFMacCollectionStore (CleanupPrivate)
 - (NSDictionary*)cleanupPlanForManifest:(NSDictionary*)manifest limit:(unsigned long long)limit protectedVersionID:(nullable NSString*)versionID;
 - (void)applyCleanupPlan:(NSDictionary*)plan toManifest:(NSMutableDictionary*)manifest;
 - (unsigned long long)retainedBytesInManifest:(NSDictionary*)manifest;

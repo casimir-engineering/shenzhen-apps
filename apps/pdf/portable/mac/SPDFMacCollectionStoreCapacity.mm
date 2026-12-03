@@ -12,12 +12,7 @@ NSDictionary* SPDFCollectionStorageSettings(NSDictionary* saved) {
     NSInteger percent=isfinite(supplied) ? (NSInteger)MAX(50.0,MIN(80.0,supplied)) : 80;
     return @{@"storageMode":mode,@"storageLimitBytes":saved[@"storageLimitBytes"] ?: @0,@"storageDynamicPercent":@(percent)};
 }
-@implementation SPDFMacCollectionStore (Capacity)
-- (BOOL)isStorageLimited {
-    NSDictionary* settings=SPDFCollectionStorageSettings(self.settings);
-    return [settings[@"storageMode"] isEqual:@"dynamic"] ||
-        ([settings[@"storageMode"] isEqual:@"static"] && [settings[@"storageLimitBytes"] unsignedLongLongValue]>0);
-}
+@implementation SPDFMacCollectionStore (CapacityPrivate)
 - (NSNumber*)availableCapacityBytes {
     // Find the existing parent for an unused Collection; never create a folder to query it.
     NSURL* URL=self.rootURL;
@@ -43,6 +38,14 @@ NSDictionary* SPDFCollectionStorageSettings(NSDictionary* saved) {
     unsigned long long budget=pool/100*percent+(pool%100)*percent/100;
     return @{@"storageMode":mode,@"storageDynamicPercent":@(percent),@"storageLimitBytes":@(free ? MAX(1ULL,budget) : 0),
         @"availableBytes":free ?: @0,@"usedBytes":@(used),@"capacityAvailable":@(free!=nil)};
+}
+@end
+
+@implementation SPDFMacCollectionStore (Capacity)
+- (BOOL)isStorageLimited {
+    NSDictionary* settings=SPDFCollectionStorageSettings(self.settings);
+    return [settings[@"storageMode"] isEqual:@"dynamic"] ||
+        ([settings[@"storageMode"] isEqual:@"static"] && [settings[@"storageLimitBytes"] unsignedLongLongValue]>0);
 }
 - (NSDictionary*)storageBudget {
     NSDictionary* manifest=[self readManifest];
