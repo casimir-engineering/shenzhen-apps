@@ -353,6 +353,11 @@ impl State {
                 let exchange = self.devices.exchanges.get_mut(&id).expect("checked");
                 let result = exchange.receive(&mut self.devices.engine, &self.store, &message);
                 self.flush_exchange_via(id, via);
+                // A HELLO or an ACK says what the other device holds now: the You items it lists or holds say so
+                // ("Ready to download on …", "Here and on …"), not only at the next change of something else.
+                if matches!(message.first(), Some(1 | 3)) {
+                    self.changed();
+                }
                 if let Err(error) = result {
                     let left = error == SyncError::Inactive;
                     log!("sync with one of our devices {}: {error}", if left { "ended" } else { "failed" });

@@ -423,6 +423,26 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     };
 }
 
+// A You file's words about the person's other computers: `key` with ".one" and the name of the only other one in
+// `device`, else ".phones" once one of them is a phone, or `key` (the Rust core adds ".phone" on a phone).
+- (NSString *)youOthersKey:(NSString *)key device:(NSString *_Nullable *_Nullable)device {
+    NSArray<SZFriendsDeviceFacts *> *computers = self.devices.computers;
+    SZFriendsDeviceFacts *only = nil;
+    NSUInteger others = 0;
+    BOOL phones = NO;
+    for (SZFriendsDeviceFacts *computer in computers) {
+        phones = phones || [self.strings isPhoneSystem:computer.system];
+        if (computer.thisComputer) continue;
+        others++;
+        only = computer;
+    }
+    if (others == 1) {
+        if (device) *device = only.name ?: @"";
+        return [key stringByAppendingString:@".one"];
+    }
+    return phones ? [key stringByAppendingString:@".phones"] : key;
+}
+
 - (NSDictionary<NSString *, id> *)transferWithDevices:(NSDictionary<NSString *, id> *)transfer
                                                  item:(SZFriendsItemFacts *)item
                                                person:(SZFriendsPersonFacts *)person {
@@ -435,13 +455,20 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     if (file == nil && !you) return transfer;
     NSDictionary *fileInfo = transfer[@"file"];
     NSMutableDictionary<NSString *, NSString *> *values = [@{
-        @"sender" : item.outgoing ? @"" : [self titleForPerson:person],
+        // "{sender} sent" says "You sent" for the person's own file (one of theirs copying from another computer).
+        @"sender" : item.outgoing ? [s text:@"you.title"] : [self titleForPerson:person],
         @"file" : fileInfo[@"name"] ?: @"",
         @"kind" : fileInfo[@"kind_label"] ?: @"",
         @"size" : fileInfo[@"size_label"] ?: @"",
         @"device" : file.deviceName ?: @"",
         @"apps" : [s text:@"apps.with_friends"]
     } mutableCopy];
+    // For a You file here, the other computer its words name, when there is one.
+    if (file == nil) {
+        NSString *other = nil;
+        [self youOthersKey:@"you.transfer.status.delivered" device:&other];
+        values[@"device"] = other ?: @"";
+    }
     NSMutableDictionary *result = [transfer mutableCopy];
     NSString *state, *status;
     NSString *spokenKey = item.outgoing ? @"devices.spoken.transfer.out" : @"devices.spoken.transfer.in";
@@ -477,19 +504,21 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
         return transfer; // a You file that will not go keeps its own words
     } else if (facts.youCopying[transferID] != nil) {
         state = @"sending";
-        status = [s text:@"you.transfer.status.sending" values:values];
+        status = [s text:[self youOthersKey:@"you.transfer.status.sending" device:NULL] values:values];
         progress = [self progressWithFraction:fraction];
-        spokenKey = @"you.transfer.spoken.sending";
+        spokenKey = [self youOthersKey:@"you.transfer.spoken.sending" device:NULL];
     } else if ([facts.youItemsEverywhere containsObject:item.itemID] ||
                [facts.youItemsListed containsObject:item.itemID]) {
         BOOL held = [facts.youItemsEverywhere containsObject:item.itemID]; // else listed there, with Download here
         state = @"delivered";
-        status = [s text:held ? @"you.transfer.status.delivered" : @"you.transfer.status.listed"];
+        status = [s text:[self youOthersKey:held ? @"you.transfer.status.delivered" : @"you.transfer.status.listed"
+                                     device:NULL]
+                  values:values];
         // Nothing left to stop: Open and Show where the copy is here, else nothing.
         actions = item.localPath.length ? transfer[@"actions"] : @[];
     } else {
         state = @"queued";
-        status = [s text:@"you.transfer.status.queued"];
+        status = [s text:[self youOthersKey:@"you.transfer.status.queued" device:NULL] values:values];
         spokenKey = @"you.transfer.spoken.queued";
     }
     // Said inside a sentence, except where the template makes it a sentence of its own; the template ends it.

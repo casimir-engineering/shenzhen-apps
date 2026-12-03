@@ -106,7 +106,30 @@ function cut(segments: { text: string }[], limit: number) {
   return out;
 }
 
+// Download here and Get again start a copy that the next snapshot shows (as the Mac's card does,
+// mac/SZFriendsItemViews.m followCopyButton:).
+const COPY_ACTIONS = new Set(["fetch_from_device", "fetch_from_friend"]);
+
+/** What the card says and offers: a press is answered once this changes. */
+function cardShown(item: Item) {
+  return [
+    item.state,
+    item.status_label,
+    ...(item.actions ?? []).map((action) => action.action),
+  ].join("|");
+}
+
 function TransferView({ item }: { item: Item }) {
+  // A pressed Download here or Get again stays dimmed, so the press shows in the next frame and a second one sends
+  // nothing, until the card changes to the copy; a refusal (no room, the file gone) shows on the status line until
+  // the card changes, and the button can be pressed again.
+  const shown = cardShown(item);
+  const [pressed, setPressed] = useState<{
+    shown: string;
+    refusal: string | null;
+  } | null>(null);
+  const answer = pressed?.shown === shown ? pressed : null;
+  const refusal = answer?.refusal ?? null;
   // A file copying here from another of the person's computers: the route it comes by, drawn as the conversation
   // header's (its icon, then its words), after the status, and said with the rest of the row.
   const route = item.route?.label ? item.route : null;
@@ -148,14 +171,14 @@ function TransferView({ item }: { item: Item }) {
           <>
             <div className="szf-transfer-top">
               <Preview item={item} />
-              <TransferText item={item} route={route} />
+              <TransferText item={item} route={route} refusal={refusal} />
             </div>
             <RouteBar segments={wentThrough} />
           </>
         ) : (
           <>
             <Preview item={item} />
-            <TransferText item={item} route={route} />
+            <TransferText item={item} route={route} refusal={refusal} />
           </>
         )}
       </div>
@@ -170,6 +193,16 @@ function TransferView({ item }: { item: Item }) {
       <Actions
         actions={item.actions}
         context={{ transfer_id: item.transfer_id, item_id: item.item_id }}
+        held={(action) =>
+          COPY_ACTIONS.has(action.action) && Boolean(answer) && !refusal
+        }
+        ownRefusal={(action) => COPY_ACTIONS.has(action.action)}
+        onDone={(reply, action) => {
+          if (!COPY_ACTIONS.has(action.action) || !reply) return;
+          // A failure without words (the helper gone) says nothing here: the connection line covers it.
+          const refusal = reply.ok ? null : (reply.error?.message ?? null);
+          setPressed(reply.ok || refusal ? { shown, refusal } : null);
+        }}
       />
       {item.time_label && <small className="szf-meta">{item.time_label}</small>}
     </div>
@@ -177,23 +210,37 @@ function TransferView({ item }: { item: Item }) {
 }
 
 /** The name, size and status of a transfer that isn't drawn with progress by route. */
-function TransferText({ item, route }: { item: Item; route: Item["route"] }) {
+function TransferText({
+  item,
+  route,
+  refusal,
+}: {
+  item: Item;
+  route: Item["route"];
+  refusal: string | null;
+}) {
   return (
     <div className="szf-transfer-text">
       <strong>{item.file?.name}</strong>
       <small>{item.meta_label}</small>
-      <span className="szf-status">
-        {item.status_label}
-        {route?.label && (
-          <>
-            {" · "}
-            <span className="szf-header-subtitle" title={route.label}>
-              <RouteIcon route={route} size={11} />
-              {route.label}
-            </span>
-          </>
-        )}
-      </span>
+      {refusal ? (
+        <span className="szf-status failed" role="alert">
+          {refusal}
+        </span>
+      ) : (
+        <span className="szf-status">
+          {item.status_label}
+          {route?.label && (
+            <>
+              {" · "}
+              <span className="szf-header-subtitle" title={route.label}>
+                <RouteIcon route={route} size={11} />
+                {route.label}
+              </span>
+            </>
+          )}
+        </span>
+      )}
       {item.route_note && <small>{item.route_note}</small>}
       {item.assistant_label && <small>{item.assistant_label}</small>}
     </div>

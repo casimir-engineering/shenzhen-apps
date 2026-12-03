@@ -29,7 +29,9 @@ person asked for here (the `want/<transfer id>` sync state, which never syncs); 
 `queued` "Shows on your other computers when they connect" until every other computer holds an event that carried
 the file, then `delivered` "Ready to download on your other computers" (Open and Show, nothing to cancel), `sending`
 "Copying to your other computers · 40%" while one of them downloads it, and `delivered` "On all your computers" once
-every one holds the bytes. The new facts set (`youItemsListed` / `you_items_listed`, from
+every one holds the bytes (with one other computer, named: "Shows on {device} when it connects", "Ready to download
+on {device}", "Copying to {device} · 40%", "Here and on {device}"; "computers and phones" once one is a phone, "devices"
+on a phone). The new facts set (`youItemsListed` / `you_items_listed`, from
 `itemsListedOnEveryDeviceInConversation` / `items_listed_on_every_device`) is the item set those first two words need.
 
 **Upgrade.** An automatic copy queued or half done when a computer updates was never recorded as asked for, so after

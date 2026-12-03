@@ -97,7 +97,7 @@ BOOL SZFE2EDevicesScenarioYou(SZFE2EWorld *world) {
     if (!SZFE2EStartProfile(world, &studio, &laptop, &ben, &benAtStudio, &benAtLaptop, &anaAtBen)) return NO;
 
     // A file to yourself: listed on the laptop, which downloads it only when asked; the studio then says it is on
-    // every computer.
+    // the laptop too (each names the other, its only other computer).
     NSString *pages = [world fileOfSize:3 * 1024 * 1024 named:@"Pages 3 to 5.pdf"];
     NSDictionary *reply = [studio.client intent:@"send_files" fields:@{@"conversation_id" : @"you",
                                                                       @"files" : @[ @{@"path" : pages} ],
@@ -112,8 +112,7 @@ BOOL SZFE2EDevicesScenarioYou(SZFE2EWorld *world) {
           }),
           "the laptop lists it with Download here: %@", SZFE2ETransfer(laptop, youOnLaptop, toSelf));
     CHECK(SZFE2EWaitUntil(10, ^BOOL {
-              return [SZFE2ETransfer(studio, youOnStudio, toSelf)[@"status_label"]
-                  isEqual:@"Ready to download on your other computers"];
+              return [SZFE2ETransfer(studio, youOnStudio, toSelf)[@"status_label"] hasPrefix:@"Ready to download on "];
           }),
           "the studio says the laptop can download it: %@", SZFE2ETransfer(studio, youOnStudio, toSelf));
     SZFE2EPump(1);
@@ -129,12 +128,12 @@ BOOL SZFE2EDevicesScenarioYou(SZFE2EWorld *world) {
           "the laptop has it, byte for byte: %@", SZFE2ETransfer(laptop, youOnLaptop, toSelf));
     CHECK(SZFE2EWaitUntil(10, ^BOOL {
               NSDictionary *item = SZFE2ETransfer(laptop, youOnLaptop, toSelf);
-              return [item[@"status_label"] isEqual:@"On all your computers"] && SZFE2EHasAction(item, @"show_file") &&
+              return [item[@"status_label"] hasPrefix:@"Here and on "] && SZFE2EHasAction(item, @"show_file") &&
                      !SZFE2EHasAction(item, @"cancel_transfer");
           }),
           "there it opens, with nothing to stop: %@", SZFE2ETransfer(laptop, youOnLaptop, toSelf));
     CHECK(SZFE2EWaitUntil(10, ^BOOL {
-              return [SZFE2ETransfer(studio, youOnStudio, toSelf)[@"status_label"] isEqual:@"On all your computers"];
+              return [SZFE2ETransfer(studio, youOnStudio, toSelf)[@"status_label"] hasPrefix:@"Here and on "];
           }),
           "the studio says it is on every computer: %@", SZFE2ETransfer(studio, youOnStudio, toSelf));
 

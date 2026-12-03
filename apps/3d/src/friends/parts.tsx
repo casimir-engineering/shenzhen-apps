@@ -263,14 +263,23 @@ export function ActionButton({
   action,
   context,
   disabled,
+  ownRefusal,
   onDone,
 }: {
   action: Action;
   context?: ActionContext;
   disabled?: boolean;
+  /** The caller shows this action's refusal itself (from onDone's reply), not the panel's notice. */
+  ownRefusal?: boolean;
   onDone?: (reply: Reply | undefined, action: Action) => void;
 }) {
-  const run = useRunAction();
+  const panel = usePanel();
+  const run = (action: Action, context?: ActionContext) =>
+    runAction(
+      ownRefusal ? { ...panel, report: () => {} } : panel,
+      action,
+      context,
+    );
   const arming = useArm(action.arm);
   const [busy, setBusy] = useState(false);
   const style = arming.armed ? "destructive armed" : action.style;
@@ -305,10 +314,16 @@ export function ActionButton({
 export function Actions({
   actions,
   context,
+  held,
+  ownRefusal,
   onDone,
 }: {
   actions: Action[] | undefined;
   context?: ActionContext;
+  /** Actions shown dimmed and not pressable (a copy asked for, until the snapshot that shows it). */
+  held?: (action: Action) => boolean;
+  /** Actions whose refusal the caller shows itself, from onDone's reply. */
+  ownRefusal?: (action: Action) => boolean;
   onDone?: (reply: Reply | undefined, action: Action) => void;
 }) {
   const known = (actions ?? []).filter(
@@ -323,6 +338,8 @@ export function Actions({
           key={`${action.action}-${index}`}
           action={action}
           context={context}
+          disabled={held?.(action)}
+          ownRefusal={ownRefusal?.(action)}
           onDone={onDone}
         />
       ))}
