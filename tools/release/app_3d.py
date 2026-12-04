@@ -443,9 +443,14 @@ class ThreeDRelease(Release):
         installs on."""
         build = os.path.join(app_dir, "src-tauri/gen/apple/build")
         shutil.rmtree(build, ignore_errors=True)
-        run(["node", "scripts/platform-build.mjs", "ios", "--friends", "--target", "aarch64", "--ci",
-             "--export-method", "debugging", "--config", no_frontend], cwd=app_dir,
-            env={**cargo_env("aarch64-apple-ios"), "APPLE_DEVELOPMENT_TEAM": TEAM_ID}, log=log, nice=PHONE_NICE)
+        # Tauri writes DEVELOPMENT_TEAM into the tracked project file while it builds; put it back however the build
+        # ends, or the next release finds the worktree dirty.
+        try:
+            run(["node", "scripts/platform-build.mjs", "ios", "--friends", "--target", "aarch64", "--ci",
+                 "--export-method", "debugging", "--config", no_frontend], cwd=app_dir,
+                env={**cargo_env("aarch64-apple-ios"), "APPLE_DEVELOPMENT_TEAM": TEAM_ID}, log=log, nice=PHONE_NICE)
+        finally:
+            git(app_dir, "checkout", "--", self.XCODE_PROJECT)
         ipas = glob.glob(os.path.join(build, "**/*.ipa"), recursive=True)
         if len(ipas) != 1:
             raise Failure(f"the iOS device build left {len(ipas)} .ipa files under {build}")
@@ -455,11 +460,16 @@ class ThreeDRelease(Release):
     # and cargo's output, so a release compiles only what changed since the last one.
     VM_PERSIST = {"linux": "/var/tmp/szf3d-release", "windows": "C:\\szf3d-release"}
 
+    XCODE_PROJECT = "src-tauri/gen/apple/shenzhen-3d.xcodeproj/project.pbxproj"
+
     def phone_tree(self, name, log):
         """A worktree of its own for a phone build (Android, iOS), at this commit, with node_modules and this run's
         dist/: platform-build.mjs swaps src-tauri/Cargo.lock and the generated projects' files while it builds, so two
         builds never share a tree. Kept in the cache between releases with their Gradle and Xcode output."""
         tree = os.path.join(CACHE, "worktrees", f"3d-{name}")
+        if os.path.exists(os.path.join(tree, ".git")):
+            # A run that stopped before ios_devices put the project file back (or one from before it did).
+            git(os.path.join(tree, "apps/3d"), "checkout", "--", self.XCODE_PROJECT, check=False)
         prepare_worktree(self.repo, tree, self.commit, log)
         app_dir = os.path.join(tree, "apps/3d")
         self.node_modules(OWNER, log, app_dir=app_dir)
