@@ -131,7 +131,7 @@ impl State {
                 return true;
             }
         }
-        let attempts = self.nearby.racer.attempts(candidate, self.nearby.merger.matcher(), now);
+        let attempts = self.usable_attempts(candidate, now);
         let mut sighted: Vec<RouteMethod> = Vec::new();
         for sighting in candidate.sightings.iter().filter(|s| !s.public) {
             if !sighted.contains(&sighting.route) {

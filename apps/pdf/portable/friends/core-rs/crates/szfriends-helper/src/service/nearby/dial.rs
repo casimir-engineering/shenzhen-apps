@@ -166,7 +166,7 @@ impl State {
             return self.trace_routes(conversation, format!("not dialed: session #{id} with another of their devices"));
         }
         let now = unix_now();
-        let attempts = self.nearby.racer.attempts(candidate, self.nearby.merger.matcher(), now);
+        let attempts = self.usable_attempts(candidate, now);
         if attempts.is_empty() && live.is_none() && deliverable {
             // Every route to them is backing off: look again when the first backoff ends. A sooner reconsider would
             // otherwise take the place of the one the failure asked for, and nothing would dial them until the next

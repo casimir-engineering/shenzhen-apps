@@ -83,7 +83,7 @@ impl State {
         if !self.may_dial(&conversation) {
             return true;
         }
-        let attempts = self.nearby.racer.attempts(candidate, self.nearby.merger.matcher(), unix_now());
+        let attempts = self.usable_attempts(candidate, unix_now());
         for attempt in attempts {
             if !should_start(&attempt, RouteMethod::None) {
                 continue;

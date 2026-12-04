@@ -305,3 +305,25 @@ impl State {
         }
     }
 }
+
+impl State {
+    /// Whether this device's VPN keeps the app off the LAN (ADR 0027 rule 1): LAN and direct Wi-Fi dials would go into
+    /// the tunnel and wait out their timeout, so the planner blocks them and nearby dialing skips them.
+    pub(crate) fn lan_blocked_here(&self) -> bool {
+        use szfriends_core::wire::status::vpn_flag;
+        let vpn = self.routes.local.vpn();
+        vpn.has(vpn_flag::LAN_BLOCKED) && !vpn.has(vpn_flag::EXCLUDED)
+    }
+
+    /// The racer's attempts for `candidate`, without the routes this side's VPN blocks.
+    pub(crate) fn usable_attempts(
+        &mut self,
+        candidate: &szfriends_core::nearby::merger::Candidate,
+        now: f64,
+    ) -> Vec<szfriends_core::nearby::racer::Attempt> {
+        let blocked = self.lan_blocked_here();
+        let mut attempts = self.nearby.racer.attempts(candidate, self.nearby.merger.matcher(), now);
+        attempts.retain(|a| !(blocked && matches!(a.sighting.route, RouteMethod::Lan | RouteMethod::PeerToPeerWifi)));
+        attempts
+    }
+}
