@@ -43,6 +43,10 @@ pub enum StoreIdentity {
     NoStore,
     /// The store exists and was made for this identity key.
     Recorded([u8; 32]),
+    /// The store exists without a record of its identity: one the Objective-C Mac helper made, which never recorded
+    /// it (ADR 0028 stage 1d). Its key is the one in the key store; the caller records it once the store is open.
+    /// `holds_history`: it has people, messages or this person's other devices in it.
+    Unrecorded { holds_history: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,12 +67,12 @@ impl<K: KeyStore> IdentityManager<K> {
         Self { store }
     }
 
-    /// Loads the identity for the store, creating one only when neither a secret nor a store exists. Unavailable
-    /// when a secret exists but cannot be read, Corrupt when it cannot be parsed, StoreFailed when a new one could not
-    /// be stored and read back (a key that will not survive a restart would be a key change tomorrow), KeyMissing
-    /// when the store exists without its key (restored from a backup the key was not in), StoreMismatch when key and
-    /// store belong to different identities. The last two are distinct states the views explain; neither creates
-    /// anything.
+    /// Loads the identity for the store, creating one only when neither a secret nor a store with history exists.
+    /// Unavailable when a secret exists but cannot be read, Corrupt when it cannot be parsed, StoreFailed when a new
+    /// one could not be stored and read back (a key that will not survive a restart would be a key change tomorrow),
+    /// KeyMissing when the store exists without its key (restored from a backup the key was not in, or one with
+    /// history that never recorded its identity), StoreMismatch when key and store belong to different identities.
+    /// The last two are distinct states the views explain; neither creates anything.
     pub fn load_or_create(&self, store: StoreIdentity) -> Result<(Identity, IdentityState), IdentityError> {
         match (self.store.secret(IDENTITY_SECRET_NAME)?, store) {
             (Some(item), store) => {
@@ -79,7 +83,12 @@ impl<K: KeyStore> IdentityManager<K> {
                 }
             }
             (None, StoreIdentity::Recorded(_)) => Err(IdentityError::KeyMissing),
-            (None, StoreIdentity::NoStore) => Ok((self.create()?, IdentityState::Created)),
+            // The Objective-C helper creates a key here whatever the store holds; a store with people or history
+            // in it never gets a new identity over it (a friend would see a key change): refused as a missing key.
+            (None, StoreIdentity::Unrecorded { holds_history: true }) => Err(IdentityError::KeyMissing),
+            (None, StoreIdentity::NoStore | StoreIdentity::Unrecorded { holds_history: false }) => {
+                Ok((self.create()?, IdentityState::Created))
+            }
         }
     }
 
