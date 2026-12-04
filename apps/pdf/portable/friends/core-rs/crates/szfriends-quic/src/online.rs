@@ -283,7 +283,10 @@ impl OnlinePath {
     /// The live connection's peer and this side's address on it, when it runs.
     pub fn connection_addresses(&self) -> Option<(SocketAddr, Option<IpAddr>)> {
         let connection = self.state.connection.lock().unwrap_or_else(|e| e.into_inner());
-        connection.as_ref().map(|c| (canonical(c.remote_address()), c.local_ip()))
+        // A dual-stack socket reports an IPv4 destination as IPv4-mapped: both canonical, as the candidates are.
+        connection
+            .as_ref()
+            .map(|c| (canonical(c.remote_address()), c.local_ip().map(|ip| canonical((ip, 0).into()).ip())))
     }
 
     pub fn carries(&self) -> bool {

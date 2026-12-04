@@ -125,6 +125,12 @@ pub fn own_addresses() -> Vec<IpAddr> {
         .collect()
 }
 
+/// Whether `ip` is still one of this computer's addresses (a socket can bind it). A deprecated IPv6 privacy address
+/// still is, though the system no longer picks it for new connections.
+pub fn still_assigned(ip: IpAddr) -> bool {
+    UdpSocket::bind(SocketAddr::new(ip, 0)).is_ok()
+}
+
 /// Loopback addresses of each family.
 pub fn loopback(ipv6: bool) -> IpAddr {
     if ipv6 {
