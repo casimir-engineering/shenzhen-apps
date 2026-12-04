@@ -49,6 +49,14 @@ const SAMPLE_ACKS: u32 = 2;
 const RATE_WINDOW: Duration = Duration::from_secs(4);
 /// Never slower than this, whatever was measured.
 const RATE_FLOOR: f64 = 4_000.0;
+/// The pace never goes slower than this, nor the stack's limit lower than this: what bounds a slower radio's queue is
+/// the limit and the stall cap, which hold parts until acknowledgements come back. A pace that followed its measured
+/// rate down learned 10 KB/s from a link that started at a slow interval, or from one stall, and then sent at 5 KB/s
+/// on a link that carried 75 (the pace only measures what it sends): a phone's copy to its Mac ran at 5 to 40 KB/s
+/// where the radio carried 75 to 98 unpaced (2026-12-04). At these floors a slow radio (20 KB/s) holds at most 3 to 4 s
+/// of parts in the stack; a fast one under a second.
+const PACE_FLOOR: f64 = 64_000.0;
+const LIMIT_FLOOR: f64 = 48.0 * 1024.0;
 /// The probing cycle: a quarter faster, a quarter slower, then even, for these long; on a slow radio the looks faster
 /// and slower last as long as one of its samples (two acknowledgements).
 const PROBE_UP: Duration = Duration::from_millis(400);
@@ -256,7 +264,7 @@ impl State {
     }
 
     fn pace(&self, now: Instant) -> f64 {
-        (self.rate * self.gain(now)).max(RATE_FLOOR)
+        (self.rate * self.gain(now)).max(PACE_FLOOR)
     }
 
     fn depth(&self) -> f64 {
@@ -388,6 +396,6 @@ impl State {
 
     /// What the stack may hold before it is drained.
     fn limit(&self) -> f64 {
-        self.rate * QUEUE_LIMIT.as_secs_f64() + STACK_FLOOR
+        (self.rate * QUEUE_LIMIT.as_secs_f64() + STACK_FLOOR).max(LIMIT_FLOOR)
     }
 }

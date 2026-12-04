@@ -1,5 +1,5 @@
 // The Bluetooth links the L2CAP channels run on (BleRadio): the connection interval each one gets (fast while it
-// carries a copy, low-power otherwise), the LE 2M PHY, and a log line for what the stack granted
+// carries a copy, balanced otherwise), the LE 2M PHY, and a log line for what the stack granted
 // (`adb logcat -s SZFriendsBle`).
 
 package app.shenzhen.friends.nearby
@@ -24,18 +24,33 @@ private const val TAG = "SZFriendsBle"
 /** About half a second of a fast link (BleLinkSpeed.shrinkSendBuffer). */
 private const val SEND_BUFFER_BYTES = 64 * 1024
 
-/** A link this long without a copy's bytes goes back to the low-power interval. */
+/** A link this long after it opens without a copy's bytes goes to the balanced interval. */
 private const val IDLE_MILLIS = 3_000L
 
 /**
- * A link is fast only while it carries a copy: this many bytes within [BURST_MILLIS]. A message, a HAVE or a keepalive
- * is a few hundred bytes and goes fine at the low-power interval; a 16 KiB piece of a file is past it.
+ * And this long after a copy's last bytes: a copy pauses for seconds (the sender waits for acknowledgements after a
+ * stall, a pull asks for the next blocks), and a pause taken for the end dropped the link to 120 ms in mid-copy, where
+ * the sender's pace learned 10 KB/s and stayed there (2026-12-04).
  */
+private const val COPY_IDLE_MILLIS = 15_000L
+
+/**
+ * A link is fast only while it carries a copy: one read or write of [COPY_BYTES] or more, or [BURST_BYTES] within
+ * [BURST_MILLIS]. A message, a HAVE or a keepalive is a few hundred bytes and goes fine at the balanced interval. A
+ * single large write or read counts at once: a copy's pace follows what the radio carried, so on a slow link it may
+ * never reach [BURST_BYTES] a second (it stayed at 120 ms so, 2026-12-04).
+ */
+private const val COPY_BYTES = 1024
 private const val BURST_BYTES = 12 * 1024
 private const val BURST_MILLIS = 1_000L
 
-/** The shortest interval CONNECTION_PRIORITY_LOW_POWER asks for (100 ms, in 1.25 ms units). */
-private const val LOW_POWER_INTERVAL_UNITS = 80
+/**
+ * The shortest interval CONNECTION_PRIORITY_BALANCED asks for (30 ms, in 1.25 ms units). Not LOW_POWER: a link at 100
+ * to 120 ms took 1.5 to 1.8 s to become fast when a copy started, and the copy's pace, timing its first
+ * acknowledgements, learned 10 KB/s from that (2026-12-04). An idle link at 30 ms costs the radio little; the 7.5 ms
+ * links beside a copy were connections being set up, not idle ones.
+ */
+private const val BALANCED_INTERVAL_UNITS = 24
 
 /** The longest interval CONNECTION_PRIORITY_HIGH asks for (15 ms, in 1.25 ms units). */
 private const val FAST_INTERVAL_UNITS = 12
@@ -67,6 +82,16 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
     /** Each link's connection interval as the stack last reported it (1.25 ms units), by device address. */
     private val intervals = ConcurrentHashMap<String, Int>()
 
+    /** The links carrying a copy now (fast). */
+    private val copying: MutableSet<Link> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Whether a link with another device than [address] carries a copy: a connection to [address] waits. While a phone
+     * tried to connect to two friends' devices that never answered (10 s each), its copy to its Mac fell from 55 to 14
+     * KB/s and came back the moment they gave up (2026-12-04): a pending connection keeps the radio listening.
+     */
+    fun copyingExcept(address: String): Boolean = copying.any { it.address != address }
+
     /**
      * BluetoothGattCallback.onConnectionUpdated, hidden from the SDK but called on every callback: declared on ours
      * (not an override as far as the compiler knows) to learn the interval a link really got.
@@ -94,11 +119,10 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
     }.getOrElse { it.javaClass.simpleName }
 
     /**
-     * One channel's link: fast while it carries a copy ([moved], [BURST_BYTES] a second), at the low-power interval
-     * otherwise: from [IDLE_MILLIS] after it opens, and again [IDLE_MILLIS] after the copy's bytes stop. The radio is
-     * one for every link: a phone held idle links to four friends' devices beside the one copying to its Mac, at 7.5 to
-     * 30 ms each, while that copy got 19 to 41 KB/s (2026-12-04). An idle link at 100 ms leaves the radio to the copy;
-     * a message on it waits a tenth of a second. Closed with the channel.
+     * One channel's link: fast while it carries a copy ([moved]), at the balanced interval otherwise: from
+     * [IDLE_MILLIS] after it opens, and again [COPY_IDLE_MILLIS] after the copy's bytes stop. The radio is one for
+     * every link: a phone held links to four friends' devices beside the one copying to its Mac (2026-12-04), and a
+     * message, a HAVE or a keepalive on one of them no longer makes it fast.
      *
      * The central decides the interval. CONNECTION_PRIORITY_HIGH asks for 11.25 to 15 ms: on a link this phone dialled
      * it gets 15 ms; on one a Mac dialled the Mac refuses it (Apple accepts only ranges from 15 ms up) and keeps 30 ms.
@@ -107,7 +131,7 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
      * BluetoothGatt.requestLeConnectionUpdate, which could ask a Mac for exactly 15 ms, is not there for apps on this
      * phone (NoSuchMethodException).
      */
-    inner class Link(private val why: String, private val address: String?) :
+    inner class Link(private val why: String, val address: String?) :
         java.io.Closeable {
         @Volatile private var gatt: BluetoothGatt? = null
         /** What else ends with the link (an accepted link's own GATT client). */
@@ -150,14 +174,15 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
                     burstBytes = 0
                 }
                 burstBytes += bytes
-                if (burstBytes < BURST_BYTES) return
+                if (bytes < COPY_BYTES && burstBytes < BURST_BYTES) return
             }
             lastMoved = now
             if (!ended && fast.compareAndSet(false, true)) {
+                copying.add(this)
                 handler.post {
                     handler.removeCallbacks(idleCheck)
                     askFast()
-                    handler.postDelayed(idleCheck, IDLE_MILLIS)
+                    handler.postDelayed(idleCheck, COPY_IDLE_MILLIS)
                 }
             }
         }
@@ -165,15 +190,18 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
         private fun checkIdle() {
             if (ended) return
             val idle = (System.nanoTime() - lastMoved) / 1_000_000
-            if (idle < IDLE_MILLIS) {
-                handler.postDelayed(idleCheck, IDLE_MILLIS - idle)
+            val limit = if (lastMoved == 0L) IDLE_MILLIS else COPY_IDLE_MILLIS
+            if (idle < limit) {
+                handler.postDelayed(idleCheck, limit - idle)
                 return
             }
             fast.set(false)
+            copying.remove(this)
             val connected = gatt ?: return
-            if (interval()?.let { it >= LOW_POWER_INTERVAL_UNITS } == true) return
-            val low = runCatching { connected.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER) }
-            Log.i(TAG, "link $why: idle, low-power priority ${low.getOrNull()}")
+            if (interval()?.let { it >= BALANCED_INTERVAL_UNITS } == true) return
+            val priority = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+            val balanced = runCatching { connected.requestConnectionPriority(priority) }
+            Log.i(TAG, "link $why: idle, balanced priority ${balanced.getOrNull()}")
         }
 
         private fun askFast() {
@@ -195,6 +223,7 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
         /** The channel ended: nothing more is asked, and the link's interval is forgotten. */
         override fun close() {
             ended = true
+            copying.remove(this)
             handler.removeCallbacks(idleCheck)
             address?.let { intervals.remove(it) }
             alsoClose?.invoke()
