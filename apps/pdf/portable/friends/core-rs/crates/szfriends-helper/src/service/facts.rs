@@ -180,7 +180,8 @@ impl State {
             {
                 item.file_type_identifier = szfriends_helper_sys::macos::media::type_identifier(&transfer.file_name);
             }
-            // By blocks (ADR 0018), what checked so far, in any order; otherwise the durable prefix.
+            // By blocks (ADR 0018), what checked so far in any order and what arrived of the blocks still coming;
+            // otherwise the durable prefix.
             item.bytes_done = self.store.block_progress(&transfer.transfer_id).unwrap_or(transfer.verified_bytes);
             item.finishing = !transfer.outgoing && self.shows_finishing(&transfer.transfer_id);
             item.boost = self.boost_facts(&transfer.transfer_id);

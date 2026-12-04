@@ -264,11 +264,14 @@ impl Store {
         self.receiving.blocks.get(transfer_id).is_some_and(|d| d.durable.is_full())
     }
 
-    /// The blocks complete so far, as a fraction of the file's bytes (the item's progress).
+    /// The item's progress in bytes: the blocks complete so far, and the bytes that arrived in blocks still missing
+    /// some (on Bluetooth a block of 1 MiB takes 10 to 20 s, and whole blocks alone held the row at 0 % that long). A
+    /// block that fails its check takes its bytes back.
     pub fn block_progress(&self, transfer_id: &str) -> Option<u64> {
         let download = self.receiving.blocks.get(transfer_id)?;
         let geometry = download.assembly.geometry();
-        Some(download.assembly.complete().iter().map(|b| geometry.span(b).1 as u64).sum())
+        let complete: u64 = download.assembly.complete().iter().map(|b| geometry.span(b).1 as u64).sum();
+        Some((complete + download.assembly.partial_arrived_bytes()).min(geometry.size))
     }
 
     /// A group ended with these downloads open.

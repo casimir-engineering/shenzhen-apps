@@ -94,6 +94,15 @@ static NSData *SZFriendsConvertRanges(NSData *ranges, uint8_t fromShift, uint8_t
     return SZFriendsIndexesAsRanges(done);
 }
 
+- (uint64_t)ackedBytes {
+    if (_blocks.size == 0 || _acked.count == 0) return 0;
+    uint64_t piece = 1ull << SZFriendsPieceShiftBits, lastPiece = (_blocks.size - 1) >> SZFriendsPieceShiftBits;
+    uint64_t bytes = (uint64_t)_acked.count * piece;
+    // The file's last piece may be short.
+    if ([_acked containsIndex:(NSUInteger)lastPiece]) bytes = bytes - piece + (_blocks.size - lastPiece * piece);
+    return bytes;
+}
+
 - (void)haveBlocks:(NSData *)ranges {
     NSData *pieces = SZFriendsConvertRanges(ranges, _blocks.shift, SZFriendsPieceShiftBits, UINT32_MAX);
     const uint32_t *pairs = pieces.bytes;

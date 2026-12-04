@@ -24,6 +24,7 @@ import android.content.ClipData
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -33,6 +34,7 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.webkit.MimeTypeMap
+import android.widget.Toast
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
@@ -93,12 +95,16 @@ class FolderArgs {
 }
 
 /** "Send to a friend" in the system's share sheet (AndroidManifest.xml): the files go to the app's own activity,
- * which may read them, and Friends opens on the list to choose who receives them. */
+ * which may read them, and Friends opens on the list to choose who receives them. Any app can share here, so an
+ * item this activity may not read is left out: passing it on would ask the system to grant a permission this app
+ * does not have, which threw and closed the whole app. When nothing is left, the person is told in a toast. */
 class ShareActivity : Activity() {
   override fun onCreate(savedInstanceState: android.os.Bundle?) {
     super.onCreate(savedInstanceState)
-    val uris = sharedUris(intent)
+    val shared = sharedUris(intent)
+    val uris = shared.filter(::readable)
     val launch = packageManager.getLaunchIntentForPackage(packageName)
+    var sent = false
     if (uris.isNotEmpty() && launch != null) {
       launch.action = ACTION_SHARED
       launch.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
@@ -108,9 +114,33 @@ class ShareActivity : Activity() {
       launch.addFlags(
         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
       )
-      startActivity(launch)
+      sent = try {
+        startActivity(launch)
+        true
+      } catch (e: RuntimeException) {
+        false
+      }
+    }
+    if (!sent && shared.isNotEmpty()) {
+      val text = if (shared.size == 1) "That file couldn’t be opened, so it wasn’t sent."
+      else "Those files couldn’t be opened, so they weren’t sent."
+      Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
     }
     finish()
+  }
+
+  /** Whether this app may read `uri`, as the system checks before it grants that on: a content item through a grant
+   * or an open provider, a file on a path this app can read. Nothing is opened. */
+  private fun readable(uri: Uri): Boolean = try {
+    when (uri.scheme) {
+      ContentResolver.SCHEME_CONTENT -> checkUriPermission(
+        uri, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION
+      ) == PackageManager.PERMISSION_GRANTED
+      ContentResolver.SCHEME_FILE -> uri.path?.let { File(it).canRead() } ?: false
+      else -> false
+    }
+  } catch (e: RuntimeException) {
+    false
   }
 }
 
@@ -121,8 +151,14 @@ internal const val ACTION_SHARED = "com.shenzhen.friends.action.SHARED"
 internal fun sharedUris(intent: Intent?): List<Uri> {
   if (intent == null) return emptyList()
   val found = LinkedHashSet<Uri>()
-  @Suppress("DEPRECATION")
-  when (val stream = intent.extras?.get(Intent.EXTRA_STREAM)) {
+  // Another app's extras can hold anything, a class this app cannot unparcel included: that share carries nothing.
+  val stream = try {
+    @Suppress("DEPRECATION")
+    intent.extras?.get(Intent.EXTRA_STREAM)
+  } catch (e: RuntimeException) {
+    null
+  }
+  when (stream) {
     is Uri -> found.add(stream)
     is ArrayList<*> -> stream.filterIsInstance<Uri>().forEach { found.add(it) }
   }

@@ -25,6 +25,9 @@ extern const uint8_t SZFriendsSliceShift; // 18: 256 KiB
 - (uint32_t)blockOfUnit:(uint32_t)unit;
 // HAVE's Pieces: acknowledged; the slices now wholly acknowledged, for the scheduler.
 - (NSData *)havePieces:(NSData *)pieces;
+// Bytes of the pieces acknowledged in blocks not yet complete: the row's progress between whole blocks (a WANT for
+// them again takes them back), as the Rust core's SliceSend::acked_bytes.
+@property(nonatomic, readonly) uint64_t ackedBytes;
 // HAVE's Ranges: these blocks are complete; their pieces and kept data are no longer needed.
 - (void)haveBlocks:(NSData *)ranges;
 // WANT: these blocks wanted whole, these pieces again.

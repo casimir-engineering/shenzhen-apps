@@ -137,6 +137,7 @@
     case SZFriendsBlockPartPending:
         if (self.onPartBytes) self.onPartBytes(transferID, lane, _links[@(lane)].route, data.length, NO, NO);
         [self piecesArrived:transferID lane:lane bytes:data.length];
+        [self changed]; // the row counts these bytes before their block checks (one publish per turn)
         return YES;
     case SZFriendsBlockPartLate: {
         if (self.onPartBytes) self.onPartBytes(transferID, lane, _links[@(lane)].route, data.length, NO, YES);

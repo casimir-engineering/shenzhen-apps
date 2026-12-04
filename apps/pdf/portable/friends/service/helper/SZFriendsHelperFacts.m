@@ -169,10 +169,12 @@ SZFriendsItemFacts *SZFriendsItemFactsFromRecord(SZFriendsItemRecord *record, SZ
             facts.againFraction = fraction;
         }
         // Progress by route: what each route carried, the routes in use, the smoothed speed and the time left.
-        // A file coming by blocks shows every block that checked, in any order, not only the durable prefix.
+        // A file coming by blocks shows every block that checked, in any order, and the bytes of those still coming,
+        // not only the durable prefix.
         if (!facts.outgoing && facts.transferState == SZFriendsTransferStateReceiving)
-            facts.bytesDone = MAX(facts.bytesDone, [services.transfers blockBytesComplete:record.transferID]);
-        // One of our files going by blocks shows what its receiver acknowledged, not only what the store last recorded.
+            facts.bytesDone = MAX(facts.bytesDone, [services.transfers blockBytesArrived:record.transferID]);
+        // One of our files going by blocks shows what its receiver acknowledged (pieces as they arrive), not only what
+        // the store last recorded.
         if (facts.outgoing && facts.transferState == SZFriendsTransferStateSending)
             facts.bytesDone = MAX(facts.bytesDone, [services.nearby acknowledgedBytesOfTransfer:record.transferID]);
         // A copy pulled here (from our other computers, or Get again) counts what the pull has, not the record's.

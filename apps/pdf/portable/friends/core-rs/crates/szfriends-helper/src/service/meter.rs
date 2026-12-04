@@ -30,10 +30,17 @@ pub(crate) fn count(meter: &RefCell<RouteMeter>, frame: &Frame, route: RouteMeth
 impl State {
     /// A transfer's routes, speed and time left as the meter has them, and the computers it comes from at once.
     pub(crate) fn meter_facts(&self, item: &mut ItemFacts, transfer_id: &str) {
-        // One of our files going by blocks shows what its receiver acknowledged, not only what the store recorded.
+        // One of our files going by blocks shows what its receiver acknowledged, not only what the store recorded:
+        // whole blocks, and the pieces of the others as they arrive (a block that fails its check is wanted again,
+        // and its pieces go back).
         if item.outgoing && item.state() == szfriends_core::presentation::TransferState::Sending {
             let sends = self.sessions.map.values().filter_map(|s| s.block_senders.get(transfer_id));
-            let acknowledged = sends.map(|send| item.file_size.saturating_sub(send.serve.remaining_bytes())).max();
+            let acknowledged = sends
+                .map(|send| {
+                    let blocks = item.file_size.saturating_sub(send.serve.remaining_bytes());
+                    (blocks + send.slices.acked_bytes(send.serve.geometry())).min(item.file_size)
+                })
+                .max();
             item.bytes_done = item.bytes_done.max(acknowledged.unwrap_or(0));
         }
         // A copy pulled here (from our other computers, or Get again) counts what the pull has, not the record's.

@@ -106,6 +106,18 @@ impl SliceSend {
         to_ranges(&done)
     }
 
+    /// Bytes of the pieces acknowledged in blocks not yet complete: the item's progress between whole blocks (on
+    /// Bluetooth a block of 1 MiB takes 10 to 20 s, and whole blocks alone held the sender's row at 0 % that long). A
+    /// WANT for them again takes them back.
+    pub fn acked_bytes(&self, blocks: &Geometry) -> u64 {
+        let piece = 1u64 << PIECE_SHIFT;
+        let span = |p: u32| {
+            let start = u64::from(p) * piece;
+            (start + piece).min(blocks.size).saturating_sub(start)
+        };
+        self.acked.iter().map(|&p| span(p)).sum()
+    }
+
     /// HAVE's Ranges: these blocks are complete; their pieces and cached data are no longer needed.
     pub fn have_blocks(&mut self, blocks: &Geometry, ranges: &[(u32, u32)]) {
         for (first, count) in convert(ranges, blocks.shift, PIECE_SHIFT, u32::MAX) {

@@ -61,7 +61,11 @@ impl State {
             return;
         }
         match self.store.block_part(transfer, conversation, offset, data) {
-            Ok(BlockPart::Pending) => self.pieces_arrived(id, lane, transfer, data.len()),
+            Ok(BlockPart::Pending) => {
+                // The row counts these bytes before their block checks (views at most every VIEWS_EVERY).
+                self.pieces_arrived(id, lane, transfer, data.len());
+                self.changed();
+            }
             Ok(BlockPart::Late) => self.late_part(id, lane, transfer, offset),
             Ok(BlockPart::Written(_)) => self.blocks_progressed_on(id, lane, transfer, conversation),
             Ok(BlockPart::Corrupt(block)) => {
