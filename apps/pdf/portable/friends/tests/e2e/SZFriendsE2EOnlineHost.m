@@ -40,6 +40,21 @@ static uint16_t FreeUDPPort(void) {
     return port;
 }
 
+// A loopback port free for UDP and TCP both: coturn listens on both, and when either is taken it retries the bind
+// for ever and never answers STUN.
+static uint16_t FreeUDPAndTCPPort(void) {
+    for (int attempt = 0; attempt < 32; attempt++) {
+        uint16_t port = FreeUDPPort();
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        struct sockaddr_in address = {.sin_len = sizeof address, .sin_family = AF_INET, .sin_port = htons(port)};
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        BOOL free = port != 0 && fd >= 0 && bind(fd, (struct sockaddr *)&address, sizeof address) == 0;
+        if (fd >= 0) close(fd);
+        if (free) return port;
+    }
+    return 0;
+}
+
 static BOOL STUNAnswers(uint16_t port) {
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) return NO;
@@ -110,35 +125,77 @@ static NSString *GeneratedCoturnConfig(NSString *serverDir, NSString *directory,
     return node.terminationStatus == 0 ? [[NSString alloc] initWithData:text encoding:NSUTF8StringEncoding] : nil;
 }
 
-static NSTask *StartCoturn(NSString *binary, NSString *serverDir, NSString *directory, uint16_t port) {
+// How long coturn and the host service each get to start, however loaded the machine. A start that goes well ends
+// as soon as the service answers; only one that never does waits this long.
+static const NSTimeInterval kStartDeadline = 30;
+
+static void KillTask(NSTask *task) {
+    if (task.isRunning) kill(task.processIdentifier, SIGKILL);
+    [task waitUntilExit];
+    SZFE2EUntrackPID(task.processIdentifier);
+}
+
+// coturn, ready once it answers a STUN Binding request on `*port`. A port taken between choosing it and coturn's
+// bind leaves coturn retrying that bind for ever, which its log says at once, so that start is dropped and another
+// port tried until the deadline.
+static NSTask *StartCoturn(NSString *binary, NSString *serverDir, NSString *directory, uint16_t *port) {
     NSString *relay = RelayAddress();
-    NSString *text = GeneratedCoturnConfig(serverDir, directory, port, relay);
-    // The production limits, which the relay scenario then runs under: 5 Mbit/s, two allocations per credential,
-    // and peers on the relay's own address only.
-    NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
-    if (![lines containsObject:[@"max-bps=" stringByAppendingString:kMaxBps]] ||
-        ![lines containsObject:@"user-quota=2"] ||
-        ![lines containsObject:[@"allowed-peer-ip=" stringByAppendingString:relay]] ||
-        ![lines containsObject:@"denied-peer-ip=0.0.0.0-255.255.255.255"]) {
-        SZFE2EFail(__FILE__, __LINE__, "coturn runs the host's generated configuration",
-                   text ?: @"node could not generate it");
-        return nil;
-    }
     NSString *config = [directory stringByAppendingPathComponent:@"turnserver.conf"];
-    [text writeToFile:config atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-    NSTask *task = [NSTask new];
-    task.executableURL = [NSURL fileURLWithPath:binary];
-    task.arguments = @[ @"-c", config ];
-    task.currentDirectoryURL = [NSURL fileURLWithPath:directory];
-    task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
-    task.standardError = [NSFileHandle fileHandleWithNullDevice];
-    if (![task launchAndReturnError:NULL]) return nil;
-    SZFE2ETrackPID(task.processIdentifier);
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:8];
-    while (task.isRunning && deadline.timeIntervalSinceNow > 0) {
-        if (STUNAnswers(port)) return task;
+    NSString *log = [directory stringByAppendingPathComponent:@"turnserver.log"];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:kStartDeadline];
+    NSString *why = @"no free port";
+    for (int attempt = 1; deadline.timeIntervalSinceNow > 0; attempt++) {
+        *port = FreeUDPAndTCPPort();
+        if (*port == 0) continue;
+        NSString *text = GeneratedCoturnConfig(serverDir, directory, *port, relay);
+        // The production limits, which the relay scenario then runs under: 5 Mbit/s, two allocations per
+        // credential, and peers on the relay's own address only.
+        NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
+        if (![lines containsObject:[@"max-bps=" stringByAppendingString:kMaxBps]] ||
+            ![lines containsObject:@"user-quota=2"] ||
+            ![lines containsObject:[@"allowed-peer-ip=" stringByAppendingString:relay]] ||
+            ![lines containsObject:@"denied-peer-ip=0.0.0.0-255.255.255.255"]) {
+            SZFE2EFail(__FILE__, __LINE__, "coturn runs the host's generated configuration",
+                       text ?: @"node could not generate it");
+            return nil;
+        }
+        // Test only: coturn logs into the scenario's directory instead of nowhere, which says when a listener cannot
+        // bind and is printed with a failure. Loopback addresses are all it names here.
+        text = [text stringByReplacingOccurrencesOfString:@"\nlog-file=/dev/null\n"
+                                               withString:[NSString stringWithFormat:@"\nlog-file=%@\n", log]];
+        [text writeToFile:config atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        [[NSFileManager defaultManager] removeItemAtPath:log error:NULL];
+        NSTask *task = [NSTask new];
+        task.executableURL = [NSURL fileURLWithPath:binary];
+        task.arguments = @[ @"-c", config ];
+        task.currentDirectoryURL = [NSURL fileURLWithPath:directory];
+        task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
+        task.standardError = [NSFileHandle fileHandleWithNullDevice];
+        if (![task launchAndReturnError:NULL]) {
+            why = @"turnserver does not launch";
+            break;
+        }
+        SZFE2ETrackPID(task.processIdentifier);
+        while (deadline.timeIntervalSinceNow > 0) {
+            if (STUNAnswers(*port)) return task;
+            if (!task.isRunning) {
+                why = [NSString stringWithFormat:@"attempt %d on port %u: exited with status %d", attempt, *port,
+                                                 task.terminationStatus];
+                break;
+            }
+            NSString *logged = [NSString stringWithContentsOfFile:log encoding:NSUTF8StringEncoding error:NULL];
+            if ([logged containsString:@"Cannot bind"]) {
+                why = [NSString stringWithFormat:@"attempt %d: port %u was taken", attempt, *port];
+                break;
+            }
+            why = [NSString stringWithFormat:@"attempt %d on port %u: no STUN answer in %.0f s", attempt, *port,
+                                             kStartDeadline];
+        }
+        KillTask(task);
     }
-    StopTask(task);
+    NSString *logged = [NSString stringWithContentsOfFile:log encoding:NSUTF8StringEncoding error:NULL];
+    SZFE2EFail(__FILE__, __LINE__, "coturn answers STUN on loopback",
+               [NSString stringWithFormat:@"%@ (%@)\n%@", why, binary, logged ?: @"no log"]);
     return nil;
 }
 
@@ -213,19 +270,11 @@ static NSString *HostKeyPEM(NSData *seed) {
 }
 
 - (BOOL)startIn:(NSString *)directory serverDir:(NSString *)serverDir coturn:(NSString *)coturn {
-    uint16_t turnPort = FreeUDPPort(), stunPort = FreeUDPPort();
+    uint16_t turnPort = FreeUDPPort();
     if (coturn != nil) {
-        _coturn = StartCoturn(coturn, serverDir, directory, turnPort);
-        if (_coturn == nil) {
-            SZFE2EFail(__FILE__, __LINE__, "coturn answers STUN on loopback", coturn);
-            return NO;
-        }
+        _coturn = StartCoturn(coturn, serverDir, directory, &turnPort);
+        if (_coturn == nil) return NO;
     }
-    NSArray<NSString *> *ice = @[
-        [NSString stringWithFormat:@"stun:127.0.0.1:%u", turnPort], [NSString stringWithFormat:@"stun:127.0.0.1:%u",
-                                                                                               stunPort],
-        [NSString stringWithFormat:@"turn:127.0.0.1:%u?transport=udp", turnPort]
-    ];
     unsigned char publicKey[crypto_sign_PUBLICKEYBYTES], secretKey[crypto_sign_SECRETKEYBYTES];
     crypto_sign_keypair(publicKey, secretKey);
     unsigned char seed[crypto_sign_SEEDBYTES], hostPublic[crypto_sign_PUBLICKEYBYTES];
@@ -234,14 +283,30 @@ static NSString *HostKeyPEM(NSData *seed) {
     crypto_sign_seed_keypair(hostPublic, hostSecret, seed);
     NSData *hostKey = [NSData dataWithBytes:hostPublic length:32], *pinned = [NSData dataWithBytes:publicKey length:32];
     NSString *serviceList = [directory stringByAppendingPathComponent:@"host-list.json"];
-    [SignedList(1, @"ws://127.0.0.1:9/v1", ice, hostKey, secretKey) writeToFile:serviceList atomically:YES];
     NSString *keyFile = [directory stringByAppendingPathComponent:@"host-key.pem"];
     [HostKeyPEM([NSData dataWithBytes:seed length:sizeof seed]) writeToFile:keyFile atomically:YES
                                                                    encoding:NSUTF8StringEncoding
                                                                       error:NULL];
-    NSInteger port = [self startHost:serverDir directory:directory list:serviceList key:keyFile pinned:pinned
-                            stunPort:stunPort turnURI:ice[2]];
-    if (port <= 0) return NO;
+    // The host's own STUN port is chosen as coturn's is, so it can be taken before the host binds it: the host then
+    // exits, and starts again on another port.
+    NSArray<NSString *> *ice = nil;
+    NSInteger port = 0;
+    for (int attempt = 1; port == 0; attempt++) {
+        uint16_t stunPort = FreeUDPPort();
+        ice = @[
+            [NSString stringWithFormat:@"stun:127.0.0.1:%u", turnPort],
+            [NSString stringWithFormat:@"stun:127.0.0.1:%u", stunPort],
+            [NSString stringWithFormat:@"turn:127.0.0.1:%u?transport=udp", turnPort]
+        ];
+        [SignedList(1, @"ws://127.0.0.1:9/v1", ice, hostKey, secretKey) writeToFile:serviceList atomically:YES];
+        port = [self startHost:serverDir directory:directory list:serviceList key:keyFile pinned:pinned
+                      stunPort:stunPort turnURI:ice[2] lastAttempt:attempt == 3];
+    }
+    if (port < 0) {
+        if (_coturn != nil) KillTask(_coturn);
+        _coturn = nil;
+        return NO;
+    }
     // The helpers' list is newer than the service's own, so the service never replaces it with one naming port 9.
     _listPath = [directory stringByAppendingPathComponent:@"helper-list.json"];
     _keysPath = [directory stringByAppendingPathComponent:@"helper-keys.json"];
@@ -258,7 +323,8 @@ static NSString *HostKeyPEM(NSData *seed) {
                    key:(NSString *)key
                 pinned:(NSData *)pinned
               stunPort:(uint16_t)stunPort
-               turnURI:(NSString *)turnURI {
+               turnURI:(NSString *)turnURI
+           lastAttempt:(BOOL)last {
     _host = [[NSTask alloc] init];
     _host.executableURL = [NSURL fileURLWithPath:@"/usr/bin/env"];
     _host.arguments = @[ @"node", @"--disable-warning=ExperimentalWarning",
@@ -282,7 +348,10 @@ static NSString *HostKeyPEM(NSData *seed) {
     NSString *errors = [directory stringByAppendingPathComponent:@"host-stderr.log"];
     [[NSFileManager defaultManager] createFileAtPath:errors contents:nil attributes:nil];
     _host.standardError = [NSFileHandle fileHandleForWritingAtPath:errors];
-    if (![_host launchAndReturnError:NULL]) return 0;
+    if (![_host launchAndReturnError:NULL]) {
+        SZFE2EFail(__FILE__, __LINE__, "the host service listens on loopback", @"node does not launch");
+        return -1;
+    }
     SZFE2ETrackPID(_host.processIdentifier);
     // The service logs one JSON line per event; "listening" carries the port it bound.
     NSMutableData *buffer = [NSMutableData data];
@@ -302,20 +371,26 @@ static NSString *HostKeyPEM(NSData *seed) {
             if (chunk.length == 0) handle.readabilityHandler = nil;
         }
     };
-    SZFE2EWaitUntil(10, ^BOOL {
+    // Ready once it says it listens, which it does only after binding its STUN port; or it has exited.
+    NSTask *host = _host;
+    SZFE2EWaitUntil(kStartDeadline, ^BOOL {
         @synchronized(buffer) {
-            return port > 0;
+            if (port > 0) return YES;
         }
+        return !host.isRunning;
     });
     NSInteger bound = 0;
     @synchronized(buffer) {
         bound = port;
     }
-    if (bound <= 0) {
-        NSString *log = [NSString stringWithContentsOfFile:errors encoding:NSUTF8StringEncoding error:NULL];
-        SZFE2EFail(__FILE__, __LINE__, "the host service listens on loopback", log ?: @"no errors logged");
-    }
-    return bound;
+    if (bound > 0) return bound;
+    NSString *log = [NSString stringWithContentsOfFile:errors encoding:NSUTF8StringEncoding error:NULL];
+    BOOL taken = !host.isRunning && [log containsString:@"EADDRINUSE"];
+    KillTask(host);
+    _host = nil;
+    if (taken && !last) return 0;
+    SZFE2EFail(__FILE__, __LINE__, "the host service listens on loopback", log.length ? log : @"no errors logged");
+    return -1;
 }
 
 - (NSDictionary<NSString *, NSString *> *)environmentForHelper:(NSString *)name {
