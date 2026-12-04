@@ -1,0 +1,30 @@
+# friends-iroh — Shenzhen Friends protocol 3 relay (iroh-relay 1.6.0, n0computer/iroh-relay:v1.6.0 amd64, pinned by
+# digest). Added 2026-12-05.
+#
+# No public ports. The ingress proxies https://friends-iroh.meerkat.orgabots.com -> friends-iroh:3340 over the
+# `edge` network (a server block in /opt/stacks/ingress/data/nginx/custom/http.conf). Stateless: nothing to back up.
+# No logs (ADR 0005 § Privacy: no client address in any log).
+# Upgrade: change the digest to the new iroh version's (the helpers' iroh version), `docker compose up -d`.
+name: friends-iroh
+services:
+  relay:
+    image: n0computer/iroh-relay@sha256:8daf5cfb7b689929a141681d61b4acd03386012a3d31283098fcd463208c9e7a
+    container_name: friends-iroh
+    command: ["--config-path", "/config/iroh-relay.toml"]
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      RUST_LOG: "error"
+    volumes:
+      - ./iroh-relay.toml:/config/iroh-relay.toml:ro
+    networks: [edge]
+    mem_limit: 96m
+    logging:
+      driver: "none"
+
+networks:
+  edge:
+    external: true

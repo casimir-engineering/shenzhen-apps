@@ -395,6 +395,17 @@ dashboard's relay data per day is what to compare with the server's monthly tran
 directly. Everything online: publish a list without `turn_uris`, set `FRIENDS_M2=off` as well, and
 `docker compose up -d`; apps go back to Nearby, and check-in and Friends IDs are untouched.
 
+## 13. The iroh relay (Friends protocol 3)
+
+Helpers that both speak protocol 3 meet over iroh (ADR 0028 § 2) and fall back on an `iroh-relay` of the same iroh
+version as theirs. It runs as its own stack beside the host, stateless and without logs: `iroh-relay/` holds its
+`docker-compose.yml` (the official image pinned by digest), `iroh-relay.toml` (plain HTTP on the edge network, a
+5 Mbit/s cap per client, QUIC address discovery off) and the ingress block (`nginx-friends-iroh.conf`, appended to
+`http.conf` like the host's). Copy the two files to `/opt/stacks/friends-iroh`, `docker compose up -d`, append the
+block, `nginx -t`, reload. Helpers find it through the signed list: the host entry's
+`"iroh_relay": "https://friends-iroh.<domain>/"`. When the helpers move to a new iroh version, move the image's digest
+with them.
+
 ## Data and backups
 
 `/opt/stacks/friends/data` holds `friends.sqlite` (with its WAL files), the host key, the starting list and the

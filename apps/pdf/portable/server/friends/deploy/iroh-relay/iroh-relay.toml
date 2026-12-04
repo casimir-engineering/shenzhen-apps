@@ -1,0 +1,16 @@
+# Shenzhen Friends protocol 3 relay (ADR 0028 § 2): iroh-relay 1.6.0, the same iroh version as the helpers.
+# Plain HTTP on the edge network only; the ingress terminates TLS for friends-iroh.meerkat.orgabots.com.
+enable_relay = true
+http_bind_addr = "0.0.0.0:3340"
+# QUIC address discovery needs its own TLS and a public UDP port: off (not covered by this box's route process).
+enable_quic_addr_discovery = false
+enable_metrics = false
+
+[limits]
+accept_conn_limit = 20.0
+accept_conn_burst = 50
+
+# Each client sends at most 5 Mbit/s through the relay, as coturn's max-bps for TURN.
+[limits.client.rx]
+bytes_per_second = 625000
+max_burst_bytes = 1250000
