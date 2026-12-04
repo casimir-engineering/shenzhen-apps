@@ -20,6 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
 // its network (SZFriendsOnlineAddressInsideTunnel), which ends that connection early.
 @property(nonatomic, copy, nullable) NSString *tunnelInterface;
 @property(nonatomic) BOOL peerInsideTunnel;
+// The friend offered a public address too (their NAT's, or a public host), which a socket kept around can reach: a
+// friend inside the VPN then does not end the connection early.
+@property(nonatomic) BOOL peerPublicCandidate;
 @property(nonatomic) BOOL tunnelOutcomeNoted, descriptionsApplied;
 - (void)noteTunnelOutcome:(BOOL)connected;
 @property(nonatomic) CFAbsoluteTime startedAt; // for the log lines

@@ -259,6 +259,12 @@ static const char kChannelLabel[] = "szfriends";
     [self logLine:[NSString stringWithFormat:@"trying their %@", SZFriendsOnlineCandidateSummary(candidate)]];
     self.remoteCandidates[candidate.endpoint] = candidate;
     self.remoteTechniques[candidate.endpoint] = @(technique);
+    BOOL publicAddress = candidate.addressClass == SZFriendsOnlineAddressPublicIPv4 ||
+                         candidate.addressClass == SZFriendsOnlineAddressGlobalIPv6;
+    if (!candidate.tcp && publicAddress &&
+        (candidate.type == SZFriendsOnlineCandidateServerReflexive || candidate.type == SZFriendsOnlineCandidateHost)) {
+        self.peerPublicCandidate = YES;
+    }
     if (!candidate.tcp) [self checkPeerInsideTunnel:candidate];
     return YES;
 }
@@ -267,6 +273,9 @@ static const char kChannelLabel[] = "szfriends";
 // address is inside the tunnel's network, which a socket kept around the tunnel never reaches, so that connection
 // waited out the whole direct phase (40 s) before the next one went through the VPN. Now, unless a pair connects
 // within kPeerInsideTunnelGrace, it ends at once and the next connection on this network follows the default route.
+// Only when the friend offered no public address: on 2026-12-04 the phone offered its VPN server's public address too,
+// the connection ended at 5 s all the same, the next ones through the VPN failed (that server keeps its clients
+// apart), and a copy went over Bluetooth for two minutes until the phone's own try connected around the VPN in 1.1 s.
 static const NSTimeInterval kPeerInsideTunnelGrace = 5;
 
 - (void)checkPeerInsideTunnel:(SZFriendsOnlineCandidate *)candidate {
@@ -281,6 +290,10 @@ static const NSTimeInterval kPeerInsideTunnelGrace = 5;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kPeerInsideTunnelGrace * NSEC_PER_SEC)), self.queue, ^{
         SZFriendsOnlinePeerConnection *connection = weakSelf;
         if (connection == nil || connection.closed || connection.iceConnected) return;
+        if (connection.peerPublicCandidate) {
+            [connection logLine:@"their public address is reachable around it: the checks go on"];
+            return;
+        }
         connection.tunnelOutcomeNoted = YES;
         [[SZFriendsOnlineTunnelMemory sharedMemory] peerInsideTunnelOnNetwork:connection.tunnelNetwork];
         NSError *error = SZFriendsOnlineMakeError(SZFriendsOnlineErrorConnectivityFailed,
