@@ -59,10 +59,6 @@ private const val BALANCED_INTERVAL_UNITS = 24
  */
 private const val LOW_POWER_INTERVAL_UNITS = 80
 
-/** How long after a longer interval than asked a copy's link asks again, and how many times a copy. */
-private const val FAST_RETRY_MILLIS = 1_000L
-private const val FAST_RETRIES = 2
-
 /** The longest interval CONNECTION_PRIORITY_HIGH asks for (15 ms, in 1.25 ms units). */
 private const val FAST_INTERVAL_UNITS = 12
 
@@ -119,7 +115,6 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
         val address = gatt.device?.address ?: return
         intervals[address] = interval
         Log.i(TAG, "link ${logName(address)}: interval ${interval * 1.25} ms, latency $latency (status $status)")
-        for (link in live) if (link.address == address) link.intervalGranted(interval)
     }
 
     /**
@@ -164,9 +159,6 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
         private val fast = AtomicBoolean(false)
         private val idleCheck = Runnable { checkIdle() }
 
-        /** High-priority asks repeated in this copy after the link was granted a longer interval than asked. */
-        private var fastRetries = 0
-
         /**
          * The GATT connection the link is asked through, once it is up: the LE 2M PHY at once, the interval on use.
          * [mtuAsked]: this phone already asked for the MTU on it, before the channel opened.
@@ -205,7 +197,6 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
                 copying.add(this)
                 handler.post {
                     handler.removeCallbacks(idleCheck)
-                    fastRetries = 0
                     askFast()
                     handler.postDelayed(idleCheck, COPY_IDLE_MILLIS)
                     copiesChanged()
@@ -253,20 +244,6 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
             val asked = runCatching { connected.requestConnectionPriority(priority) }
             val what = if (beside) "beside a copy, low-power" else "idle, balanced"
             Log.i(TAG, "link $why: $what priority ${asked.getOrNull()}")
-        }
-
-        /**
-         * The stack reported the interval this link got. A copy asked for 11.25 to 15 ms and was sometimes granted
-         * 22.5 ms (a Boox tablet that dialled a Mac, 2026-12-04: 62 to 69 KB/s, against 84 to 88 KB/s at 15 ms on the
-         * same pair): asked again after [FAST_RETRY_MILLIS], at most [FAST_RETRIES] times a copy, it is given 15 ms.
-         */
-        fun intervalGranted(interval: Int) {
-            if (ended || !fast.get() || interval <= FAST_INTERVAL_UNITS) return
-            handler.post {
-                if (fastRetries >= FAST_RETRIES) return@post
-                fastRetries += 1
-                handler.postDelayed({ askFast() }, FAST_RETRY_MILLIS)
-            }
         }
 
         private fun askFast() {
