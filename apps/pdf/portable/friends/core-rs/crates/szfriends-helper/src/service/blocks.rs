@@ -255,9 +255,15 @@ impl State {
         if ranges.is_empty() && pieces.is_empty() {
             return self.unsolicited(id);
         }
-        // A WANT only for an offer this side made to that person, accepted (§ 8).
+        // A WANT only for an offer this side made to that person, accepted (§ 8). The WANT itself says they accepted:
+        // their OFFER_REPLY may come after it, when the session that carried the reply died before we read it and the
+        // next one resumes the download (WANT) before it delivers the outbox again (the reply). Then the WANT takes the
+        // file by blocks as that reply would have (`peer_took_blocks`), instead of ending the session as unsolicited.
         let ours = self.store.transfer(transfer).ok().flatten().is_some_and(|r| {
-            r.outgoing && r.conversation_id == conversation && r.state == szfriends_core::store::TransferState::Sending
+            use szfriends_core::store::{TransferEvent, TransferState};
+            let accepted = r.state == TransferState::Sending
+                || TransferEvent::Accepted.next_state(true, r.state) == TransferState::Sending;
+            r.outgoing && r.conversation_id == conversation && accepted
         });
         if !ours || self.start_block_send(id, transfer, conversation).is_none() {
             return self.unsolicited(id);
