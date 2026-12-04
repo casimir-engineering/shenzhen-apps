@@ -4,11 +4,16 @@
 //!
 //! - hidden entry: `v=1`, `t=<16 hex>` (the presence tag), `c=<16 hex>×4` (exactly four callback slots, padding
 //!   included, ADR 0004 Review amendments, 2);
-//! - public entry (the person's 5 minutes): `v=1`, `p=1`, nothing else.
+//! - public entry (the person's 5 minutes): `v=1`, `p=1`, nothing else;
+//! - either, from a Friends protocol 3 helper (ADR 0028 § 2): `q=<port>`, the UDP port its QUIC listener takes the
+//!   same connections on. Every released parser skips keys it does not know, so a protocol 1 or 2 helper never sees it.
 
 use std::net::IpAddr;
 
 use super::Tag;
+
+/// The key of the QUIC port (Friends protocol 3).
+pub const QUIC_KEY: &str = "q";
 
 /// The fields of one entry, in the order they are advertised.
 pub fn fields(tag: Option<&Tag>, callback_slots: &[Tag], public_entry: bool) -> Vec<(String, String)> {
@@ -33,12 +38,14 @@ pub struct Parsed {
     pub tag: Option<Tag>,
     pub callback_tags: Vec<Tag>,
     pub public: bool,
+    /// The entry's QUIC port (`q=`), on the same addresses: present only from a protocol 3 helper.
+    pub quic_port: Option<u16>,
 }
 
 /// Reads the fields as an adapter got them (`key`, `value` bytes).
 pub fn parse<'a>(fields: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Option<Parsed> {
     let mut version = None;
-    let (mut public, mut presence, mut callbacks) = (false, None, None);
+    let (mut public, mut presence, mut callbacks, mut quic) = (false, None, None, None);
     for (key, value) in fields {
         let text = std::str::from_utf8(value).ok();
         match key {
@@ -46,6 +53,7 @@ pub fn parse<'a>(fields: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Optio
             "p" => public = text == Some("1"),
             "t" => presence = text,
             "c" => callbacks = text,
+            QUIC_KEY => quic = text.and_then(|t| t.parse::<u16>().ok()).filter(|port| *port != 0),
             _ => {}
         }
     }
@@ -54,7 +62,7 @@ pub fn parse<'a>(fields: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Optio
     }
     if public {
         // A public entry carries no tag; anything else in it is ignored.
-        return Some(Parsed { public: true, ..Parsed::default() });
+        return Some(Parsed { public: true, quic_port: quic, ..Parsed::default() });
     }
     let tag = presence.and_then(|text| hex::decode(text).ok()).and_then(|bytes| bytes.try_into().ok());
     let mut callback_tags = Vec::new();
@@ -70,7 +78,7 @@ pub fn parse<'a>(fields: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Optio
             }
         }
     }
-    Some(Parsed { tag, callback_tags, public: false })
+    Some(Parsed { tag, callback_tags, public: false, quic_port: quic })
 }
 
 /// A random instance name, 16 hex digits, never the computer's name.

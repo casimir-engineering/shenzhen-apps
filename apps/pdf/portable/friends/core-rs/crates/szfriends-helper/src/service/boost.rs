@@ -5,7 +5,9 @@
 //! are `szfriends_core::transfer::boost`'s.
 //!
 //! The host's lane listener is its own, bound to the link's address for the boost only; what arrives on it goes
-//! through the ordinary admission and is admitted only as a lane of a live group (ADR 0018 § 6).
+//! through the ordinary admission and is admitted only as a lane of a live group (ADR 0018 § 6). Between Friends
+//! protocol 3 helpers (ADR 0028) the host also takes QUIC on the same port number, and the joining side dials QUIC
+//! first, TCP 300 ms later.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr, TcpListener};
@@ -40,6 +42,8 @@ struct Live {
     /// The direct lane, once up.
     lane: Option<u64>,
     listener: Option<Arc<AtomicBool>>,
+    /// Its QUIC sibling on the same port number (Friends protocol 3).
+    quic: Option<crate::nearby::quic::QuicListener>,
 }
 
 #[derive(Default)]
@@ -183,6 +187,7 @@ impl State {
             estimate: boost::estimate(remaining, 0.0),
             lane: None,
             listener: None,
+            quic: None,
         };
         self.boost.boosts.insert(head, live);
         self.with_boost(head, |_, _| {});
@@ -353,7 +358,7 @@ impl State {
             );
             let sorts_first = self.sorts_first(head);
             let boost = Boost::propose(bytes, platform.abilities(), platform.connectivity(), sorts_first);
-            self.boost.boosts.insert(head, Live { boost, transfer, estimate, lane: None, listener: None });
+            self.boost.boosts.insert(head, Live { boost, transfer, estimate, lane: None, listener: None, quic: None });
             self.with_boost(head, |_, _| {});
         }
     }

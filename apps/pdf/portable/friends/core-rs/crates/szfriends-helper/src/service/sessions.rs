@@ -186,6 +186,7 @@ impl State {
         let emulated = (emulated.rate.is_some() || emulated.silence.is_some()).then_some(emulated);
         let mut meta = meta;
         meta.tcp_fd = stream.tcp_fd();
+        meta.transport = stream.transport();
         let bluetooth = route == szfriends_core::wire::RouteMethod::Bluetooth;
         let fast =
             matches!(route, szfriends_core::wire::RouteMethod::Lan | szfriends_core::wire::RouteMethod::PeerToPeerWifi);

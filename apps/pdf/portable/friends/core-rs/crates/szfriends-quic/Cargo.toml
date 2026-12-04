@@ -1,0 +1,23 @@
+[package]
+name = "szfriends-quic"
+description = "Friends sessions over QUIC (ADR 0028 § 2): quinn, rustls on ring, BBR, one byte stream per session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Pinned (ADR 0028, stage 2a). quinn's tokio runtime runs on one thread inside this crate; rustls with ring only (no
+# aws-lc, no WebPKI roots, no platform verifier); quinn-proto's BBR.
+[dependencies]
+quinn = { version = "=0.11.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring"] }
+ring = "=0.17.14"
+webpki = { package = "rustls-webpki", version = "=0.103.17", default-features = false, features = ["std", "ring"] }
+# quinn's tracing compiled out: nothing here installs a subscriber, and its call sites cost a phone's library room.
+tracing = { version = "0.1", default-features = false, features = ["max_level_off", "release_max_level_off"] }
+tokio = { version = "1", default-features = false, features = ["rt", "time", "net", "sync"] }
+# The UDP socket's buffers, before quinn takes it.
+socket2 = "0.6"
+
+[lints]
+workspace = true

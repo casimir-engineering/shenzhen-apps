@@ -34,6 +34,7 @@ pub mod mdns;
 pub mod netinfo;
 pub mod platform;
 pub mod platform_status;
+pub mod quic;
 pub mod radio;
 pub mod registry;
 pub mod stream;
@@ -156,31 +157,34 @@ pub fn adapters(state_dir: &Path, test_home: bool, sink: std::sync::Arc<Sink>) -
     let env = |key: &str| std::env::var_os(key);
     let mut adapters: Vec<Box<dyn Adapter>> = Vec::new();
     if test_home {
+        let quic = quic::enabled(true);
         if let Some(directory) = env(ENV_TEST_NETWORK).map(PathBuf::from).filter(|d| d.is_absolute() && d.is_dir()) {
             let backend = registry::Registry::new(directory);
             let state_dir = state_dir.to_path_buf();
-            let lan = lan::LanAdapter::new(Box::new(backend), lan::Binding::Loopback, sink.clone());
+            let lan = lan::LanAdapter::new(Box::new(backend), lan::Binding::Loopback, sink.clone()).with_quic(quic);
             adapters.push(Box::new(lan.with_rebind(Box::new(move || test_binding(&state_dir)))));
         }
         #[cfg(target_os = "macos")]
         if let Ok(service_type) = std::env::var(ENV_TEST_SERVICE_TYPE) {
             if szfriends_core::nearby::is_test_service_type(&service_type) && adapters.is_empty() {
                 let backend = dns_sd_cli::DnsSdCli::new(&service_type);
-                adapters.push(Box::new(lan::LanAdapter::new(Box::new(backend), lan::Binding::Loopback, sink.clone())));
+                let lan = lan::LanAdapter::new(Box::new(backend), lan::Binding::Loopback, sink.clone());
+                adapters.push(Box::new(lan.with_quic(quic)));
             }
         }
         #[cfg(target_os = "linux")]
         if let Ok(service_type) = std::env::var(ENV_TEST_SERVICE_TYPE) {
             if szfriends_core::nearby::is_test_service_type(&service_type) && adapters.is_empty() {
                 let backend = mdns::Mdns::new(&service_type, mdns::Interfaces::Loopback);
-                adapters.push(Box::new(lan::LanAdapter::new(Box::new(backend), lan::Binding::Loopback, sink.clone())));
+                let lan = lan::LanAdapter::new(Box::new(backend), lan::Binding::Loopback, sink.clone());
+                adapters.push(Box::new(lan.with_quic(quic)));
             }
         }
         #[cfg(windows)]
         if let Ok(service_type) = std::env::var(ENV_TEST_SERVICE_TYPE) {
             if szfriends_core::nearby::is_test_service_type(&service_type) && adapters.is_empty() {
                 let backend = windows_dnssd::WindowsDnsSd::new(&service_type);
-                let lan = lan::LanAdapter::new(Box::new(backend), lan::Binding::Nowhere, sink.clone());
+                let lan = lan::LanAdapter::new(Box::new(backend), lan::Binding::Nowhere, sink.clone()).with_quic(quic);
                 adapters.push(Box::new(lan.with_rebind(firewall::rebind(state_dir))));
             }
         }

@@ -17,7 +17,8 @@ online = ["szfriends-helper/online"]
 
 [dependencies]
 szfriends-contract.workspace = true
-szfriends-helper = { path = "../../crates/szfriends-helper", default-features = false }
+# QUIC on LAN and direct Wi-Fi (Friends protocol 3, ADR 0028) in both rows, as the Tauri plugin's phone builds have it.
+szfriends-helper = { path = "../../crates/szfriends-helper", default-features = false, features = ["quic"] }
 serde_json.workspace = true
 
 # Not the workspace lints: the one exported function needs `#[no_mangle]`, which `forbid(unsafe_code)` cannot allow.

@@ -79,6 +79,9 @@ impl State {
                 if let Some(stop) = self.boost.boosts.get_mut(&head).and_then(|l| l.listener.take()) {
                     stop.store(true, Ordering::SeqCst);
                 }
+                if let Some(live) = self.boost.boosts.get_mut(&head) {
+                    live.quic = None;
+                }
                 platform.stop_hosting();
             }
             Effect::LeaveJoined => {
@@ -111,8 +114,23 @@ impl State {
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
         let stop = Arc::new(AtomicBool::new(false));
         spawn_listener(listener, stop.clone(), self.input.clone());
+        // Friends protocol 3: QUIC on the same port number, which the joining side tries first (dial_direct_lane).
+        let quic = self.speaks_quic().then(|| {
+            let input = self.input.clone();
+            crate::nearby::quic::listen(platform.listen_address(address), port, false, move |stream, from| {
+                let event = Event::Accepted {
+                    stream,
+                    route: RouteMethod::PeerToPeerWifi,
+                    public: false,
+                    listener: "direct-wifi".into(),
+                    address: Some(from.ip().to_string()),
+                };
+                let _ = input.send(Input::Nearby(event));
+            })
+        });
         if let Some(live) = self.boost.boosts.get_mut(&head) {
             live.listener = Some(stop);
+            live.quic = quic.flatten();
         }
         self.with_boost(head, |boost, now| boost.hosted(address, port, now));
     }
@@ -126,6 +144,9 @@ impl State {
             return;
         };
         let aes = session.channel.aes_lanes();
+        // A protocol 3 host takes QUIC on its lane listener's port number too.
+        let quic = self.speaks_quic()
+            && session.channel.remote_capabilities() & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_3 != 0;
         let Some(person) = self.store.person_with_conversation(&conversation).ok().flatten() else { return };
         let provisional = self.sessions.groups.provisional();
         let Some(group) = self.sessions.groups.by_head.get_mut(&head) else { return };
@@ -160,11 +181,18 @@ impl State {
         self.nearby.dialing.insert(plan.dial_key.clone());
         self.nearby.dials.insert(dial, plan);
         let input = self.input.clone();
-        let target = SocketAddr::new(address, port);
+        let target = vec![SocketAddr::new(address, port)];
+        let quic = if quic { target.clone() } else { Vec::new() };
         std::thread::spawn(move || {
-            let stream = std::net::TcpStream::connect_timeout(&target, Duration::from_secs(5)).ok();
-            let _ = input.send(Input::Nearby(Event::Dialed { dial, stream: stream.map(Into::into) }));
+            let label = format!("direct Wi-Fi lane dial #{dial}");
+            let stream = crate::nearby::quic::connect(target, quic, Duration::from_secs(5), &label);
+            let _ = input.send(Input::Nearby(Event::Dialed { dial, stream }));
         });
+    }
+
+    /// Whether this helper speaks Friends protocol 3 (QUIC beside TCP): it says so in its handshakes.
+    pub(super) fn speaks_quic(&self) -> bool {
+        self.session_capabilities & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_3 != 0
     }
 
     // ----- the way back -----
