@@ -441,9 +441,27 @@ impl Order {
         self.open_retry(now)
     }
 
+    /// The route planner opens the relay now (ADR 0027 rule 5): no route carries the session and every feasible direct
+    /// route was tried and failed since the inputs last changed. Only the offerer, standing by with no try running and
+    /// the relay not open, opens it, exactly as a spent budget does (ADR 0020); the route it stood by for is gone, so
+    /// the relay is not left again for it until the helper says a route works. Anything else (a try or the first
+    /// checks running, the relay or direct already there, a test build that never relays) answers nothing.
+    pub fn open_relay_now(&mut self, now: f64, random: f64) -> u32 {
+        if self.ended() || self.role != Role::Offerer || self.retry_running || TEST_INTERNET_ONLY {
+            return 0;
+        }
+        if self.phase != Phase::Standby || self.relay_open {
+            return 0;
+        }
+        self.other_route = RouteMethod::None;
+        self.relay_after_retry = false;
+        self.budget_spent(now, random)
+    }
+
     /// Whether a direct try runs now: the first checks, or a retry beside another route.
     pub fn direct_trying(&self) -> bool {
-        !self.ended() && (self.retry_running || matches!(self.phase, Phase::Signalling | Phase::PlainChecks | Phase::HardNat))
+        !self.ended()
+            && (self.retry_running || matches!(self.phase, Phase::Signalling | Phase::PlainChecks | Phase::HardNat))
     }
 
     pub fn local_nat_class_changed(&mut self, local: NatClass) -> u32 {

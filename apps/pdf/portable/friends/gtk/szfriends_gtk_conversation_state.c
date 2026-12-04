@@ -222,9 +222,6 @@ static const char stylesheet[] =
     " font-weight: 600; box-shadow: 0 2px 8px alpha(black, 0.2); }\n"
     ".szfriends-header-subtitle { font-size: 0.85em; font-weight: normal; }\n" /* weight */
     ".szfriends-header-chevron { color: @szfriends_secondary_text; }\n"
-    ".szfriends-route-local { color: @szfriends_local_route; }\n"
-    ".szfriends-route-online { color: @szfriends_online_route; }\n"
-    ".szfriends-route-offline, .szfriends-route-none { color: @szfriends_offline_route; }\n"
     ".szfriends-link-warning { padding: 4px 8px; }\n"
     ".szfriends-link-warning image { color: @szfriends_warning; }\n"
     ".szfriends-link-address { color: @szfriends_secondary_text; font-size: 0.92em; padding: 4px 8px; }\n"

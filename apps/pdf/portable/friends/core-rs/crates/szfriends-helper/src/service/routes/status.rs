@@ -1,8 +1,9 @@
 //! STATUS on PING (ADR 0027 § 1): sent on a person's or own device's first session (never on lanes) once it is
 //! adopted, again whenever a field changes (coalesced over 250 ms), and with fresh measurements at most once a second
 //! while a transfer moves; the network names and subnets only as hashes keyed by that session's handshake hash; the
-//! public address, battery and VPN interfaces only to the person's own devices. The newest STATUS a session brought is
-//! kept by `seq` until the session ends. A released peer reads a plain PING.
+//! public address, battery and VPN interfaces only to the person's own devices; each measured route's round trip as the
+//! sending scheduler measured it. The newest STATUS a session brought is kept by `seq` until the session ends. A
+//! released peer reads a plain PING.
 
 use std::time::{Duration, Instant};
 
@@ -105,18 +106,33 @@ impl State {
             }
         }
         let sending = !session.senders.is_empty() || !session.block_senders.is_empty();
+        // Each route's round trip as the sending scheduler measured it on its lanes (the shortest; 0 when no lane on
+        // that route has measured itself yet, or nothing is sent from here by blocks).
+        let head_route = session.meta.race_route(&session.channel);
+        let groups = &self.sessions.groups;
+        let rtt_ms = |route: RouteMethod| -> u16 {
+            let Some(schedule) = groups.schedules.get(&id) else { return 0 };
+            groups
+                .live_lanes(id, head_route)
+                .into_iter()
+                .filter(|(_, r)| *r == route)
+                .filter_map(|(lane, _)| schedule.scheduler.lane_stats(lane).filter(|l| l.measured))
+                .map(|l| l.rtt.as_millis().clamp(1, u128::from(u16::MAX)) as u16)
+                .min()
+                .unwrap_or(0)
+        };
         if let Some(pair) = key.as_deref().and_then(|k| self.routes.pairs.get(k)) {
             let mut routes: Vec<(&u8, &f64)> = pair.rate.mbit.iter().collect();
             routes.sort_by_key(|(route, _)| **route);
             for (route, mbit) in routes.into_iter().take(szfriends_core::wire::status::MEASURED_MAX) {
                 let rate = (mbit * 1e6 / 8.0).min(f64::from(u32::MAX)) as u32;
                 let (sent, received) = if sending { (rate, 0) } else { (0, rate) };
-                let route = RouteMethod::from_byte(*route) as u8;
+                let route = RouteMethod::from_byte(*route);
                 status.measured.push(Measured {
-                    route,
+                    route: route as u8,
                     sent_per_second: sent,
                     received_per_second: received,
-                    rtt_ms: 0,
+                    rtt_ms: rtt_ms(route),
                 });
             }
         }

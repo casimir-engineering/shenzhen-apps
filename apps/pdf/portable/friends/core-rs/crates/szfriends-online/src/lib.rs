@@ -29,4 +29,4 @@ pub mod order;
 pub mod signal;
 pub mod transport;
 
-pub use online::{Online, OnlineConfig, OnlineEvent};
+pub use online::{NatFacts, Online, OnlineConfig, OnlineEvent};

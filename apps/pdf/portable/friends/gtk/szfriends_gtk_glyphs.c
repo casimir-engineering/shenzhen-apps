@@ -374,3 +374,68 @@ void szfriends_gtk_glyph_show_carried(GtkWidget *glyph, const SZFriendsGtkCarrie
     }
     szfriends_gtk_glyph_set_shield(glyph, on && shield);
 }
+
+void szfriends_gtk_glyphs_show_carried(GtkWidget *const glyphs[], guint n_glyphs, const SZFriendsGtkCarried *carried,
+                                       guint n_carried, int shield) {
+    for (guint i = 0; i < n_glyphs; i++) {
+        gboolean show = i < n_carried;
+        if (show) szfriends_gtk_glyph_show_carried(glyphs[i], &carried[i], (int)i == shield, TRUE);
+        gtk_widget_set_visible(glyphs[i], show);
+    }
+}
+
+/* ---- A route's icons on the right of a line --------------------------------------------------------------- */
+
+const char *szfriends_gtk_route_class(SZFriendsGtkRouteKind kind) {
+    switch (kind) {
+    case SZFRIENDS_GTK_ROUTE_LOCAL: return "szfriends-route-local";
+    case SZFRIENDS_GTK_ROUTE_ONLINE: return "szfriends-route-online";
+    default: return "szfriends-route-offline";
+    }
+}
+
+GtkWidget *szfriends_gtk_route_icons_new(int size, int spacing) {
+    GtkWidget *icons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing);
+    gtk_widget_add_css_class(icons, "szfriends-route-icons");
+    gtk_widget_set_valign(icons, GTK_ALIGN_CENTER);
+    gtk_widget_set_can_target(icons, TRUE); /* for its tooltip; a click still reaches what is under it */
+    for (guint i = 0; i < SZFRIENDS_GTK_CARRIED_MAX; i++) {
+        GtkWidget *glyph = szfriends_gtk_glyph_new(SZFRIENDS_GTK_GLYPH_NONE, size);
+        gtk_widget_set_visible(glyph, FALSE);
+        gtk_box_append(GTK_BOX(icons), glyph);
+    }
+    gtk_widget_set_visible(icons, FALSE);
+    return icons;
+}
+
+gboolean szfriends_gtk_route_icons_set(GtkWidget *icons, const SZFriendsGtkRoute *route) {
+    GtkWidget *glyphs[SZFRIENDS_GTK_CARRIED_MAX];
+    guint n_glyphs = 0;
+    for (GtkWidget *child = gtk_widget_get_first_child(icons); child && n_glyphs < SZFRIENDS_GTK_CARRIED_MAX;
+         child = gtk_widget_get_next_sibling(child))
+        glyphs[n_glyphs++] = child;
+    SZFriendsGtkCarried carried[SZFRIENDS_GTK_CARRIED_MAX];
+    int shield = -1;
+    guint n_carried = szfriends_gtk_carried_glyphs(route, carried, &shield);
+    for (guint i = 0; i < n_glyphs; i++)
+        for (int kind = SZFRIENDS_GTK_ROUTE_UNKNOWN; kind <= SZFRIENDS_GTK_ROUTE_CONNECTING; kind++)
+            gtk_widget_remove_css_class(glyphs[i], szfriends_gtk_route_class((SZFriendsGtkRouteKind)kind));
+    gboolean drawn = n_carried > 0;
+    if (drawn) {
+        szfriends_gtk_glyphs_show_carried(glyphs, n_glyphs, carried, n_carried, shield);
+    } else if (n_glyphs) {
+        /* Without `carried`, the route's one icon in its kind's colour. */
+        SZFriendsGtkGlyphKind kind = route ? szfriends_gtk_route_glyph(route->kind, route->method)
+                                           : SZFRIENDS_GTK_GLYPH_NONE;
+        szfriends_gtk_glyphs_show_carried(glyphs, n_glyphs, NULL, 0, -1);
+        szfriends_gtk_glyph_show_carried(glyphs[0], NULL, FALSE, FALSE);
+        szfriends_gtk_glyph_set_kind(glyphs[0], kind);
+        if (route) gtk_widget_add_css_class(glyphs[0], szfriends_gtk_route_class(route->kind));
+        drawn = kind != SZFRIENDS_GTK_GLYPH_NONE;
+        gtk_widget_set_visible(glyphs[0], drawn);
+    }
+    const char *label = drawn && route && route->label && *route->label ? route->label : NULL;
+    gtk_widget_set_tooltip_text(icons, label);
+    gtk_widget_set_visible(icons, drawn);
+    return drawn;
+}

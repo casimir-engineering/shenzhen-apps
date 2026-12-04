@@ -103,6 +103,7 @@ enum Input {
     Host(HostInput),
     Reach([u8; 32]),
     TryDirect([u8; 32]),
+    OpenRelay([u8; 32]),
     NearbyRoutesChanged,
     NetworkChanged,
     MembershipChanged,
@@ -116,6 +117,17 @@ enum Input {
     Stop(Sender<()>),
 }
 
+/// What this device's NAT looks like from the Internet on the current network, for the route planner's STATUS
+/// (ADR 0027 § 1, tags 7 and 8): the class and port step the host's STUN servers measured, and the server-reflexive
+/// IPv4 address the primary one saw. Unknown until the classifier has answered on this network.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NatFacts {
+    pub class: NatClass,
+    /// The port step when the class is per destination, else 0.
+    pub step: i16,
+    pub public4: Option<std::net::Ipv4Addr>,
+}
+
 /// The handle the helper keeps. Dropping it stops the thread.
 #[derive(Debug)]
 pub struct Online {
@@ -123,6 +135,7 @@ pub struct Online {
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// Joining: whether this device holds an approval, so answers a new computer's code.
     pub holds_approval: Arc<std::sync::atomic::AtomicBool>,
+    nat: Arc<Mutex<NatFacts>>,
 }
 
 impl Online {
@@ -131,9 +144,15 @@ impl Online {
         let (events, receiver) = channel();
         let world = World::new(config, sender.clone(), events);
         let holds_approval = world.join.holds_approval.clone();
+        let nat = world.nat.clone();
         // Without the thread nothing happens online; the helper carries on nearby.
         let thread = std::thread::Builder::new().name("szfriends-online".into()).spawn(move || world.run(inbox)).ok();
-        (Self { inbox: Mutex::new(sender), thread: Mutex::new(thread), holds_approval }, receiver)
+        (Self { inbox: Mutex::new(sender), thread: Mutex::new(thread), holds_approval, nat }, receiver)
+    }
+
+    /// This device's NAT as last measured on the current network (unknown until measured).
+    pub fn nat(&self) -> NatFacts {
+        *self.nat.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn send(&self, input: Input) {
@@ -148,6 +167,11 @@ impl Online {
     /// The route planner wants a direct try toward this friend now (ADR 0027 rule 3).
     pub fn try_direct_now(&self, friend: [u8; 32]) {
         self.send(Input::TryDirect(friend));
+    }
+
+    /// The route planner opens the relay toward this friend now (ADR 0027 rule 5).
+    pub fn open_relay_now(&self, friend: [u8; 32]) {
+        self.send(Input::OpenRelay(friend));
     }
 
     pub fn nearby_routes_changed(&self) {
@@ -247,6 +271,7 @@ struct World {
     next_lookup: u64,
     loopback_only: bool,
     start: Instant,
+    nat: Arc<Mutex<NatFacts>>,
 }
 
 impl World {
@@ -299,7 +324,20 @@ impl World {
             next_lookup: 1u64 << 48,
             loopback_only: config.loopback_only,
             start,
+            nat: Arc::default(),
         }
+    }
+
+    /// The NAT facts the helper reads, refreshed after every input (the class is per network and changes rarely).
+    fn share_nat(&mut self) {
+        let context = &mut self.driver.context;
+        let class = context.nat_class();
+        let facts = NatFacts {
+            class,
+            step: if class == NatClass::PerDestination { context.nat_step() } else { 0 },
+            public4: context.mapped_ipv4(),
+        };
+        *self.nat.lock().unwrap_or_else(|e| e.into_inner()) = facts;
     }
 
     fn now(&self) -> f64 {
@@ -337,6 +375,7 @@ impl World {
             self.by_id.tick(&mut self.host, now);
             self.join.tick(&mut self.host, now);
             self.settle();
+            self.share_nat();
         }
     }
 
@@ -349,6 +388,7 @@ impl World {
             Input::Host(input) => self.host.input(input),
             Input::Reach(friend) => self.reach(friend),
             Input::TryDirect(friend) => self.try_direct(friend),
+            Input::OpenRelay(friend) => self.open_relay(friend),
             Input::NearbyRoutesChanged => self.driver.nearby_routes_changed(&mut Host { client: &mut self.host }),
             Input::NetworkChanged => {
                 self.host.network_changed();

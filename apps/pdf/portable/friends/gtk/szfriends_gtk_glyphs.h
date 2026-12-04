@@ -68,6 +68,20 @@ gboolean szfriends_gtk_glyph_get_shield(GtkWidget *glyph);
  * class off) and the shield; `on` FALSE takes the colour class and the shield off again. */
 void szfriends_gtk_glyph_show_carried(GtkWidget *glyph, const SZFriendsGtkCarried *carried, gboolean shield,
                                       gboolean on);
+/* Shows the first `n_carried` of `carried` on `glyphs` in order, the one at `shield` with the VPN shield, and hides
+ * the rest of the `n_glyphs`: a friend's row, a row of Your computers and the conversation header draw them alike. */
+void szfriends_gtk_glyphs_show_carried(GtkWidget *const glyphs[], guint n_glyphs, const SZFriendsGtkCarried *carried,
+                                       guint n_carried, int shield);
+
+/* The colour class of a route's icon and words by its kind (szfriends-route-local, -online, -offline). */
+const char *szfriends_gtk_route_class(SZFriendsGtkRouteKind kind);
+
+/* A route's icons on the right of a line (PROTOCOL.md Route, carried and VPN): one `size` px icon per method carrying
+ * data now, `spacing` px apart, each in its route's colour and the Internet or relay one wearing the VPN shield; a
+ * route without `carried` draws its one icon in its kind's colour, and kind none nothing. The route's `label` is the
+ * icons' tooltip. Hidden while nothing is drawn; szfriends_gtk_route_icons_set returns whether anything is. */
+GtkWidget *szfriends_gtk_route_icons_new(int size, int spacing);
+gboolean szfriends_gtk_route_icons_set(GtkWidget *icons, const SZFriendsGtkRoute *route);
 
 G_END_DECLS
 

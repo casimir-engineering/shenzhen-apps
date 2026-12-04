@@ -382,6 +382,11 @@ static BOOL InDirectPhase(SZFriendsOnlinePhase phase) {
     [self perform:[_order tryDirectNow]];
 }
 
+- (void)openRelayNow {
+    if (_ended) return;
+    [self perform:[_order openRelayNow]];
+}
+
 - (BOOL)directTryRunning {
     return !_ended && _order.directTryRunning;
 }

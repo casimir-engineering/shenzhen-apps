@@ -184,6 +184,12 @@ typedef NS_OPTIONS(NSUInteger, SZFriendsOnlineOrderActions) {
 // (the offerer), or the offerer asked for one as after a network change (the answerer). Nothing while a direct try
 // runs or a direct path carries the stream.
 - (SZFriendsOnlineOrderActions)tryDirectNow;
+// The route planner opens the relay now (ADR 0027 rule 5: no route carries the session and every feasible direct
+// route was tried and failed since the inputs last changed). Only the offerer standing by, with no try running and the
+// relay not open, opens it, exactly as a spent budget does (ADR 0020); the route it stood by for is gone, so the relay
+// is not left again for it until -otherRouteChanged: says a route works. Anything else (a try or the first checks
+// running, the relay or direct already there, a test build that never relays) answers nothing.
+- (SZFriendsOnlineOrderActions)openRelayNow;
 // A direct connection is being tried now (the first one, or a retry).
 @property(nonatomic, readonly) BOOL directTryRunning;
 // The prober ended without a probe handover connection: no hit within its budget, or (refused) the budget allowed

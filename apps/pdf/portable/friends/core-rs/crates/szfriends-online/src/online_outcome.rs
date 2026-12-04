@@ -89,6 +89,12 @@ impl World {
         }
     }
 
+    pub(super) fn open_relay(&mut self, friend: [u8; 32]) {
+        if self.host.is_checked_in() && self.host.host_id().is_some() {
+            self.driver.open_relay_now(&friend, &mut Host { client: &mut self.host });
+        }
+    }
+
     pub(super) fn forward_driver_events(&mut self) {
         for event in self.driver.take_events() {
             let event = match event {

@@ -276,6 +276,15 @@ impl OnlineRoutes {
         self.online.join_close(pipe, linger);
     }
 
+    /// This device's NAT on the current network for STATUS (ADR 0027 § 1, tags 7 and 8): the class and port step
+    /// when the host's STUN servers measured them, and the server-reflexive IPv4 address.
+    pub fn nat(&self) -> (Option<szfriends_core::wire::status::Nat>, Option<[u8; 4]>) {
+        let facts = self.online.nat();
+        let nat = (facts.class != szfriends_online::nat::classifier::NatClass::Unknown)
+            .then(|| szfriends_core::wire::status::Nat { class: facts.class as u8, step: facts.step });
+        (nat, facts.public4.map(|a| a.octets()))
+    }
+
     /// Whether this device holds an approval, so answers a new computer's code through the host.
     pub fn set_holds_approval(&self, holds: bool) {
         self.online.holds_approval.store(holds, std::sync::atomic::Ordering::SeqCst);

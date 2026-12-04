@@ -123,7 +123,9 @@ static void TestYou(void) {
     NSDictionary *you = Data(@"devices-conversation-you.json");
     Same(you[@"header"][@"title"], T(@"you.title", nil), @"You header");
     Same(you[@"header"][@"subtitle"], T(@"you.header.subtitle", nil), @"You header");
-    Same(you[@"header"][@"accessibility_label"], T(@"you.header.accessibility", nil), @"You header");
+    Same(you[@"header"][@"accessibility_label"],
+         [NSString stringWithFormat:@"%@, %@", T(@"you.header.accessibility", nil), route], @"You header read");
+    Same(you[@"header"][@"route"][@"label"], T(@"you.route.none_connected", nil), @"You header route");
     SZPExpect([you[@"header"][@"details_available"] isEqual:@NO], @"You has no details");
     Same(you[@"composer"][@"placeholder"], T(@"you.composer.placeholder", nil), @"You composer");
     Same(you[@"composer"][@"note"], T(@"you.composer.note.waiting", nil), @"You composer note");

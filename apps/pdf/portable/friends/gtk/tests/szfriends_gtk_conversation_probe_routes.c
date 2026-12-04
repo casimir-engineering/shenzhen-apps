@@ -1,4 +1,4 @@
-/* The conversation header's route line starts with the route's icon, one per connection method
+/* The conversation header's route line ends with the route's icon, after its words, one per connection method
  * (szfriends_gtk_glyphs.h), coloured as the words, with the helper's route label as the line's tooltip; a route of
  * kind none draws no icon, as the helper sends it for a blocked friend's "Blocked". The header button's accessible
  * name says the line too ("Mei Lin, nearby, over Bluetooth, show details"), so Orca reads how the friend is
@@ -20,9 +20,10 @@ static GtkWidget *find_named(GtkWidget *root, const char *name) {
     return NULL;
 }
 
+/* The first of the route's icons, after the words on the line under the name. */
 static GtkWidget *header_glyph(SZFGConv *conv) {
-    GtkWidget *line = find_named(szfg_conv_content(conv), "szfriends.header-route");
-    return line ? gtk_widget_get_first_child(line) : NULL;
+    GtkWidget *icons = find_named(szfg_conv_content(conv), "szfriends.header-route-icons");
+    return icons ? gtk_widget_get_first_child(icons) : NULL;
 }
 
 typedef struct {
@@ -122,6 +123,54 @@ static void test_header_icons(void) {
     szfg_harness_free(harness);
 }
 
+typedef struct {
+    SZFGConv *conv;
+    const char *label;
+} SZFGCarriedWait;
+
+static gboolean header_carries(gpointer data) {
+    SZFGCarriedWait *wait = data;
+    return szfg_route_icons_show_carried_vpn(find_named(szfg_conv_content(wait->conv), "szfriends.header-route-icons"),
+                                             wait->label);
+}
+
+/* Routes carrying data now (PROTOCOL.md Route, carried and VPN): one icon each on the right of the words, the globe
+ * with the VPN shield, then the Bluetooth rune, each in its route's colour, the route's words as their tooltip. */
+static void test_header_carried(void) {
+    const char *label = "Online, direct, through Mei’s VPN, and nearby over Bluetooth";
+    SZFGHarness *harness = szfg_conv_harness("conversation-carried", NULL);
+    for (int dark = 0; dark < 2; dark++) {
+        szfg_set_dark(dark);
+        SZFGConv *conv = szfg_conv_open(harness, "c_mei");
+        JsonObject *frame = szfg_fixture("snapshots/conversation-mei.json");
+        JsonObject *data = json_object_get_object_member(frame, "data");
+        JsonObject *header = json_object_get_object_member(data, "header");
+        json_object_set_object_member(header, "route", szfg_route_carried_vpn(label));
+        json_object_set_string_member(header, "subtitle", label);
+        JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+        json_node_set_object(node, data);
+        char *text = json_to_string(node, FALSE);
+        EXPECT(szfriends_fake_helper_set_view_data(harness->fake, "conversation", text) == SZFRIENDS_OK,
+               "Mei's header served carried over the Internet and Bluetooth");
+        g_free(text);
+        json_node_unref(node);
+        json_object_unref(frame);
+        SZFGCarriedWait wait = {conv, label};
+        EXPECT(szfg_pump_until(header_carries, &wait, 3000),
+               "the header draws the globe with the VPN shield, then Bluetooth, with \"%s\" as their tooltip", label);
+        GtkWidget *icons = find_named(szfg_conv_content(conv), "szfriends.header-route-icons");
+        GtkWidget *words = icons ? gtk_widget_get_prev_sibling(icons) : NULL;
+        EXPECT(words && GTK_IS_LABEL(words) && !g_strcmp0(gtk_label_get_text(GTK_LABEL(words)), label),
+               "the icons stand on the right of the words, none before them");
+        szfg_conv_layout(conv);
+        szfg_conv_render(conv, dark ? "conversation-route-carried-dark" : "conversation-route-carried-light");
+        szfg_conv_close(conv);
+    }
+    szfg_set_dark(FALSE);
+    szfg_harness_free(harness);
+}
+
 void szfg_run_conversation_route_probes(void) {
     test_header_icons();
+    test_header_carried();
 }

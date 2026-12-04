@@ -1,8 +1,9 @@
 //! Acting on a pair's plan (ADR 0027 § 2): a route to try has its backoffs ended and is tried now (nearby: the
 //! person's dial backoffs end and the candidates are looked at again; online: a direct try now); the LAN's discovery
 //! looks again when both say the same network and no LAN sighting exists; a Bluetooth lane opens beside a slow route
-//! unless the other side is the one that can dial it. The relay stays the online order's (ADR 0020): it opens only
-//! when the direct budget is spent and nothing else carries the session. One log line per plan change per pair.
+//! unless the other side is the one that can dial it; the relay opens when the plan says (rule 5), through the online
+//! order, which opens it as its spent budget would and keeps its own rules for leaving it (ADR 0020). One log line per
+//! plan change per pair.
 
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,8 @@ use crate::service::State;
 const LAN_REFRESH_EVERY: Duration = Duration::from_secs(2);
 /// Bluetooth scans afresh at most this often.
 const BLUETOOTH_REFRESH_EVERY: Duration = Duration::from_secs(1);
+/// While the plan wants the relay and nothing carries the session, the online driver is asked again this often.
+const RELAY_ASK_EVERY: Duration = Duration::from_secs(5);
 
 /// A route's name in the planner's log lines (the fixtures' names).
 pub(crate) fn route_name(route: RouteMethod) -> &'static str {
@@ -67,6 +70,7 @@ impl State {
                 _ => {}
             }
         }
+        self.planner_relay(key, context, plan.relay, now);
         let refreshed = self.routes.lan_refreshed_at.is_some_and(|at| now.duration_since(at) < LAN_REFRESH_EVERY);
         if plan.refresh.contains(&RouteMethod::Lan) && !refreshed {
             self.routes.lan_refreshed_at = Some(now);
@@ -105,6 +109,24 @@ impl State {
             }
         }
         self.schedule_reconsider();
+    }
+
+    /// Rule 5: the relay opens now when the plan says so, through the online driver's attempt (ADR 0020's relay, as
+    /// its spent budget opens it), asked once when the plan starts wanting it and again every RELAY_ASK_EVERY while it
+    /// still does and nothing carries the session. The order keeps its own rules for leaving the relay.
+    fn planner_relay(&mut self, key: &str, context: &Context, wanted: bool, now: Instant) {
+        let Some(pair) = self.routes.pairs.get_mut(key) else { return };
+        if !wanted {
+            pair.relay_asked_at = None;
+            return;
+        }
+        if pair.relay_asked_at.is_some_and(|at| now.duration_since(at) < RELAY_ASK_EVERY) {
+            return;
+        }
+        pair.relay_asked_at = Some(now);
+        if let (Some(online), Some(device)) = (self.online.as_ref(), context.device) {
+            online.open_relay_now(device);
+        }
     }
 
     /// A direct online try now: the attempt standing by tries at once, or a new one starts.

@@ -405,6 +405,17 @@ impl Attempt {
         self.flush(ctx);
     }
 
+    /// The route planner opens the relay now (ADR 0027 rule 5).
+    pub fn open_relay_now(&mut self, ctx: &mut Ctx<'_>) {
+        if self.ended {
+            return;
+        }
+        let (now, random) = (ctx.context.now(), ctx.context.random());
+        let actions = self.order.open_relay_now(now, random);
+        self.perform(ctx, actions);
+        self.flush(ctx);
+    }
+
     pub fn network_changed(&mut self, ctx: &mut Ctx<'_>) {
         let now = ctx.context.now();
         let actions = self.order.network_changed(now);

@@ -1,6 +1,6 @@
 // Shenzhen Friends views tests: the route icon says how a friend is connected (the owner's request: local Wi-Fi,
 // direct Wi-Fi, Bluetooth, online peer to peer, the relay). One icon per method, drawn from the route's `method` and
-// from its `kind` only when no method is named, in list rows and before the route line of the conversation header
+// from its `kind` only when no method is named, in list rows and after the route line of the conversation header
 // and the details page; the six differ at a glance and match the shapes GTK draws
 // (gtk/tests/szfriends_gtk_route_cells.h, which the GTK probes check too). Renders of all six side by side, 1x and
 // 2x, light and dark, land with the others for review.
@@ -187,8 +187,8 @@ static void SZFTestHeader(void) {
             continue;
         }
         SZFExpect(NSWidth(icon) == 11 && NSMinY(icon) > NSHeight(page.header.bounds) / 2 - 4 &&
-                      NSMaxX(icon) < NSMidX(page.header.bounds),
-                  @"%@: an 11 pt icon on the route line, left of the centre: %@", glyph, NSStringFromRect(icon));
+                      NSMinX(icon) > NSMidX(page.header.bounds),
+                  @"%@: an 11 pt icon on the route line, after its words: %@", glyph, NSStringFromRect(icon));
         [signatures addObject:SZFSignature(page.header, icon, name)];
         (void)window;
     }

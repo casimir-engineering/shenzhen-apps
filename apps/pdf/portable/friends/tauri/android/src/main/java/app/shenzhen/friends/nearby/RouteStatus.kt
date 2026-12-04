@@ -16,6 +16,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import app.tauri.plugin.JSObject
+import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -48,8 +49,12 @@ object RouteStatus {
             a is Inet6Address && !a.isLinkLocalAddress && !a.isSiteLocalAddress && !a.isLoopbackAddress &&
                 (a.address[0].toInt() and 0xfe) != 0xfc
         }?.let { out.put("lan6", it.hostAddress) }
-        networks.firstOrNull { (_, c) -> c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }?.let { (network, _) ->
-            out.put("vpn", vpn(manager, network, activeCaps, lanAddress))
+        networks.firstOrNull { (_, c) -> c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }?.let { (network, caps) ->
+            val underlying = networks.firstOrNull { (_, c) ->
+                !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }?.first
+            out.put("vpn", vpn(manager, network, caps, activeCaps, lanAddress, underlying))
         }
         power(context, out)
         return out
@@ -68,13 +73,16 @@ object RouteStatus {
     /**
      * The VPN: full when it holds the default route, split otherwise; excluded when the app's default network is not
      * the VPN (the VPN leaves this app out); the LAN blocked when the VPN's most specific route to the LAN's address
-     * sends it into the tunnel (Android 10 and later read route types: a "throw" route lets it out).
+     * sends it into the tunnel (Android 10 and later read route types: a "throw" route lets it out); bypassable when
+     * the app may go around it (`bypassable`).
      */
     private fun vpn(
         manager: ConnectivityManager,
         network: Network,
+        caps: NetworkCapabilities,
         activeCaps: NetworkCapabilities?,
         lanAddress: InetAddress?,
+        underlying: Network?,
     ): JSObject {
         val properties = manager.getLinkProperties(network)
         val routes = properties?.routes.orEmpty()
@@ -82,13 +90,38 @@ object RouteStatus {
         val excluded = activeCaps != null && !activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
         val vpn = JSObject().put("kind", if (full) "full" else "split").put("excluded", excluded)
         properties?.interfaceName?.let { vpn.put("interfaces", it) }
-        // Whether the VPN lets apps bypass it (VpnTransportInfo.isBypassable) is not in the public SDK: left out.
+        if (!excluded) bypassable(caps, underlying)?.let { vpn.put("bypassable", it) }
         if (lanAddress != null && !excluded) {
             val best = routes.filter { it.matches(lanAddress) }.maxByOrNull { it.destination.prefixLength }
             val into = best != null && (Build.VERSION.SDK_INT < 29 || best.type == RouteInfo.RTN_UNICAST)
             vpn.put("lanBlocked", into)
         }
         return vpn
+    }
+
+    /**
+     * Whether this app may send around the VPN, on its own Wi-Fi or cellular network (ADR 0027 § 1, `vpn` bit 0).
+     * VpnTransportInfo.isBypassable is a system API, but the VPN network's transport info, which apps get, says it in
+     * its text from Android 14 ("bypassable=false"). Before that, or when the text does not say: a socket bound to
+     * the network under the VPN, which the system refuses (EPERM) when the VPN keeps this app in. No packet is sent.
+     * Null when neither can tell (no network under the VPN): left out, read as not bypassable as before.
+     */
+    private fun bypassable(caps: NetworkCapabilities, underlying: Network?): Boolean? {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val said = Regex("""bypassable=(true|false)""").find(caps.transportInfo?.toString().orEmpty())
+            if (said != null) return said.groupValues[1] == "true"
+        }
+        if (underlying == null) return null
+        return try {
+            DatagramSocket().use { socket ->
+                underlying.bindSocket(socket)
+                true
+            }
+        } catch (error: java.io.IOException) {
+            if (error.message?.contains("EPERM") == true) false else null
+        } catch (error: SecurityException) {
+            null
+        }
     }
 
     /** Power: saver on, charging, battery level, and whether the app is in the background. */

@@ -57,8 +57,8 @@ const CGFloat SZFriendsHeaderHeight = 48;
 @property(nonatomic, readonly) NSRect routeIconRect; // as last drawn; NSZeroRect without one
 @end
 
-// The route icon before the route line, as rows show it: 11 pt, 4 pt from the words. With `carried` (ADR 0027), one
-// per method carrying data now, 2 pt apart, in the routes' colours.
+// The route icon after the route line, on its right as rows show it: 11 pt, 4 pt from the words. With `carried` (ADR
+// 0027), one per method carrying data now, 2 pt apart, in the routes' colours.
 static const CGFloat SZFHeaderRouteIcon = 11, SZFHeaderRouteGap = 4, SZFHeaderCarriedGap = 2;
 
 @implementation SZFriendsHeaderTitleButton
@@ -123,26 +123,28 @@ static const CGFloat SZFHeaderRouteIcon = 11, SZFHeaderRouteGap = 4, SZFHeaderCa
                                   appearance.secondaryTextColor);
     _routeIconRect = NSZeroRect;
     if (!self.subtitle.length) return;
-    // The icon and the words centred together; the words truncate first when the name leaves them little room.
+    // The words and the icons after them centred together; the words truncate first when the name leaves them little
+    // room. The icons sit on the right of the words, as on a row (ADR 0027 § 4).
     CGFloat icon = [self routeIconWidth];
     CGFloat lineWidth = MIN(ceil([self.subtitle sizeWithAttributes:subtitleAttributes].width) + icon,
                             NSWidth(self.bounds) - 16);
     CGFloat lineX = floor((NSWidth(self.bounds) - lineWidth) / 2);
+    NSMutableParagraphStyle *line = [paragraph mutableCopy];
+    line.alignment = icon > 0 ? NSTextAlignmentLeft : NSTextAlignmentCenter;
+    NSMutableDictionary *lineAttributes = [subtitleAttributes mutableCopy];
+    lineAttributes[NSParagraphStyleAttributeName] = line;
+    [self.subtitle drawWithRect:NSMakeRect(lineX, y + titleHeight, lineWidth - icon, subtitleHeight)
+                        options:NSStringDrawingUsesLineFragmentOrigin
+                     attributes:lineAttributes];
     if (icon > 0) {
-        _routeIconRect = NSMakeRect(lineX, y + titleHeight + floor((subtitleHeight - SZFHeaderRouteIcon) / 2),
+        _routeIconRect = NSMakeRect(lineX + lineWidth - icon + SZFHeaderRouteGap,
+                                    y + titleHeight + floor((subtitleHeight - SZFHeaderRouteIcon) / 2),
                                     icon - SZFHeaderRouteGap, SZFHeaderRouteIcon);
         if (SZFriendsCarriedGlyphs(self.route).count)
             SZFriendsDrawCarriedIcons(self.route, _routeIconRect.origin, SZFHeaderRouteIcon, SZFHeaderCarriedGap);
         else
             SZFriendsDrawRouteIcon(SZFriendsRouteGlyph(self.route), _routeIconRect, subtitleColor);
     }
-    NSMutableParagraphStyle *line = [paragraph mutableCopy];
-    line.alignment = icon > 0 ? NSTextAlignmentLeft : NSTextAlignmentCenter;
-    NSMutableDictionary *lineAttributes = [subtitleAttributes mutableCopy];
-    lineAttributes[NSParagraphStyleAttributeName] = line;
-    [self.subtitle drawWithRect:NSMakeRect(lineX + icon, y + titleHeight, lineWidth - icon, subtitleHeight)
-                        options:NSStringDrawingUsesLineFragmentOrigin
-                     attributes:lineAttributes];
 }
 
 @end

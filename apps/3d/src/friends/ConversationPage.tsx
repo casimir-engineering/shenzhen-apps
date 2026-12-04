@@ -106,8 +106,8 @@ export function ConversationPage({
               className="szf-header-subtitle"
               title={header.route.label ?? undefined}
             >
-              <RouteIcon route={header.route} size={11} />
               {header.subtitle}
+              <RouteIcon route={header.route} size={11} />
             </span>
           )}
         </button>

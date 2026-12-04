@@ -54,7 +54,8 @@ static void test_online_conversations(void) {
             szfg_pump_for(50);
             szfg_conv_layout(conv);
             GtkWidget *line = find_named(szfg_conv_content(conv), "szfriends.header-route");
-            GtkWidget *glyph = line ? gtk_widget_get_first_child(line) : NULL;
+            GtkWidget *icons = find_named(szfg_conv_content(conv), "szfriends.header-route-icons");
+            GtkWidget *glyph = icons ? gtk_widget_get_first_child(icons) : NULL;
             EXPECT(glyph && szfriends_gtk_glyph_get_kind(glyph) == cases[i].glyph && gtk_widget_get_visible(glyph) &&
                        gtk_widget_has_css_class(glyph, cases[i].css_class) &&
                        !g_strcmp0(gtk_widget_get_tooltip_text(line), cases[i].tooltip),

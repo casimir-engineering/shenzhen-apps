@@ -56,12 +56,8 @@ void szfriends_gtk_row_refresh(SZFriendsGtkRow *row) {
     /* The routes carrying data now, when the helper says them: one icon each in that route's colour, the one going
      * through a VPN with its shield, in place of the route's one icon. */
     gboolean carrying = route_shown && live && row->n_carried > 0;
-    for (guint i = 0; i < G_N_ELEMENTS(row->route_carried); i++) {
-        gboolean show = carrying && i < row->n_carried;
-        if (show) szfriends_gtk_glyph_show_carried(row->route_carried[i], &row->carried[i],
-                                                   (int)i == row->carried_shield, TRUE);
-        gtk_widget_set_visible(row->route_carried[i], show);
-    }
+    szfriends_gtk_glyphs_show_carried(row->route_carried, G_N_ELEMENTS(row->route_carried), row->carried,
+                                      carrying ? row->n_carried : 0, row->carried_shield);
     guint extras = 0;
     for (guint i = 0; i < G_N_ELEMENTS(row->route_found); i++) {
         gboolean shown_already = !carrying && row->list_found[i] == route_glyph;

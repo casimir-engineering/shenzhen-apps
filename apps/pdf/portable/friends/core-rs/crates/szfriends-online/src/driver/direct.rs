@@ -1,5 +1,5 @@
-//! The route planner's hold on online (ADR 0027): when a direct try toward a friend runs, and a direct try asked for
-//! now.
+//! The route planner's hold on online (ADR 0027): when a direct try toward a friend runs, a direct try asked for
+//! now, and the relay opened now.
 
 use super::{Attempt, Driver, DriverEvent, SignalHost};
 
@@ -29,6 +29,19 @@ impl Driver {
         match id {
             Some(id) => self.with_attempt(id, host, Attempt::try_direct_now),
             None => self.reach_friend(key, host),
+        }
+    }
+
+    /// The route planner opens the relay toward this friend now (ADR 0027 rule 5): the attempt standing by opens it
+    /// as its spent budget would; with none, one starts, and its own budget opens the relay once its checks fail.
+    pub fn open_relay_now(&mut self, key: &[u8; 32], host: &mut dyn SignalHost) {
+        if self.stopped {
+            return;
+        }
+        let id = self.attempts.values().find(|a| a.peer() == *key && !a.ended()).map(|a| a.id);
+        match id {
+            Some(id) => self.with_attempt(id, host, Attempt::open_relay_now),
+            None => self.try_direct_now(key, host),
         }
     }
 }
