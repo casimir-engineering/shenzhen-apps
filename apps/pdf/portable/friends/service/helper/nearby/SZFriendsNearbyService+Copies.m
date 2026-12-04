@@ -49,6 +49,9 @@ static const NSUInteger SZFriendsCopyTreesKept = 16;
 @property(nonatomic) double startedAt, loggedAt;
 @property(nonatomic) uint64_t bytesSent, loggedBytes;
 @property(nonatomic) NSUInteger asks;
+// A pull asked it for pieces (capability bit 9): pieces sent wait for no HAVE, so it keeps serving through a pause in
+// the asks as long as it would wait for a HAVE (the asker has nothing to restart it with).
+@property(nonatomic) BOOL piecesAsked;
 // While it has blocks to send: since when (negative: not now), and the bytes sent then (+OwnLanes weighs its rate by
 // it).
 @property(nonatomic) double busySince;
@@ -338,7 +341,8 @@ static double SZFriendsCopyTestRate(SZFriendsRouteMethod route) {
         SZFriendsCopyServe *served = link.servedCopies[transferID];
         SZFriendsBlockServe *serve = served.serve;
         // Quiet: every block asked for was acknowledged and nothing more came for a while, or a HAVE never came.
-        BOOL done = serve.idle && !serve.awaitingHave && now - served.lastActivity >= SZFriendsCopyIdleEnd;
+        double quiet = served.piecesAsked ? SZFriendsCopyHaveWait : SZFriendsCopyIdleEnd;
+        BOOL done = serve.idle && !serve.awaitingHave && now - served.lastActivity >= quiet;
         // Waiting from its last ask, HAVE or PART: a 1 MiB block takes 40 s at 25 KB/s, and a serve ended half way
         // through it left the other computer waiting until its session went silent.
         BOOL stuck = serve.awaitingHave && now - MAX(served.lastActivity, served.lastSent) >= SZFriendsCopyHaveWait;
@@ -477,7 +481,7 @@ static double SZFriendsCopyTestRate(SZFriendsRouteMethod route) {
     NSData *ranges = SZFriendsFrameRanges(frame, SZFriendsFieldRanges);
     NSData *pieces = SZFriendsFrameRanges(frame, SZFriendsFieldPieces);
     if (ranges != nil) [served.serve want:ranges];
-    if (pieces != nil) [served.serve wantPieces:pieces];
+    if (pieces.length > 0 && [served.serve wantPieces:pieces]) served.piecesAsked = YES;
     served.lastActivity = SZFriendsCopyNow();
     [self pumpCopiesOnLink:link];
     return YES;
