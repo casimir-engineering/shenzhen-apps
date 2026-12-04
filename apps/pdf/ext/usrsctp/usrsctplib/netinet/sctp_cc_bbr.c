@@ -25,12 +25,21 @@
  *   Why: SCTP has no RACK or tail-loss probe, so a lost retransmission is only found by T3; on a path with a few
  *   percent of random loss that happens every second or so, and Linux's rule would keep the window collapsed. The
  *   acknowledgement proves the path is alive; pacing at the bandwidth estimate keeps the restored window from
- *   bursting.
+ *   bursting. The same acknowledgement ends the timer's backoff (the RTO is again srtt + 4 rttvar): usrsctp keeps
+ *   the doubled RTO until a chunk sent only once is acknowledged (Karn), and after a T3 every chunk outstanding is a
+ *   retransmission, so each later loss of the tail waited out the backed-off RTO, up to 10 s. Linux clears the
+ *   backoff on such an acknowledgement too (timestamps give it a round trip even for a retransmission). And its
+ *   delivery-rate sample is dropped: it takes in all the receiver reported over the episode against one round trip.
  * - PROBE_RTT holds the window to half the bandwidth-delay product (at least 4 packets), as BBRv2 and v3 do, not to
  *   4 packets: BBRv1's 4 packets for 200 ms every 10 s cost about 2 % of a short path's throughput.
- * - No long-term (policer) bandwidth model, an optional part of BBRv1. The acknowledgement-aggregation allowance
- *   Linux added in 2019 is here: Wi-Fi acknowledges in bursts, and without it the window, twice a bandwidth-delay
- *   product measured over a few milliseconds, empties between bursts and the estimate spirals down.
+ * - The long-term (policer) bandwidth model is Linux's, with longer intervals: a sampling interval is at least 4
+ *   round trips and 1 s (at most 4 s, not 16 round trips), and two lossy intervals within 1/4 of each other, not 1/8,
+ *   give the policed rate. Measured through a VPN that lets bursts of a few hundred milliseconds through at several
+ *   times its rate and then drops whole bursts, intervals of a few round trips swung from a tenth to four times the
+ *   rate the path sustains, so Linux's intervals sampled single bursts; one of a second or more spans several. The
+ *   acknowledgement-aggregation allowance Linux added in 2019 is here: Wi-Fi acknowledges in bursts, and without it
+ *   the window, twice a bandwidth-delay product measured over a few milliseconds, empties between bursts and the
+ *   estimate spirals down.
  * - Pacing: usrsctp has no pacer. Pacing here is a token bucket: net->cwnd, which every send path checks, is held to
  *   what is in flight plus the bytes pacing allows by now, and a per-destination timer (SCTP_TIMER_TYPE_PACING) comes
  *   back when the next packet may go. usrsctp's timer thread wakes every 10 ms, so the bucket holds up to 15 ms of
@@ -73,6 +82,13 @@
 #define BBR_PACE_BURST_US 15000ULL                    /* the token bucket: 15 ms of the pacing rate */
 #define BBR_EXTRA_ACKED_WIN_ROUNDS 5                  /* the aggregation filter's window, in round trips (x2) */
 #define BBR_EXTRA_ACKED_MAX_US 100000ULL              /* the allowance is at most 100 ms of the estimate */
+#define BBR_LT_INTVL_MIN_RTTS 4                       /* a long-term sampling interval: 4 round trips ... */
+#define BBR_LT_INTVL_MIN_US 1000000ULL                /* ... and 1 s at least, 4 s at most */
+#define BBR_LT_INTVL_MAX_US 4000000ULL
+#define BBR_LT_LOSS_THRESH 50                         /* ... is policed at 50/256 (20 %) of its bytes lost */
+#define BBR_LT_BW_RATIO (BBR_UNIT / 4)                /* two intervals within 1/4 of each other ... */
+#define BBR_LT_BW_DIFF 500ULL                         /* ... or 4 kbit/s give the policed rate */
+#define BBR_LT_BW_MAX_RTTS 48                         /* which is used for 48 round trips, then probed again */
 #define BBR_NO_RTT (~(uint64_t)0)
 
 enum { BBR_STARTUP, BBR_DRAIN, BBR_PROBE_BW, BBR_PROBE_RTT };
@@ -185,6 +201,13 @@ bbr_max_bw(const struct sctp_bbr *b)
 	return (b->bw[0]);
 }
 
+/* The estimate pacing and the window follow: the policed rate once one is found, else the windowed maximum. */
+static uint64_t
+bbr_bw(const struct sctp_bbr *b)
+{
+	return (b->lt_use_bw ? b->lt_bw : bbr_max_bw(b));
+}
+
 /* --- The model's targets --- */
 
 static uint64_t
@@ -261,7 +284,7 @@ bbr_save_cwnd(struct sctp_bbr *b)
 static uint64_t
 bbr_probe_rtt_cwnd(struct sctp_nets *net)
 {
-	uint64_t cwnd = bbr_bdp(net, bbr_max_bw(&net->cc_mod.bbr), BBR_PROBE_RTT_CWND_GAIN);
+	uint64_t cwnd = bbr_bdp(net, bbr_bw(&net->cc_mod.bbr), BBR_PROBE_RTT_CWND_GAIN);
 
 	return (cwnd > bbr_pkts(net, BBR_MIN_CWND_PKTS) ? cwnd : bbr_pkts(net, BBR_MIN_CWND_PKTS));
 }
@@ -304,9 +327,98 @@ bbr_reset_mode(struct sctp_nets *net, uint64_t now)
 	}
 }
 
+/* --- The long-term (policer) model: Linux's bbr_lt_bw_sampling --- */
+
+static void
+bbr_reset_lt_bw_sampling_interval(struct sctp_bbr *b)
+{
+	b->lt_last_stamp_us = b->delivered_us;
+	b->lt_last_delivered = b->delivered;
+	b->lt_last_lost = b->lost;
+	b->lt_rtt_cnt = 0;
+}
+
+static void
+bbr_reset_lt_bw_sampling(struct sctp_bbr *b)
+{
+	b->lt_bw = 0;
+	b->lt_use_bw = 0;
+	b->lt_is_sampling = 0;
+	bbr_reset_lt_bw_sampling_interval(b);
+}
+
+/* An interval with heavy loss ended at rate bw: two in a row at about the same rate are a policer's. */
+static void
+bbr_lt_bw_interval_done(struct sctp_bbr *b, uint64_t bw)
+{
+	uint64_t diff;
+
+	if (b->lt_bw > 0) {
+		diff = bw > b->lt_bw ? bw - b->lt_bw : b->lt_bw - bw;
+		if ((diff * BBR_UNIT <= BBR_LT_BW_RATIO * b->lt_bw) || (diff <= BBR_LT_BW_DIFF)) {
+			b->lt_bw = (bw + b->lt_bw) / 2;
+			b->lt_use_bw = 1;
+			b->pacing_gain = BBR_UNIT;
+			b->lt_rtt_cnt = 0;
+			/* The pipe's measure is known: no more STARTUP. */
+			b->full_bw_reached = 1;
+			return;
+		}
+	}
+	b->lt_bw = bw;
+	bbr_reset_lt_bw_sampling_interval(b);
+}
+
+/* lost: this acknowledgement (or a T3) found chunks lost. */
+static void
+bbr_lt_bw_sampling(struct sctp_nets *net, int lost, int app_limited, uint64_t now)
+{
+	struct sctp_bbr *b = &net->cc_mod.bbr;
+	uint64_t lost_bytes, delivered, t;
+
+	if (b->lt_use_bw) {
+		if ((b->mode == BBR_PROBE_BW) && b->round_start && (++b->lt_rtt_cnt >= BBR_LT_BW_MAX_RTTS)) {
+			bbr_reset_lt_bw_sampling(b);
+			bbr_reset_probe_bw(net, now);
+		}
+		return;
+	}
+	if (!b->lt_is_sampling) {
+		if (!lost) {
+			return;
+		}
+		bbr_reset_lt_bw_sampling_interval(b);
+		b->lt_is_sampling = 1;
+	}
+	if (app_limited) {
+		bbr_reset_lt_bw_sampling(b);
+		return;
+	}
+	if (b->round_start && (b->lt_rtt_cnt < 0xff)) {
+		b->lt_rtt_cnt++;
+	}
+	t = b->delivered_us - b->lt_last_stamp_us;
+	if ((b->lt_rtt_cnt < BBR_LT_INTVL_MIN_RTTS) || (t < BBR_LT_INTVL_MIN_US)) {
+		return;
+	}
+	if (t > BBR_LT_INTVL_MAX_US) {
+		bbr_reset_lt_bw_sampling(b);
+		return;
+	}
+	if (!lost) {
+		return;
+	}
+	lost_bytes = b->lost - b->lt_last_lost;
+	delivered = b->delivered - b->lt_last_delivered;
+	if ((delivered == 0) || (lost_bytes * BBR_UNIT < BBR_LT_LOSS_THRESH * delivered)) {
+		return;
+	}
+	bbr_lt_bw_interval_done(b, delivered * 1000000 / t);
+}
+
 /* A round trip ends when a chunk sent after the last round's end is acknowledged; and the delivery rate sample. */
 static int
-bbr_update_bw(struct sctp_nets *net)
+bbr_update_bw(struct sctp_nets *net, int lost, int after_timeout, uint64_t now)
 {
 	struct sctp_bbr *b = &net->cc_mod.bbr;
 	uint64_t ack_elapsed, interval, bw;
@@ -320,6 +432,15 @@ bbr_update_bw(struct sctp_nets *net)
 		b->round_count++;
 		b->round_start = 1;
 		b->packet_conservation = 0;
+	}
+	bbr_lt_bw_sampling(net, lost, b->rs_app_limited, now);
+	/*
+	 * The acknowledgement that ends a T3 episode takes in, against the retransmission's send time, all the receiver
+	 * reported in it, which may be what reached it while its earlier answers were lost: a backlog over one round
+	 * trip, not the path's rate.
+	 */
+	if (after_timeout) {
+		return (0);
 	}
 	ack_elapsed = b->delivered_us - b->rs_prior_us;
 	interval = b->rs_send_elapsed_us > ack_elapsed ? b->rs_send_elapsed_us : ack_elapsed;
@@ -355,7 +476,7 @@ bbr_update_ack_aggregation(struct sctp_nets *net, uint32_t acked)
 			b->extra_acked[b->extra_acked_win_idx] = 0;
 		}
 	}
-	expected = bbr_max_bw(b) * (b->delivered_us - b->ack_epoch_us) / 1000000;
+	expected = bbr_bw(b) * (b->delivered_us - b->ack_epoch_us) / 1000000;
 	/* A new epoch when acknowledgements come no faster than the estimate. */
 	if (b->ack_epoch_acked <= expected) {
 		b->ack_epoch_acked = 0;
@@ -383,7 +504,7 @@ bbr_ack_aggregation_cwnd(struct sctp_nets *net)
 		return (0);
 	}
 	aggr = b->extra_acked[0] > b->extra_acked[1] ? b->extra_acked[0] : b->extra_acked[1];
-	max_aggr = bbr_max_bw(b) * BBR_EXTRA_ACKED_MAX_US / 1000000;
+	max_aggr = bbr_bw(b) * BBR_EXTRA_ACKED_MAX_US / 1000000;
 	return (aggr < max_aggr ? aggr : max_aggr);
 }
 
@@ -493,7 +614,7 @@ bbr_update_gains(struct sctp_bbr *b)
 		b->cwnd_gain = BBR_HIGH_GAIN;
 		break;
 	case BBR_PROBE_BW:
-		b->pacing_gain = bbr_pacing_gain[b->cycle_idx];
+		b->pacing_gain = b->lt_use_bw ? BBR_UNIT : bbr_pacing_gain[b->cycle_idx];
 		b->cwnd_gain = BBR_CWND_GAIN;
 		break;
 	default:
@@ -614,6 +735,7 @@ bbr_on_ack(struct sctp_tcb *stcb, struct sctp_nets *net)
 	uint64_t now = bbr_now_us(), bw;
 	uint32_t acked = b->rs_acked;
 	int lost = b->lost_pending;
+	int after_timeout = 0;
 
 	b->last_acked = acked;
 	b->lost_pending = 0;
@@ -623,12 +745,28 @@ bbr_on_ack(struct sctp_tcb *stcb, struct sctp_nets *net)
 			b->cwnd = b->prior_cwnd;
 		}
 		b->ca_state = BBR_OPEN;
+		after_timeout = 1;
+		/*
+		 * And the timer's backoff ends: the RTO is again what the round trip says. usrsctp restores it only when
+		 * a chunk sent once is acknowledged (Karn), but after a T3 every chunk outstanding is a retransmission, so
+		 * the doubled RTO, up to the 10 s maximum, would stay for every later loss of the tail.
+		 */
+		if (net->RTO_measured) {
+			net->RTO = (net->lastsa >> SCTP_RTT_SHIFT) + net->lastsv;
+			if (net->RTO < stcb->asoc.minrto) {
+				net->RTO = stcb->asoc.minrto;
+			}
+			if (net->RTO > stcb->asoc.maxrto) {
+				net->RTO = stcb->asoc.maxrto;
+			}
+		}
+		net->error_count = 0;
 	}
 	if (!b->has_seen_rtt && (b->rs_rtt_us != BBR_NO_RTT)) {
 		b->has_seen_rtt = 1;
 		bbr_init_pacing_rate(net, b->rs_rtt_us);
 	}
-	if (bbr_update_bw(net)) {
+	if (bbr_update_bw(net, lost, after_timeout, now)) {
 		bbr_update_ack_aggregation(net, acked);
 	}
 	if ((b->mode == BBR_PROBE_BW) && bbr_is_next_cycle_phase(net, now, lost)) {
@@ -638,7 +776,7 @@ bbr_on_ack(struct sctp_tcb *stcb, struct sctp_nets *net)
 	bbr_check_drain(net, now);
 	bbr_update_min_rtt(net, now);
 	bbr_update_gains(b);
-	bw = bbr_max_bw(b);
+	bw = bbr_bw(b);
 	bbr_set_pacing_rate(net, bw, b->pacing_gain);
 	bbr_set_cwnd(stcb, net, acked, bw, b->cwnd_gain);
 	b->rs_have = 0;
@@ -679,6 +817,7 @@ sctp_bbr_set_initial_cc_param(struct sctp_tcb *stcb, struct sctp_nets *net)
 	b->first_sent_us = now;
 	b->ack_epoch_us = now;
 	b->ca_state = BBR_OPEN;
+	bbr_reset_lt_bw_sampling(b);
 	bbr_reset_startup(b);
 	bbr_update_gains(b);
 	bbr_init_pacing_rate(net, net->rtt);
@@ -787,6 +926,7 @@ sctp_bbr_cwnd_update_after_fr(struct sctp_tcb *stcb, struct sctp_association *as
 		}
 		lost = b->rs_lost;
 		b->rs_lost = 0;
+		b->lost += lost;
 		b->lost_pending = 1;
 		if (b->ca_state == BBR_OPEN) {
 			bbr_save_cwnd(b);
@@ -814,13 +954,22 @@ void
 sctp_bbr_cwnd_update_after_timeout(struct sctp_tcb *stcb, struct sctp_nets *net)
 {
 	struct sctp_bbr *b = &net->cc_mod.bbr;
+	struct sctp_tmit_chunk *chk;
 
+	/* Everything outstanding is marked for retransmission: lost, as Linux counts an RTO. */
+	TAILQ_FOREACH(chk, &stcb->asoc.sent_queue, sctp_next) {
+		if ((chk->whoTo == net) && (chk->sent == SCTP_DATAGRAM_RESEND)) {
+			b->lost += chk->book_size;
+		}
+	}
 	bbr_save_cwnd(b);
 	b->ca_state = BBR_LOSS;
 	b->recovery_tsn = bbr_highest_sent_tsn(stcb);
 	b->packet_conservation = 0;
 	b->full_bw = 0;
 	b->round_start = 1;
+	/* A T3 ends a round and is a loss for the policer model, as Linux treats an RTO. */
+	bbr_lt_bw_sampling(net, 1, 0, bbr_now_us());
 	b->cwnd = bbr_pkts(net, BBR_MIN_CWND_PKTS);
 	bbr_apply(stcb, net);
 }
@@ -893,8 +1042,8 @@ sctp_bbr_cwnd_new_transmission_begins(struct sctp_tcb *stcb, struct sctp_nets *n
 	 * estimate, not above it. */
 	if (b->app_limited) {
 		b->idle_restart = 1;
-		if ((b->mode == BBR_PROBE_BW) && (bbr_max_bw(b) > 0)) {
-			b->pacing_rate = bbr_rate(bbr_max_bw(b), BBR_UNIT);
+		if ((b->mode == BBR_PROBE_BW) && (bbr_bw(b) > 0)) {
+			b->pacing_rate = bbr_rate(bbr_bw(b), BBR_UNIT);
 		}
 	}
 	bbr_apply(stcb, net);

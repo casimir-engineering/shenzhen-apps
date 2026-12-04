@@ -35,9 +35,11 @@ held data back. Its differences from Linux, each explained in the file's opening
 
 - After a T3 timeout the window drops to 4 packets and comes back to what it was at the first new acknowledgement.
   SCTP has no RACK or tail-loss probe, so a lost retransmission waits for T3, and a T3 is not the path giving up.
+  That acknowledgement also ends the timer's backoff and gives no rate sample (§ 4).
 - PROBE_RTT holds half the bandwidth-delay product, as BBRv2 and v3 do, not 4 packets.
 - The token bucket holds 15 ms of the pacing rate: usrsctp's timers tick every 10 ms.
-- No long-term (policer) model. Linux's acknowledgement-aggregation allowance (2019) is in: Wi-Fi acknowledges in
+- The long-term (policer) model is in since § 4, with longer intervals than Linux's. Linux's
+  acknowledgement-aggregation allowance (2019) is in: Wi-Fi acknowledges in
   bursts, and without it the window, twice a bandwidth-delay product measured over a few milliseconds, empties
   between bursts and the estimate spirals down. The first real run with the tablet showed it (2.5 MB/s against
   Reno's 5.5 MB/s over the same Wi-Fi); the bench's Wi-Fi-like path reproduces it (0.5 MB/s without the allowance).
@@ -63,6 +65,30 @@ one interoperate, each sending with its own. A released peer's uploads to us sta
   where an administrator allowed it).
 - **Bluetooth (L2CAP):** unchanged. The link layer's credits pace it; there is no congestion control to choose.
 - The host's WebSocket and the TURN control traffic carry no transfers.
+
+**4. Through a VPN (amended 2026-12-04, the owner: "A VPN IS NOT AN EXCUSE FOR LACK OF P2P").** The owner's phone
+(through his VPN) and Mac (around its own) connect directly, phone → VPN server → Mac, about 150 ms. Phone to Mac
+moved 0.52 to 0.58 MB/s with stalls of 10 to 14 s. A probe over the same hole-punched path carried 0.90 MB/s of paced
+UDP (0.6 MB/s with 1 % loss, 1 MB/s offered with 9 %), and plain TCP 0.71 MB/s with stalls of a second. A trace of
+the sender found the cause in three steps:
+
+- The path lets a burst through at several times what it sustains, then drops whole bursts (a policer): BBR's
+  windowed maximum read 3 to 7 MB/s and paced at it, and each burst lost hundreds of chunks at once.
+- So the tail of a flight was lost and only T3 found it. After a T3 every chunk outstanding is a retransmission, and
+  usrsctp restores a doubled RTO only when a chunk sent once is acknowledged (Karn): the RTO stayed at 4 to 10 s
+  through later losses, which were the stalls (chains of T3 at 0.8, 1.6, 3.2, 6.5 and 10 s).
+- The acknowledgement that ended each T3 took in everything the receiver had reported over the episode against one
+  round trip, a rate sample of several times the path's, which fed the first step.
+
+The changes, all in `sctp_cc_bbr.c`: the acknowledgement that ends a T3 episode restores the RTO from the round trip
+(srtt + 4 rttvar) and clears the path's error count, and gives no rate sample; and Linux's long-term model: once
+two sampling intervals in a row lose at least 20 % at rates within a quarter of each other, BBR paces at their
+average, gain 1, for 48 round trips, then probes again. Its intervals here are at least 4 round trips and 1 s (at most
+4 s): over a few round trips this path's rate swung from a tenth to four times what it sustains. The bench has the
+path as `vpn-policed` (150 ms, 1 % loss, a 1 MB bucket at 0.9 MB/s): 0.51 MB/s with a 5.0 s stall before, 0.80 MB/s
+with 0.6 s at most after; the random-loss paths are unchanged (no interval there loses 20 %). On the owner's devices,
+one run of about 12 s each way: phone to Mac 0.82 MB/s sent, Mac to phone 0.78 MB/s received while the Internet lane
+had work, near what the probe's UDP carried; no RTO stall, the longest gap 2 s.
 
 ## Measurements
 
