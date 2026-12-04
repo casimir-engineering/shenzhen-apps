@@ -19294,7 +19294,7 @@ index 544bf35..1c7fbd3 100644
 
  #include <gdk/gdk.h>
 diff --git a/src/nautilus-properties.c b/src/nautilus-properties.c
-index f9039cb..2c9eeec 100644
+index f9039cb..619e5e3 100644
 --- a/src/nautilus-properties.c
 +++ b/src/nautilus-properties.c
 @@ -25,7 +25,9 @@
@@ -19417,7 +19417,26 @@ index f9039cb..2c9eeec 100644
 
  static void
  nautilus_properties_widget_drag_drop_cb (GtkDropTarget *target,
-@@ -3882,6 +3980,12 @@ real_dispose (GObject *object)
+@@ -3654,6 +3752,18 @@ properties_files_are_ready (NautilusPropertiesWidget *self)
+
+     int current_width = gtk_widget_get_width (GTK_WIDGET (self));
+
++#ifdef __APPLE__
++    /* A presented dialog keeps the height it took from the loading page, also
++     * when the files are ready before its first frame, as a volume's
++     * filesystem query usually is: the properties then showed only the icon,
++     * name and type above a scrollbar.  Size it to the loaded page whenever it
++     * has been presented, at the width it will have. */
++    if (self->dialog != NULL && current_width == 0)
++    {
++        current_width = DEFAULT_PROPERTIES_WIDTH;
++    }
++#endif
++
+     if (current_width != 0)
+     {
+         /* Properties were already drawn while loading, adjust height */
+@@ -3882,6 +3992,12 @@ real_dispose (GObject *object)
      unschedule_or_cancel_group_change (self);
      unschedule_or_cancel_owner_change (self);
 
@@ -19430,7 +19449,7 @@ index f9039cb..2c9eeec 100644
      g_clear_object (&self->icon_cancellable);
      g_clear_object (&self->icon_pending_location);
      g_clear_pointer (&self->custom_icon_for_undo, g_free);
-@@ -3955,13 +4059,42 @@ custom_icon_file_chooser_response_cb (GtkFileDialog            *dialog,
+@@ -3955,13 +4071,42 @@ custom_icon_file_chooser_response_cb (GtkFileDialog            *dialog,
      }
  }
 
