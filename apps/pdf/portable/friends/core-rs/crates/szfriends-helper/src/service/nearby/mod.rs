@@ -33,8 +33,8 @@ mod links;
 mod own;
 mod people;
 pub mod policy;
-mod repeated;
 mod removed;
+mod repeated;
 mod trace;
 
 use std::collections::{HashMap, HashSet};
@@ -108,6 +108,8 @@ pub struct Nearby {
     /// Staggered dials not started yet (due, plan), and dials waiting for their stream.
     pub staged: Vec<(f64, DialPlan)>,
     pub dials: HashMap<u64, DialPlan>,
+    /// Staged dials whose hold behind a more urgent Bluetooth dial the log has said (dial.rs).
+    pub held_logged: HashSet<String>,
     next_dial: u64,
     /// Conversations whose entries say Connecting, until when.
     pub connecting: HashMap<String, f64>,
@@ -152,6 +154,7 @@ impl Nearby {
             by_id_senders: HashMap::new(),
             callback_broadcasts: HashMap::new(),
             staged: Vec::new(),
+            held_logged: HashSet::new(),
             dials: HashMap::new(),
             next_dial: 0,
             connecting: HashMap::new(),

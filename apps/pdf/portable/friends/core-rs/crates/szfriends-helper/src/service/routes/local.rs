@@ -46,6 +46,10 @@ impl State {
             // A phone in the background has its scans held: the other side dials.
             if !(PHONE && platform.background == Some(true)) {
                 flags |= flag::BT_SCAN;
+                // A phone's own dial gets a 15 ms connection interval, a computer's 30 ms: the phone dials lanes.
+                if PHONE {
+                    flags |= flag::BT_DIALS;
+                }
             }
         }
         if self.direct_wifi_capability() != 0 {

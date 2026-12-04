@@ -253,9 +253,16 @@ SZFriendsRoutePlan *SZFriendsPlanRoutes(SZFriendsPlanInputs *in) {
         feasible[SZFriendsRouteMethodBluetooth] && !bluetoothLane && (in.liveMbit < kLaneUnderMbit || in.laneWanted) &&
         (!in.bluetoothLaneTried || in.nowMs - in.bluetoothLaneEndedMs >= kBluetoothLaneGapMs)) {
         plan.lanes = @[ @(SZFriendsRouteMethodBluetooth) ];
+        // Whoever dials a Bluetooth link sets its interval: a phone that dials gets 15 ms, this Mac's own dial 30 ms
+        // (+PhoneDials). So the side that says it dials (a phone) does, and the other waits for it while it sees us.
+        BOOL weDial = Has(local, SZFriendsStatusBluetoothDials), theyDial = peer != nil && Has(peer, SZFriendsStatusBluetoothDials);
         if (!Has(local, SZFriendsStatusBluetoothScan)) plan.laneDialer = SZFriendsPlanDialerThem;
-        else if (peer != nil && !Has(peer, SZFriendsStatusBluetoothScan)) plan.laneDialer = SZFriendsPlanDialerUs;
-        else plan.laneDialer = SZFriendsPlanDialerEither;
+        else if (peer == nil) plan.laneDialer = SZFriendsPlanDialerEither;
+        else if (!Has(peer, SZFriendsStatusBluetoothScan)) plan.laneDialer = SZFriendsPlanDialerUs;
+        else if (weDial && !theyDial) plan.laneDialer = SZFriendsPlanDialerUs;
+        else if (theyDial && !weDial) {
+            plan.laneDialer = Has(peer, SZFriendsStatusBluetoothSeesYou) ? SZFriendsPlanDialerThem : SZFriendsPlanDialerUs;
+        } else plan.laneDialer = SZFriendsPlanDialerEither;
     } else {
         plan.lanes = @[];
     }

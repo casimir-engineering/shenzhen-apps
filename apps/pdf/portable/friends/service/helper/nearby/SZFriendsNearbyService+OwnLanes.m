@@ -20,11 +20,14 @@
 
 #import "service/helper/nearby/SZFriendsNearbyDevices.h"
 #import "service/helper/nearby/SZFriendsNearbyInternal.h"
+#import "service/session/SZFriendsStatus.h"
 #import "service/sync/SZFriendsSync.h"
 #import "service/transfer/SZFriendsLaneGroup.h"
 
 // How often the own-device groups are looked at (serves that want a lane, lanes nobody uses).
 static const NSTimeInterval SZFriendsOwnLanesPassEvery = 0.25;
+// How long a lane wanted with a phone that sees this Mac waits for the phone's dial before this Mac dials it.
+static const double SZFriendsBluetoothLaneLeftToPhone = 20;
 // A lane this side dialed closes once no pull and no serve used it for this long.
 static const double SZFriendsOwnLaneIdleClose = 30;
 // A route whose lane was dialed, failed or closed is dialed again after this long: the route planner's gap for a
@@ -225,10 +228,28 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
     // An Android phone dials its own lane (as the holder after 3 s of a slow serve, as the puller at once) at a 15 ms
     // interval; one this Mac dials runs at 30 ms, 20 to 57 KB/s instead of 85 to 98 (+PhoneDials). So the Mac waits
     // for the phone's, as it does for a session, and dials only if none came.
+    // A phone that says in its STATUS that it dials lanes and sees this Mac (ADR 0027 § 2, lane_dialer) is left to
+    // dial, with no timer: its dial, not a fallback of ours, is what makes the lane fast. One that says it does not see
+    // us is dialed at once. Only when the phone's lane has not come for 20 s does this Mac dial it anyway.
+    SZFriendsStatus *peer = head.peerStatus;
+    const SZFriendsStatusFlags phoneDials = SZFriendsStatusBluetoothDials | SZFriendsStatusBluetoothScan;
+    BOOL phoneDialsHere = peer != nil && (peer.flags & phoneDials) == phoneDials;
+    if (!weDial && phoneDialsHere && (peer.flags & SZFriendsStatusBluetoothSeesYou) != 0) {
+        if (head.ownLaneWantedAt <= 0 || now - head.ownLaneWantedAt > 3 * SZFriendsBluetoothLaneLeftToPhone) {
+            head.ownLaneWantedAt = now;
+        }
+        if (now - head.ownLaneWantedAt < SZFriendsBluetoothLaneLeftToPhone) {
+            [self traceOwnLaneWanted:who
+                                line:[NSString stringWithFormat:@"lane wanted on Bluetooth for %@ (%@): the phone sees "
+                                                                @"this Mac and dials it",
+                                                                who, why]];
+            return NO;
+        }
+    }
     SZFriendsDialPlan *probe = [[SZFriendsDialPlan alloc] init];
     probe.purpose = SZFriendsLinkPurposeOwnDevice;
     probe.ownDeviceHex = hex;
-    if (!weDial && [self bluetoothPeerDialsItself:probe]) {
+    if (!weDial && !phoneDialsHere && [self bluetoothPeerDialsItself:probe]) {
         if (head.ownLaneWantedAt <= 0 || now - head.ownLaneWantedAt > 3 * SZFriendsBluetoothDialDeferToPhone) {
             head.ownLaneWantedAt = now;
         }

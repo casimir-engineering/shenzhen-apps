@@ -305,10 +305,23 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
     {
         lanes.push(RouteMethod::Bluetooth);
     }
+    // Whoever dials a Bluetooth link sets its interval: a phone that dials gets 15 ms, a Mac's own dial 30 ms
+    // (+PhoneDials). So the side that says it dials (a phone) does, and the other waits for it while it sees us.
+    let peer_has = |bit: u32| peer.is_some_and(|p| p.has(bit));
     let lane_dialer = Some(if !local.has(flag::BT_SCAN) {
         Dialer::Them
+    } else if peer.is_none() {
+        Dialer::Either
     } else if peer_lacks(flag::BT_SCAN) {
         Dialer::Us
+    } else if local.has(flag::BT_DIALS) && !peer_has(flag::BT_DIALS) {
+        Dialer::Us
+    } else if peer_has(flag::BT_DIALS) && !local.has(flag::BT_DIALS) {
+        if peer_has(flag::BT_SEES_YOU) {
+            Dialer::Them
+        } else {
+            Dialer::Us
+        }
     } else {
         Dialer::Either
     });

@@ -21,6 +21,8 @@ typedef NS_OPTIONS(uint32_t, SZFriendsStatusFlags) {
     SZFriendsStatusBackground = 1u << 9,           // phones only
     SZFriendsStatusDirectWiFi = 1u << 10,          // ADR 0022's bit 6, live
     SZFriendsStatusCharging = 1u << 11,            // on mains power or charging
+    SZFriendsStatusBluetoothSeesYou = 1u << 12,    // sees the recipient over Bluetooth now (sent with bit 13)
+    SZFriendsStatusBluetoothDials = 1u << 13,      // dials Bluetooth lanes itself, at a faster interval (a phone)
 };
 
 typedef NS_ENUM(uint8_t, SZFriendsVPNKind) {

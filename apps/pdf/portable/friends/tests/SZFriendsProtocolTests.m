@@ -283,6 +283,8 @@ static NSUInteger CheckFixtures(NSString *directory, SZFSchemas *schemas, NSMuta
         // scheduler/ holds the transfer scheduler's scenarios, which the Rust simulator and the helper's scheduler
         // tests both replay (ADR 0018 WP2): inputs to a planner, not frames.
         if ([relativePath hasPrefix:@"scheduler/"]) continue;
+        // routes/ holds the route planner's scenarios and STATUS byte vectors, which both helpers replay (ADR 0027).
+        if ([relativePath hasPrefix:@"routes/"]) continue;
         NSData *data = [NSData dataWithContentsOfFile:fullPath];
         NSString *extension = relativePath.pathExtension;
         if ([extension isEqualToString:@"json"]) {

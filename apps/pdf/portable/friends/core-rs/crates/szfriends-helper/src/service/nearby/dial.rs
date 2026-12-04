@@ -361,7 +361,51 @@ impl State {
         let (due, waiting): (Vec<_>, Vec<_>) =
             std::mem::take(&mut self.nearby.staged).into_iter().partition(|(at, _)| *at <= now);
         self.nearby.staged = waiting;
+        // A Bluetooth lane to another of our devices carries a copy that waits for it: it goes before other Bluetooth
+        // dials, which wait while it is due or running (a phone's radio opens one link after another, and three
+        // friends' dials once held a copy's lane back past the Mac's 8 s). A Bluetooth dial that only upgrades a
+        // friend's live session while nothing waits for it goes only when no other Bluetooth dial runs.
+        let copy_lane = |plan: &DialPlan| {
+            plan.method == Method::Bluetooth
+                && plan.purpose == Purpose::Lane
+                && plan.conversation.as_deref().is_some_and(|c| crate::service::routes::own_device(c).is_some())
+        };
+        let copy_lane_due = due.iter().any(|(_, p)| copy_lane(p)) || self.nearby.dials.values().any(copy_lane);
+        let mut bluetooth_running = self.nearby.dials.values().filter(|p| p.method == Method::Bluetooth).count();
+        let mut due = due;
+        due.sort_by_key(|(_, p)| !copy_lane(p));
         for (_, plan) in due {
+            if plan.method == Method::Bluetooth && !copy_lane(&plan) {
+                let idle_upgrade = plan.purpose == Purpose::Friend
+                    && plan.conversation.as_deref().is_some_and(|c| {
+                        self.sessions.live_for(c).is_some()
+                            && self
+                                .store
+                                .person_with_conversation(c)
+                                .ok()
+                                .flatten()
+                                .is_none_or(|p| !self.has_deliverable(&p))
+                    });
+                let why = if copy_lane_due {
+                    Some("held: a Bluetooth lane for a copy with another of our devices goes first")
+                } else if idle_upgrade && bluetooth_running > 0 {
+                    Some("held: an idle friend's Bluetooth dial waits for the one running")
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    if !self.nearby.held_logged.contains(&plan.dial_key) {
+                        self.nearby.held_logged.insert(plan.dial_key.clone());
+                        self.trace_dial(&plan, None, why);
+                    }
+                    self.nearby.staged.push((now + 1.0, plan));
+                    continue;
+                }
+            }
+            self.nearby.held_logged.remove(&plan.dial_key);
+            if plan.method == Method::Bluetooth {
+                bluetooth_running += 1;
+            }
             let live = match plan.purpose {
                 Purpose::Friend => plan.conversation.as_deref().and_then(|c| self.sessions.live_for(c)),
                 // Another of our devices: the session carrying our sync with it.

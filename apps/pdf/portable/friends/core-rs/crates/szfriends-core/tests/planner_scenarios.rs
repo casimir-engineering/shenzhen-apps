@@ -65,6 +65,8 @@ fn status(value: &Value) -> Option<Status> {
             "background" => flag::BACKGROUND,
             "direct_wifi" => flag::DIRECT_WIFI,
             "charging" => flag::CHARGING,
+            "bt_sees_you" => flag::BT_SEES_YOU,
+            "bt_dials" => flag::BT_DIALS,
             other => panic!("unknown flag {other}"),
         };
     }
@@ -311,7 +313,9 @@ fn status_vectors() {
             kind: VpnKind::from_byte(v["kind"].as_u64().unwrap() as u8),
             flags: v["flags"].as_u64().unwrap() as u8,
         }),
-        nat: f.get("nat").map(|n| Nat { class: n["class"].as_u64().unwrap() as u8, step: n["step"].as_i64().unwrap() as i16 }),
+        nat: f
+            .get("nat")
+            .map(|n| Nat { class: n["class"].as_u64().unwrap() as u8, step: n["step"].as_i64().unwrap() as i16 }),
         public4: f.get("public4").map(ip4),
         measured: f
             .get("measured")
@@ -334,8 +338,16 @@ fn status_vectors() {
         let status = status_of(&case["fields"]);
         let name = case["name"].as_str().unwrap();
         assert_eq!(hex::encode(status.encode().unwrap()), case["hex"].as_str().unwrap(), "{name}: encoding");
-        assert_eq!(Status::decode(&hex::decode(case["hex"].as_str().unwrap()).unwrap()).unwrap(), status, "{name}: decoding");
-        assert_eq!(hex::encode(status.for_friend().encode().unwrap()), case["friend_hex"].as_str().unwrap(), "{name}: to a friend");
+        assert_eq!(
+            Status::decode(&hex::decode(case["hex"].as_str().unwrap()).unwrap()).unwrap(),
+            status,
+            "{name}: decoding"
+        );
+        assert_eq!(
+            hex::encode(status.for_friend().encode().unwrap()),
+            case["friend_hex"].as_str().unwrap(),
+            "{name}: to a friend"
+        );
     }
     for case in doc["decode"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();

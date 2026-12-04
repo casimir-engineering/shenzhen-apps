@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use szfriends_core::session::monotonic_now;
-use szfriends_core::wire::status::{Measured, Status};
+use szfriends_core::wire::status::{flag, Measured, Status};
 use szfriends_core::wire::{Pattern, RouteMethod};
 
 use super::{own_key, Sent};
@@ -83,6 +83,21 @@ impl State {
             (true, Some(device)) => Some(own_key(&device)),
             _ => session.conversation.clone(),
         };
+        // A device that dials Bluetooth lanes itself says whether it sees this one there now: while it does, the other
+        // side leaves the lane's dial to it (ADR 0027 § 2, lane_dialer).
+        if status.has(flag::BT_DIALS) {
+            let sees = key.as_deref().is_some_and(|k| {
+                self.nearby
+                    .merger
+                    .candidates()
+                    .iter()
+                    .filter(|c| c.conversation_id.as_deref() == Some(k))
+                    .any(|c| c.sightings.iter().any(|s| s.route == RouteMethod::Bluetooth))
+            });
+            if sees {
+                status.flags |= flag::BT_SEES_YOU;
+            }
+        }
         let sending = !session.senders.is_empty() || !session.block_senders.is_empty();
         if let Some(pair) = key.as_deref().and_then(|k| self.routes.pairs.get(k)) {
             let mut routes: Vec<(&u8, &f64)> = pair.rate.mbit.iter().collect();

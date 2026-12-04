@@ -80,7 +80,9 @@ skipped.
 default network is validated, or the Friends host is checked in), 3 Bluetooth on, 4 Bluetooth advertising, 5 can
 scan and dial over Bluetooth now (a phone in the background whose scans are held clears it), 6 metered, 7 on
 cellular, 8 low power mode, 9 in the background or screen off (phones), 10 direct Wi-Fi allowed (ADR 0022's bit 6,
-live), 11 on mains power or charging.
+live), 11 on mains power or charging, 12 sees the recipient over Bluetooth now (a fresh sighting; set only with
+bit 13, so it differs per session), 13 dials Bluetooth lanes itself (a phone that can scan: its dial gets a 15 ms
+connection interval, a Mac's own dial 30 ms, which is 85 to 98 KB/s against 20 to 57).
 
 **Privacy.** Friends get what decides a route and nothing that identifies a place: network names and subnets only
 as keyed hashes under the session's handshake hash h, which only the two ends know, so a friend learns "same network
@@ -131,8 +133,13 @@ failures since the inputs last changed), whether the Friends host is reachable, 
 4. **Lanes.** While a transfer or pull moves and the session's route measures under 4 MB/s (or the scheduler asks),
    a feasible Bluetooth or direct Wi-Fi route that is not carrying gets a lane; the same 1 s gap after a failed dial
    (2 s for Bluetooth, whose link setup holds the radio) while it is wanted. The side that dials is decided from
-   both statuses: the side that can scan and dial now (flag 5); when both can, the existing rule (an Android phone
-   dials its Mac, ADR 0025). A lane the plan no longer wants closes after ADR 0025's 30 s.
+   both statuses: the side that can scan and dial now (flag 5); when both can, the side that dials lanes itself
+   (flag 13, a phone), as long as it sees the other (flag 12). The other side then waits for that dial with no timer
+   of its own (a Mac dials only if the lane has not come in 20 s), and dials at once when the phone says it does not
+   see it. On the phone, a lane for a copy with another of its own devices goes before every other Bluetooth dial,
+   which waits while it is due or running, and a Bluetooth dial that only upgrades an idle friend's live session
+   goes only when no other runs. A peer without STATUS keeps ADR 0025's rule (the Mac waits 8 s for an Android
+   phone's dial). A lane the plan no longer wants closes after ADR 0025's 30 s.
 5. **Downgrade.** When the route carrying the session dies, the best other live route carries it (a lane or a
    standby session, as today) and rule 3 applies at once. The relay is still the last resort (ADR 0020): it opens
    only when every feasible direct route was tried since the inputs last changed and none carries the session.

@@ -32,6 +32,8 @@ static SZFriendsStatus *StatusFromJSON(NSDictionary *json) {
         @"cellular" : @(SZFriendsStatusCellular), @"low_power" : @(SZFriendsStatusLowPower),
         @"background" : @(SZFriendsStatusBackground), @"direct_wifi" : @(SZFriendsStatusDirectWiFi),
         @"charging" : @(SZFriendsStatusCharging),
+        @"bt_sees_you" : @(SZFriendsStatusBluetoothSeesYou),
+        @"bt_dials" : @(SZFriendsStatusBluetoothDials),
     };
     SZFriendsStatus *status = [[SZFriendsStatus alloc] init];
     for (NSString *name in json[@"flags"]) {

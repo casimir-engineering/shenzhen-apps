@@ -114,11 +114,8 @@ impl SnapshotBuilder {
     /// ("Nearby, over Bluetooth, and online, direct"). With nothing more than the session's own way, its words alone.
     fn live_route_label(&self, method: RouteMethod, online: bool, found: &[RouteMethod], carried: &Carried) -> String {
         let s = &self.strings;
-        let alone = if online {
-            self.online_route_label(method, carried)
-        } else {
-            s.route_label(RouteKind::Local, method)
-        };
+        let alone =
+            if online { self.online_route_label(method, carried) } else { s.route_label(RouteKind::Local, method) };
         let order = [
             (RouteMethod::Lan, "route.way.lan"),
             (RouteMethod::PeerToPeerWifi, "route.way.p2p_wifi"),
@@ -134,7 +131,8 @@ impl SnapshotBuilder {
             let joined = s.joined_list(&ways);
             return s.text_with("route.online.nearby", &[("route", &alone), ("ways", &joined)]);
         }
-        let nearby = if ways.len() < 2 { alone } else { s.text_with("route.nearby.ways", &[("ways", &s.joined_list(&ways))]) };
+        let nearby =
+            if ways.len() < 2 { alone } else { s.text_with("route.nearby.ways", &[("ways", &s.joined_list(&ways))]) };
         match lanes.iter().find(|m| matches!(m, RouteMethod::Internet | RouteMethod::Relay)) {
             Some(lane) => {
                 let lane = s.spoken_fragment(&self.online_route_label(*lane, carried));

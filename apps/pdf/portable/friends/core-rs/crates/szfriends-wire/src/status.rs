@@ -40,6 +40,11 @@ pub mod flag {
     pub const BACKGROUND: u32 = 1 << 9;
     pub const DIRECT_WIFI: u32 = 1 << 10;
     pub const CHARGING: u32 = 1 << 11;
+    /// This device sees the STATUS's recipient over Bluetooth now (a fresh sighting); sent by devices that set
+    /// `BT_DIALS`.
+    pub const BT_SEES_YOU: u32 = 1 << 12;
+    /// This device dials Bluetooth lanes itself, at a faster connection interval than the other side gets (a phone).
+    pub const BT_DIALS: u32 = 1 << 13;
 }
 
 /// `vpn` kinds.
