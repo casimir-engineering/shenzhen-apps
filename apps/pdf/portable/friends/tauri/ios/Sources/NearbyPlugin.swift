@@ -106,6 +106,7 @@ class NearbyPlugin: Plugin {
     // The name needs location: never read. "wifi" only says there is a network to come back to.
     invoke.resolve([
       "onWifi": now.onWifi, "mobile": now.mobile, "wired": now.wired, "network": now.onWifi ? "wifi" : NSNull(),
+      "route": directWifi.routeStatus(),
     ])
   }
 

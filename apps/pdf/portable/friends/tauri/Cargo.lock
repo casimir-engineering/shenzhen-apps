@@ -3368,6 +3368,7 @@ dependencies = [
  "blake2",
  "blake3",
  "hex",
+ "hmac",
  "lz4_flex",
  "rusqlite",
  "rustix",

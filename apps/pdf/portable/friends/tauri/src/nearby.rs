@@ -22,6 +22,7 @@ use szfriends_core::presentation::facts::BoostDevice;
 use szfriends_core::transfer::boost::{Abilities, Connectivity, Link};
 use szfriends_helper::nearby::direct_wifi::{self, DirectWifi, Done};
 use szfriends_helper::nearby::platform::{self, PlatformDiscovery, Reports};
+use szfriends_helper::nearby::platform_status::PlatformStatus;
 use szfriends_helper::nearby::radio::{Permission, Power, Radio, RadioEvent, RadioReports};
 use szfriends_helper::nearby::stream::{LinkStream, PlatformStream};
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -116,8 +117,9 @@ fn txt(value: &Value) -> Vec<(String, Vec<u8>)> {
 struct Discovery<R: Runtime> {
     native: Arc<Native<R>>,
     owns_connections: bool,
-    /// The last answer for the owner's direct Wi-Fi rule, asked again after a second at most.
-    standing: Mutex<Option<(Instant, Option<WifiStanding>)>>,
+    /// The plugin's last connectivity answer (the owner's direct Wi-Fi rule, and the route planner's status: ADR
+    /// 0027), asked again after a second at most.
+    standing: Mutex<Option<(Instant, Option<Value>)>>,
 }
 
 /// The phone's side of the owner's direct Wi-Fi rule (ADR 0022) from the plugin's connectivity: on a Wi-Fi network,
@@ -193,15 +195,25 @@ impl<R: Runtime> PlatformDiscovery for Discovery<R> {
     }
 
     fn wifi_standing(&self) -> Option<WifiStanding> {
+        self.connectivity().as_ref().and_then(standing_of)
+    }
+
+    fn route_status(&self) -> Option<PlatformStatus> {
+        self.connectivity()?.get("route").and_then(PlatformStatus::from_json)
+    }
+}
+
+impl<R: Runtime> Discovery<R> {
+    fn connectivity(&self) -> Option<Value> {
         let mut cached = self.standing.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, standing)) = *cached {
+        if let Some((at, answer)) = cached.as_ref() {
             if at.elapsed() < Duration::from_secs(1) {
-                return standing;
+                return answer.clone();
             }
         }
-        let standing = self.native.call("directWifiConnectivity", json!({})).ok().as_ref().and_then(standing_of);
-        *cached = Some((Instant::now(), standing));
-        standing
+        let answer = self.native.call("directWifiConnectivity", json!({})).ok();
+        *cached = Some((Instant::now(), answer.clone()));
+        answer
     }
 }
 

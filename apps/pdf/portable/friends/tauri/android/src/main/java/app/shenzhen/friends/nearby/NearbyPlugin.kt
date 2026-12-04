@@ -169,6 +169,7 @@ open class NearbyPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(
             JSObject().put("onWifi", onWifi).put("mobile", mobile).put("wired", wired)
                 .put("network", if (onWifi) "wifi" else null)
+                .put("route", RouteStatus.read(activity.applicationContext))
         )
     }
 
