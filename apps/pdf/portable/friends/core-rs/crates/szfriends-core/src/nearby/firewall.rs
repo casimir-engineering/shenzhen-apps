@@ -2,7 +2,9 @@
 //! prompt: on Windows, Defender Firewall prompts the first time a program listens on a network address, and on a
 //! standard account dismissing that prompt leaves block rules behind. So the helper listens only when the firewall of
 //! the current profile already admits it, read without elevation; otherwise every nearby route works outbound first
-//! (whoever finds the other dials) and the Nearby page says so in one line. Pure: the facts are the platform's.
+//! (whoever finds the other dials) and the Nearby page says so in one line. The same holds for UDP (Friends protocol
+//! 3's iroh endpoint, ADR 0028 § 2): it takes a UDP port only where a rule admits UDP. Pure: the facts are the
+//! platform's.
 
 /// A Windows firewall profile (`NET_FW_PROFILE2_*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +25,30 @@ impl Profile {
     }
 }
 
+/// What a listener takes: a TCP port (the nearby listeners) or a UDP port (the iroh endpoint).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Protocol {
+    Tcp,
+    Udp,
+}
+
+impl Protocol {
+    /// The `NET_FW_IP_PROTOCOL_*` number.
+    pub fn number(self) -> i32 {
+        match self {
+            Self::Tcp => 6,
+            Self::Udp => 17,
+        }
+    }
+
+    fn netsh(self) -> &'static str {
+        match self {
+            Self::Tcp => "TCP",
+            Self::Udp => "UDP",
+        }
+    }
+}
+
 /// One inbound rule as `INetFwRule` reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
@@ -31,7 +57,7 @@ pub struct Rule {
     pub allow: bool,
     /// `NET_FW_PROFILE2_*` bits; `0x7fffffff` for all.
     pub profiles: i32,
-    /// `NET_FW_IP_PROTOCOL_*`: 6 TCP, 256 any.
+    /// `NET_FW_IP_PROTOCOL_*`: 6 TCP, 17 UDP, 256 any.
     pub protocol: i32,
     /// "*", or a list such as "5353,49152-49160"; empty means any.
     pub local_ports: String,
@@ -76,22 +102,36 @@ fn same_program(rule: &str, program: &str) -> bool {
     rule.is_empty() || rule.eq_ignore_ascii_case(program)
 }
 
-/// The TCP ports the Windows installer's rule opens for people nearby, on private and domain networks only
-/// ([`RULE_NAME`]): the hidden listener moves within them. A per-user install can add no rule by itself, so the
-/// installer asks Windows once (an administrator's confirmation) and the Nearby page offers the same step later.
+/// The ports the Windows installer's rules open for people nearby, TCP and UDP, on private and domain networks only
+/// ([`RULE_NAME`]): the hidden listener moves within them, and the iroh endpoint takes one of them. A per-user install
+/// can add no rule by itself, so the installer asks Windows once (an administrator's confirmation) and the Nearby page
+/// offers the same step later.
 pub const FRIENDS_PORTS: (u16, u16) = (48_250, 48_257);
 /// The installer's rule, by the name Windows Defender Firewall lists it under.
 pub const RULE_NAME: &str = "Shenzhen Friends (people nearby)";
 
-/// The `netsh` arguments that add the installer's rule: inbound TCP on [`FRIENDS_PORTS`], from the local subnet,
+/// The `netsh` arguments that add the installer's TCP rule: inbound TCP on [`FRIENDS_PORTS`], from the local subnet,
 /// on private and domain networks, for any program (each helper build runs from a copy of its own, so a rule naming
 /// one path would not outlive an update).
 pub fn rule_arguments() -> String {
+    protocol_rule_arguments(Protocol::Tcp)
+}
+
+/// The `netsh` arguments that add the installer's rule for `protocol`: the TCP rule's scope, for that protocol. The
+/// UDP rule has the same name, so one `delete rule` removes both.
+pub fn protocol_rule_arguments(protocol: Protocol) -> String {
     format!(
-        "advfirewall firewall add rule name=\"{RULE_NAME}\" dir=in action=allow protocol=TCP localport={}-{} \
+        "advfirewall firewall add rule name=\"{RULE_NAME}\" dir=in action=allow protocol={} localport={}-{} \
          remoteip=localsubnet profile=private,domain",
-        FRIENDS_PORTS.0, FRIENDS_PORTS.1
+        protocol.netsh(),
+        FRIENDS_PORTS.0,
+        FRIENDS_PORTS.1
     )
+}
+
+/// The `netsh` arguments that remove the installer's rules (both protocols).
+pub fn delete_arguments() -> String {
+    format!("advfirewall firewall delete rule name=\"{RULE_NAME}\"")
 }
 
 /// Why nobody nearby can connect to this computer, when the helper does not listen.
@@ -110,10 +150,10 @@ pub enum Inbound {
     BlockRule,
 }
 
-fn covers(rule: &Rule, profile: Profile, port: u16, program: &str) -> bool {
+fn covers(rule: &Rule, protocol: Protocol, profile: Profile, port: u16, program: &str) -> bool {
     rule.enabled
         && rule.profiles & profile.bit() != 0
-        && matches!(rule.protocol, 6 | 256)
+        && (rule.protocol == protocol.number() || rule.protocol == 256)
         && port_listed(&rule.local_ports, port)
         && same_program(&rule.application, program)
         && rule.service.trim().is_empty()
@@ -125,6 +165,11 @@ fn covers(rule: &Rule, profile: Profile, port: u16, program: &str) -> bool {
 /// off, or admits the port by an enabled Allow rule for TCP that names this program or none, and no enabled Block
 /// rule covers it (Windows lets a Block rule win). A profile that blocks all inbound traffic admits nothing.
 pub fn may_listen(facts: &Facts, port: u16, program: &str) -> bool {
+    may_listen_on(facts, Protocol::Tcp, port, program)
+}
+
+/// As [`may_listen`], for a port of `protocol`.
+pub fn may_listen_on(facts: &Facts, protocol: Protocol, port: u16, program: &str) -> bool {
     if facts.profiles.is_empty() {
         return false; // nothing known: fail closed (no prompt)
     }
@@ -135,7 +180,7 @@ pub fn may_listen(facts: &Facts, port: u16, program: &str) -> bool {
         if facts.block_all_inbound.contains(profile) {
             return false;
         }
-        let rules = || facts.inbound_rules.iter().filter(|rule| covers(rule, *profile, port, program));
+        let rules = || facts.inbound_rules.iter().filter(|rule| covers(rule, protocol, *profile, port, program));
         rules().any(|rule| rule.allow) && !rules().any(|rule| !rule.allow)
     })
 }
@@ -150,11 +195,13 @@ pub fn inbound(facts: &Facts, program: &str) -> Inbound {
         return Inbound::BlockedAll;
     }
     let port = FRIENDS_PORTS.0;
-    let blocking = |p: Profile| facts.inbound_rules.iter().any(|r| !r.allow && covers(r, p, port, program));
+    let blocking =
+        |p: Profile| facts.inbound_rules.iter().any(|r| !r.allow && covers(r, Protocol::Tcp, p, port, program));
     if on.iter().any(|p| blocking(*p)) {
         return Inbound::BlockRule;
     }
-    let private_allows = facts.inbound_rules.iter().any(|r| r.allow && covers(r, Profile::Private, port, program));
+    let private_allows =
+        facts.inbound_rules.iter().any(|r| r.allow && covers(r, Protocol::Tcp, Profile::Private, port, program));
     if on.contains(&Profile::Public) && private_allows {
         return Inbound::PublicNetwork;
     }
@@ -187,6 +234,11 @@ fn ranges(list: &str) -> Vec<(u16, u16)> {
 
 /// The listen plan for `program` from the firewall facts (see [`may_listen`] for what admits a port).
 pub fn listen_plan(facts: &Facts, program: &str) -> Listen {
+    listen_plan_on(facts, Protocol::Tcp, program)
+}
+
+/// As [`listen_plan`], for ports of `protocol`.
+pub fn listen_plan_on(facts: &Facts, protocol: Protocol, program: &str) -> Listen {
     if facts.profiles.is_empty() {
         return Listen::Nowhere;
     }
@@ -197,12 +249,15 @@ pub fn listen_plan(facts: &Facts, program: &str) -> Listen {
     // at both ends beyond that (such wide ranges come from rules for any port).
     let mut admitted: Vec<(u16, u16)> = Vec::new();
     for rule in &facts.inbound_rules {
+        if rule.protocol != protocol.number() && rule.protocol != 256 {
+            continue;
+        }
         for (low, high) in ranges(&rule.local_ports) {
             let span = u32::from(high) - u32::from(low);
             let all = if span <= 4096 {
-                (low..=high).all(|port| may_listen(facts, port, program))
+                (low..=high).all(|port| may_listen_on(facts, protocol, port, program))
             } else {
-                may_listen(facts, low, program) && may_listen(facts, high, program)
+                may_listen_on(facts, protocol, low, program) && may_listen_on(facts, protocol, high, program)
             };
             if all && !admitted.contains(&(low, high)) {
                 admitted.push((low, high));
@@ -214,6 +269,18 @@ pub fn listen_plan(facts: &Facts, program: &str) -> Listen {
     } else {
         Listen::Within(admitted)
     }
+}
+
+/// Whether a rule admits `protocol` for `program` on some network, whatever the current one: an enabled Allow rule for
+/// that protocol (or any), for this program or any, not scoped to a service, package or user. On Windows the helper
+/// speaks protocol 3 only where the installer's UDP rule (or another such) exists; whether its endpoint runs on the
+/// network of the moment is [`listen_plan_on`]'s.
+pub fn rule_admits(facts: &Facts, protocol: Protocol, program: &str) -> bool {
+    let all = [Profile::Domain, Profile::Private, Profile::Public];
+    facts.inbound_rules.iter().any(|rule| {
+        rule.allow
+            && all.iter().any(|p| ranges(&rule.local_ports).iter().any(|r| covers(rule, protocol, *p, r.0, program)))
+    })
 }
 
 #[cfg(test)]

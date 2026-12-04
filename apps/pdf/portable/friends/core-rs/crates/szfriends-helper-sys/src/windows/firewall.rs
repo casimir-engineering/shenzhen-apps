@@ -206,9 +206,23 @@ pub fn policy() -> io::Result<Policy> {
 
 /// Runs `netsh <arguments>` elevated, as Windows asks the person to confirm (User Account Control), and waits for it:
 /// `Ok(true)` when it ran and succeeded, `Ok(false)` when the person declined or it failed. `owner` is the window
-/// the confirmation belongs to (0 for none). Used for Friends' one inbound rule, which a per-user install cannot add
+/// the confirmation belongs to (0 for none). Used for Friends' inbound rules, which a per-user install cannot add
 /// without an administrator's yes.
 pub fn netsh_elevated(arguments: &str, owner: isize) -> io::Result<bool> {
+    elevated("netsh.exe", arguments, owner)
+}
+
+/// Runs `netsh` with each of `commands` in order under one confirmation (through `cmd.exe`, from Microsoft too), and
+/// waits for them: `Ok(true)` when the last one succeeded. Friends' rules are two (TCP and UDP): one "Yes" adds both.
+pub fn netsh_elevated_all(commands: &[String], owner: isize) -> io::Result<bool> {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let netsh = std::path::Path::new(&windows).join("System32").join("netsh.exe");
+    let line: Vec<String> = commands.iter().map(|c| format!("\"{}\" {c}", netsh.display())).collect();
+    // /s: cmd strips the outer quotes alone and runs the rest as written (the rule's name is quoted inside).
+    elevated("cmd.exe", &format!("/d /s /c \"{}\"", line.join(" & ")), owner)
+}
+
+fn elevated(program: &str, arguments: &str, owner: isize) -> io::Result<bool> {
     use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
     use windows_sys::Win32::UI::Shell::{
@@ -217,7 +231,7 @@ pub fn netsh_elevated(arguments: &str, owner: isize) -> io::Result<bool> {
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
     let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let program = super::wide(std::path::Path::new(&windows).join("System32").join("netsh.exe"));
+    let program = super::wide(std::path::Path::new(&windows).join("System32").join(program));
     let verb = super::wide("runas");
     let parameters = super::wide(arguments);
     // SAFETY: an all-zero SHELLEXECUTEINFOW is valid before its fields are set.

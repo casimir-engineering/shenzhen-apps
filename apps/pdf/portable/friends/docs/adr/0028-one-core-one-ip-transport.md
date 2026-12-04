@@ -179,7 +179,8 @@ Stages 1 and 2 are independent in code (2 is new Rust; the phones get QUIC first
 - **UDP blocked** (some VPNs, proxy TUNs, corporate networks): TCP on the LAN and the data channel (which can use
   TURN over TCP) remain until stage 4; before removing them, TURN over TCP for the QUIC relay path.
 - **quinn on Windows:** works on its standard UDP socket; the firewall rule the installer adds (ADR 0015 § 15) must
-  cover UDP on the helper. Checked in the Windows VM before 2a merges.
+  cover UDP on the helper. Checked in the Windows VM before 2a merges. (2026-12-05, iroh: the installers add a UDP
+  rule beside the TCP one, and the Windows helper speaks protocol 3 only where such a rule exists, ADR 0015 § 15.)
 - **Binary size.** quinn, rustls and ring add roughly 1.0 to 1.5 MB per architecture before the WebRTC stack
   (about 1.7 MB) leaves at stage 4. The phone budget is 5 MB per ABI (ADR 0015 § 12); `tools/embedded-size.sh` is the
   gate of 2a; if it does not fit, the Android build drops zstd first (it uses LZ4 already).

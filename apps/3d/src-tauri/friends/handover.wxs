@@ -4,8 +4,9 @@
      After the files are in place the new helper asks a running older one to step aside through the protocol's
      handover, as the installing user and unelevated, as the helper and the apps always run. Nothing is stopped by
      name or process id; a failure changes nothing about the install.
-     This per-machine install also adds Friends' firewall rule (people on the same private network can then find this
-     PC; ports and name as szfriends-core's nearby/firewall.rs), elevated, and removes it on uninstall. -->
+     This per-machine install also adds Friends' firewall rules, TCP and UDP under one name (people on the same private
+     network can then find this PC and use Friends protocol 3's fast connections; ports and name as szfriends-core's
+     nearby/firewall.rs), elevated, and removes them on uninstall. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
     <CustomAction Id="SzfriendsHandoverAction" Directory="INSTALLDIR"
@@ -17,6 +18,9 @@
     <CustomAction Id="SzfriendsFirewallAdd" Directory="INSTALLDIR"
                   ExeCommand="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Shenzhen Friends (people nearby)&quot; dir=in action=allow protocol=TCP localport=48250-48257 remoteip=localsubnet profile=private,domain"
                   Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="SzfriendsFirewallAddUdp" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Shenzhen Friends (people nearby)&quot; dir=in action=allow protocol=UDP localport=48250-48257 remoteip=localsubnet profile=private,domain"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <CustomAction Id="SzfriendsFirewallRemove" Directory="INSTALLDIR"
                   ExeCommand="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Shenzhen Friends (people nearby)&quot;"
                   Execute="deferred" Impersonate="no" Return="ignore" />
@@ -24,6 +28,7 @@
       <Custom Action="SzfriendsHandoverAction" After="InstallFiles">NOT REMOVE</Custom>
       <Custom Action="SzfriendsFirewallRemoveOld" After="SzfriendsHandoverAction">NOT REMOVE</Custom>
       <Custom Action="SzfriendsFirewallAdd" After="SzfriendsFirewallRemoveOld">NOT REMOVE</Custom>
+      <Custom Action="SzfriendsFirewallAddUdp" After="SzfriendsFirewallAdd">NOT REMOVE</Custom>
       <Custom Action="SzfriendsFirewallRemove" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
     </InstallExecuteSequence>
     <ComponentGroup Id="SzfriendsHandover" />

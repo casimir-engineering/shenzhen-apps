@@ -311,6 +311,13 @@ stopped by name or process id. Linux packages (deb, rpm) behave like the AppImag
   user admits nothing for the helper (Windows 11 ships enabled allow-all rules scoped to packages, which first made
   the decision wrongly "listen"). A rule's port ranges are honoured: the hidden listener's port moves within them.
   Windows' DNS-SD API does not browse on loopback, so its own test runs on the VM's virtual network, on request.
+  *UDP (amended 2026-12-05 for ADR 0028's iroh endpoint).* A second rule of the same name admits UDP on the same
+  ports and scope; the installers add both (the per-user NSIS installer under one confirmation, through `cmd.exe`
+  running `netsh`, and once more for someone who allowed the TCP rule of an earlier version), Nearby's Allow on
+  Private Networks puts both in place, and one `delete rule` removes both. The helper speaks Friends protocol 3 only
+  where a rule admits UDP for it (read once per run; without one it stays protocol 2), and its iroh endpoint takes a
+  UDP port within the ports the network of the moment admits, never another; a network change that no longer admits
+  that port stops the endpoint, and one that does starts it again.
 - *Linux.* The helper never changes firewall settings (firewalld and ufw need root). Fedora Workstation's default
   zone admits mDNS and ports 1025 to 65535; Fedora Server's and RHEL's `public` zone admit mDNS but not the
   listener's port; Ubuntu's ufw is off by default. A blocked listener is handled like Windows' missing one. What

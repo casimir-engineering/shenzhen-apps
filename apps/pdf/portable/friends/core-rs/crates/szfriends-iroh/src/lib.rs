@@ -53,6 +53,9 @@ pub struct Config {
     pub secret: [u8; 32],
     /// The UDP port to take on every interface, where it is free; 0 for any.
     pub port: u16,
+    /// `port` or nothing: when it is taken the endpoint does not start (a Windows firewall admits that port alone, and
+    /// another one would meet a prompt).
+    pub fixed: bool,
     /// A test home on a loopback network: the endpoint takes 127.0.0.1 only, so no firewall is met.
     pub loopback: bool,
     /// Our relay server, when the host named one.
@@ -63,6 +66,7 @@ impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Config")
             .field("port", &self.port)
+            .field("fixed", &self.fixed)
             .field("loopback", &self.loopback)
             .field("relay", &self.relay)
             .finish_non_exhaustive()
@@ -174,7 +178,7 @@ pub fn start(config: Config, on_stream: OnStream) -> io::Result<u16> {
     let wanted = free_port(config.port, config.loopback);
     let endpoint = handle.block_on(async {
         match bind(&config, wanted).await {
-            Err(_) if wanted != 0 => bind(&config, 0).await,
+            Err(_) if wanted != 0 && !config.fixed => bind(&config, 0).await,
             other => other,
         }
     })?;
