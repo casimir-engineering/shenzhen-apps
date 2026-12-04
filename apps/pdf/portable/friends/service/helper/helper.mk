@@ -84,8 +84,23 @@ $(FRIENDS_HELPER_EXE): $(FRIENDS_HELPER_OBJS) $(FRIENDS_HELPER_MAIN_OBJ) $(FRIEN
 
 # Stamps stand in for the bundle as a make target: make cannot name a path with a space in it.
 FRIENDS_HELPER_APP := $(FRIENDS_BUILD)/$(FRIENDS_HELPER_APP_NAME).app
-FRIENDS_HELPER_BUNDLE_STAMP := $(FRIENDS_HELPER_BUILD)/bundle.stamp
-FRIENDS_HELPER_PLIST = "$(FRIENDS_HELPER_APP)/Contents/Info.plist"
+FRIENDS_HELPER_OBJC_STAMP := $(FRIENDS_HELPER_BUILD)/bundle.stamp
+
+# Which helper $(FRIENDS_HELPER_APP) holds, and so which one the apps embed (ShenzhenPDF's MAC_FRIENDS_EMBED, Shenzhen
+# Files' and Shenzhen 3D's setup-friends.sh, which build friends-helper-bundle and copy that path): objc, this
+# directory's, or rust, the Rust helper of ADR 0028 in the same bundle (rust-bundle.mk). Set on make's command line
+# or in the environment. objc until stage 1d ships; every other target is the same either way.
+# FRIENDS_HELPER_BUNDLE_STAMP is the shipped bundle's stamp. A record of the choice, rewritten as make reads this file
+# only when it changes, is a prerequisite of both, so switching makes $(FRIENDS_HELPER_APP) again.
+FRIENDS_HELPER_IMPL ?= objc
+$(if $(filter-out objc rust,$(FRIENDS_HELPER_IMPL)),$(error FRIENDS_HELPER_IMPL must be objc or rust, not \
+	'$(FRIENDS_HELPER_IMPL)'))
+FRIENDS_HELPER_IMPL_STAMP := $(FRIENDS_HELPER_BUILD)/impl
+FRIENDS_HELPER_IMPL_NOW := $(shell mkdir -p "$(FRIENDS_HELPER_BUILD)" && printf '%s\n' '$(FRIENDS_HELPER_IMPL)' | \
+	cmp -s - "$(FRIENDS_HELPER_IMPL_STAMP)" || printf '%s\n' '$(FRIENDS_HELPER_IMPL)' > "$(FRIENDS_HELPER_IMPL_STAMP)")
+FRIENDS_HELPER_RUST_SHIPPED_STAMP := $(FRIENDS_HELPER_BUILD)/rust-shipped.stamp
+FRIENDS_HELPER_BUNDLE_STAMP := $(if $(filter rust,$(FRIENDS_HELPER_IMPL)),$(FRIENDS_HELPER_RUST_SHIPPED_STAMP),\
+	$(FRIENDS_HELPER_OBJC_STAMP))
 # Licences of what the executable links, as Contents/Resources/Licenses/<name>.txt: libsodium and cJSON, the
 # online transport's stack (ADR 0009 § Licences), and miniupnpc for the NAT techniques' UPnP. Mbed TLS's LICENSE
 # holds both of its licences (Apache-2.0, which Friends uses, and GPL-2.0-or-later), and goes whole.
@@ -94,36 +109,43 @@ FRIENDS_HELPER_LICENSES := ../ext/libsodium/LICENSE=libsodium ../ext/cjson/LICEN
 	../ext/plog/LICENSE=plog ../ext/mbedtls/LICENSE=mbedtls ../ext/miniupnpc/LICENSE=miniupnpc
 # The icon notification banners show beside "Shenzhen Friends" (CFBundleIconFile), made from AppIcon.svg.
 FRIENDS_HELPER_ICON := $(FRIENDS_HELPER_DIR)/AppIcon.icns
-$(FRIENDS_HELPER_BUNDLE_STAMP): $(FRIENDS_HELPER_EXE) $(FRIENDS_HELPER_DIR)/Info.plist $(FRIENDS_HELPER_DIR)/helper.mk \
-		$(FRIENDS_HELPER_ICON) \
+# The bundle around an executable, in $(1) from $(2): what both helpers' bundles are made of (rust-bundle.mk calls it
+# too), so the apps see the same identifier, keys, icon, licences, resources and signature whichever runs inside.
+# $(3): more licences, as FRIENDS_HELPER_LICENSES lists them (the Rust helper's crates).
+define friends_helper_assemble
+rm -rf "$(1)"
+mkdir -p "$(1)/Contents/MacOS" "$(1)/Contents/Resources/Licenses"
+cp "$(FRIENDS_HELPER_DIR)/Info.plist" "$(1)/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(FRIENDS_HELPER_SHORT_VERSION)" "$(1)/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(FRIENDS_HELPER_BUILD_NUMBER)" "$(1)/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :SZFriendsBuildNumber $(FRIENDS_HELPER_BUILD_NUMBER)" "$(1)/Contents/Info.plist"
+plutil -lint -s "$(1)/Contents/Info.plist"
+cp "$(2)" "$(1)/Contents/MacOS/$(FRIENDS_HELPER_APP_NAME)"
+cp "$(FRIENDS_HELPER_ICON)" "$(1)/Contents/Resources/AppIcon.icns"
+@for entry in $(FRIENDS_HELPER_LICENSES) $(3); do \
+	echo "cp $${entry%%=*} Licenses/$${entry#*=}.txt"; \
+	cp "$${entry%%=*}" "$(1)/Contents/Resources/Licenses/$${entry#*=}.txt" || exit 1; \
+done
+@for entry in $(FRIENDS_HELPER_BUNDLE_RESOURCES); do \
+	source=$${entry%%=*}; destination=$${entry#*=}; \
+	[ "$$destination" = "$$entry" ] && destination=$$(basename "$$source"); \
+	mkdir -p "$$(dirname "$(1)/Contents/Resources/$$destination")"; \
+	echo "cp -R $$source Resources/$$destination"; \
+	cp -R "$$source" "$(1)/Contents/Resources/$$destination" || exit 1; \
+done
+xattr -cr "$(1)"
+@if [ "$(FRIENDS_HELPER_SIGN_IDENTITY)" = "-" ]; then \
+	echo 'codesign --force --sign - "$(1)"'; codesign --force --sign - "$(1)"; \
+else \
+	codesign --force --timestamp --options runtime --sign "$(FRIENDS_HELPER_SIGN_IDENTITY)" "$(1)"; \
+fi
+endef
+
+$(FRIENDS_HELPER_OBJC_STAMP): $(FRIENDS_HELPER_EXE) $(FRIENDS_HELPER_DIR)/Info.plist $(FRIENDS_HELPER_DIR)/helper.mk \
+		$(FRIENDS_HELPER_ICON) $(FRIENDS_HELPER_IMPL_STAMP) \
 		$(foreach license,$(FRIENDS_HELPER_LICENSES),$(firstword $(subst =, ,$(license)))) \
 		$$(FRIENDS_HELPER_RESOURCE_SOURCES)
-	rm -rf "$(FRIENDS_HELPER_APP)"
-	mkdir -p "$(FRIENDS_HELPER_APP)/Contents/MacOS" "$(FRIENDS_HELPER_APP)/Contents/Resources/Licenses"
-	cp "$(FRIENDS_HELPER_DIR)/Info.plist" $(FRIENDS_HELPER_PLIST)
-	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(FRIENDS_HELPER_SHORT_VERSION)" $(FRIENDS_HELPER_PLIST)
-	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(FRIENDS_HELPER_BUILD_NUMBER)" $(FRIENDS_HELPER_PLIST)
-	/usr/libexec/PlistBuddy -c "Set :SZFriendsBuildNumber $(FRIENDS_HELPER_BUILD_NUMBER)" $(FRIENDS_HELPER_PLIST)
-	plutil -lint -s $(FRIENDS_HELPER_PLIST)
-	cp "$(FRIENDS_HELPER_EXE)" "$(FRIENDS_HELPER_APP)/Contents/MacOS/$(FRIENDS_HELPER_APP_NAME)"
-	cp "$(FRIENDS_HELPER_ICON)" "$(FRIENDS_HELPER_APP)/Contents/Resources/AppIcon.icns"
-	@for entry in $(FRIENDS_HELPER_LICENSES); do \
-		echo "cp $${entry%%=*} Licenses/$${entry#*=}.txt"; \
-		cp "$${entry%%=*}" "$(FRIENDS_HELPER_APP)/Contents/Resources/Licenses/$${entry#*=}.txt" || exit 1; \
-	done
-	@for entry in $(FRIENDS_HELPER_BUNDLE_RESOURCES); do \
-		source=$${entry%%=*}; destination=$${entry#*=}; \
-		[ "$$destination" = "$$entry" ] && destination=$$(basename "$$source"); \
-		mkdir -p "$$(dirname "$(FRIENDS_HELPER_APP)/Contents/Resources/$$destination")"; \
-		echo "cp -R $$source Resources/$$destination"; \
-		cp -R "$$source" "$(FRIENDS_HELPER_APP)/Contents/Resources/$$destination" || exit 1; \
-	done
-	xattr -cr "$(FRIENDS_HELPER_APP)"
-	@if [ "$(FRIENDS_HELPER_SIGN_IDENTITY)" = "-" ]; then \
-		echo 'codesign --force --sign - "$(FRIENDS_HELPER_APP)"'; codesign --force --sign - "$(FRIENDS_HELPER_APP)"; \
-	else \
-		codesign --force --timestamp --options runtime --sign "$(FRIENDS_HELPER_SIGN_IDENTITY)" "$(FRIENDS_HELPER_APP)"; \
-	fi
+	$(call friends_helper_assemble,$(FRIENDS_HELPER_APP),$(FRIENDS_HELPER_EXE))
 	@touch "$@"
 
 .PHONY: friends-helper-bundle friends-helper-check

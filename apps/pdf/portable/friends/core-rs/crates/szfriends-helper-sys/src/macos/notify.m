@@ -229,25 +229,79 @@ static BOOL OpenWith(NSURL *url, NSURL *appURL) {
     return LSOpenFromURLSpec(&spec, NULL) == noErr;
 }
 
+static void OpenNow(NSString *link, NSString *appPath) {
+    @autoreleasepool {
+        NSURL *target = [NSURL URLWithString:link];
+        if (target == nil) return;
+        BOOL isApp = NO;
+        if (appPath.length && [[NSFileManager defaultManager] fileExistsAtPath:appPath isDirectory:&isApp] && isApp &&
+            OpenWith(target, [NSURL fileURLWithPath:appPath isDirectory:YES])) {
+            return;
+        }
+        if (OpenWith(target, nil)) return;
+        NSURLComponents *fallback = [NSURLComponents componentsWithURL:target resolvingAgainstBaseURL:NO];
+        if ([fallback.scheme isEqualToString:@"shenzhenpdf"]) return;
+        fallback.scheme = @"shenzhenpdf";
+        if (fallback.URL != nil) OpenWith(fallback.URL, nil);
+    }
+}
+
 void szf_mac_notify_open(const char *url, const char *app_path) {
     NSString *link = url ? @(url) : nil;
     NSString *appPath = app_path ? @(app_path) : nil;
     if (link == nil) return;
     // LaunchServices may take a moment to launch the app: never on the service's thread.
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        @autoreleasepool {
-            NSURL *target = [NSURL URLWithString:link];
-            if (target == nil) return;
-            BOOL isApp = NO;
-            if (appPath.length && [[NSFileManager defaultManager] fileExistsAtPath:appPath isDirectory:&isApp] &&
-                isApp && OpenWith(target, [NSURL fileURLWithPath:appPath isDirectory:YES])) {
-                return;
-            }
-            if (OpenWith(target, nil)) return;
-            NSURLComponents *fallback = [NSURLComponents componentsWithURL:target resolvingAgainstBaseURL:NO];
-            if ([fallback.scheme isEqualToString:@"shenzhenpdf"]) return;
-            fallback.scheme = @"shenzhenpdf";
-            if (fallback.URL != nil) OpenWith(fallback.URL, nil);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ OpenNow(link, appPath); });
+}
+
+void szf_mac_notify_open_now(const char *url, const char *app_path) {
+    if (url == NULL) return;
+    OpenNow(@(url), app_path ? @(app_path) : nil);
+}
+
+// The response that launched a helper which then found another helper serving (SZFriendsNotifyForwarder).
+@interface SZFMacLaunchForwarder : NSObject <UNUserNotificationCenterDelegate>
+@property(atomic) BOOL answered;
+@property(atomic, copy) NSString *action;
+@property(atomic, copy) NSString *text;
+@property(atomic, copy) NSString *request;
+@end
+
+@implementation SZFMacLaunchForwarder
+
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+    didReceiveNotificationResponse:(UNNotificationResponse *)response
+             withCompletionHandler:(void (^)(void))completionHandler {
+    (void)center;
+    if ([response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
+        self.action = @"open";
+    } else if ([response.actionIdentifier isEqualToString:ReplyAction] &&
+               [response isKindOfClass:[UNTextInputNotificationResponse class]]) {
+        self.action = @"reply";
+        self.text = ((UNTextInputNotificationResponse *)response).userText;
+    }
+    id request = response.notification.request.content.userInfo[@"request"];
+    if ([request isKindOfClass:[NSString class]]) self.request = request;
+    self.answered = YES;
+    completionHandler();
+}
+
+@end
+
+int szf_mac_notify_launch_response(double seconds, szf_mac_notify_launch_fn fn, void *context) {
+    @autoreleasepool {
+        if (NSBundle.mainBundle.bundleIdentifier.length == 0 || fn == NULL) return 0;
+        SZFMacLaunchForwarder *forwarder = [[SZFMacLaunchForwarder alloc] init];
+        UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+        center.delegate = forwarder;
+        // The response that launched this process comes within moments of launch, if one did.
+        CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + seconds;
+        while (!forwarder.answered && CFAbsoluteTimeGetCurrent() < deadline) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
         }
-    });
+        center.delegate = nil;
+        if (!forwarder.answered || forwarder.action == nil) return 0;
+        fn(context, forwarder.action.UTF8String, forwarder.text.UTF8String, forwarder.request.UTF8String);
+        return 1;
+    }
 }

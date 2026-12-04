@@ -13,6 +13,7 @@
 //! - [`notify`]: system notifications (UserNotifications) for a bundled helper (notify.m).
 //! - [`user_temp_dir`], [`home_directory`]: `confstr(_CS_DARWIN_USER_TEMP_DIR)` and the user's home from the password
 //!   database.
+//! - [`own_executable_path`]: this process's executable as the kernel names it now (`proc_pidpath`).
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::os::fd::{AsRawFd, BorrowedFd};
@@ -273,6 +274,20 @@ pub mod events {
     pub fn watch_network(callback: impl Fn(Event) + Send + Sync + 'static) -> std::io::Result<Watch> {
         watch(Box::new(callback), ffi::szf_mac_network_watch, ffi::szf_mac_network_unwatch)
     }
+}
+
+/// This process's executable as the kernel names it now (`proc_pidpath`), which follows the file through renames
+/// (an updater moving the old app aside) and fails with `NotFound` once the file has no name left (deleted).
+pub fn own_executable_path() -> std::io::Result<PathBuf> {
+    let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: proc_pidpath writes at most buffer.len() bytes into the buffer we own and returns how many.
+    let length = unsafe { libc::proc_pidpath(libc::getpid(), buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    if length <= 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    buffer.truncate(length as usize);
+    use std::os::unix::ffi::OsStringExt;
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(buffer)))
 }
 
 /// The user's temporary directory (`confstr(_CS_DARWIN_USER_TEMP_DIR)`), where the socket falls back to when the

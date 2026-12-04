@@ -252,8 +252,35 @@ impl Store {
         };
         match recorded {
             Some(key) => Ok(StoreIdentity::Recorded(key)),
-            None => Err(StoreError::IdentityMismatch),
+            // The Objective-C Mac helper's store records no identity (ADR 0028 stage 1d): the key store's is taken
+            // and recorded once the store opens. Its history is counted read-write, as above, creating nothing.
+            None => {
+                let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+                let conn =
+                    Connection::open_with_flags(&path, flags).map_err(|e| StoreError::OpenFailed(e.to_string()))?;
+                Ok(StoreIdentity::Unrecorded { holds_history: Self::holds_history(&conn)? })
+            }
         }
+    }
+
+    /// Whether a store has people (friends and requests), messages or this person's other devices in it.
+    fn holds_history(conn: &Connection) -> Result<bool> {
+        for table in ["friends", "messages", "device_chains"] {
+            let exists: i64 = conn.query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [table],
+                |r| r.get(0),
+            )?;
+            if exists == 0 {
+                continue;
+            }
+            let rows: i64 =
+                conn.query_row(&format!("SELECT count(*) FROM (SELECT 1 FROM {table} LIMIT 1)"), [], |r| r.get(0))?;
+            if rows > 0 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn read_identity(conn: &Connection) -> Result<Option<[u8; 32]>> {

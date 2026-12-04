@@ -14,13 +14,16 @@
 #
 # The sub-makes get the variables that shape the objects and the signing identity, and SPDF_RELEASE_MODE=0, whose
 # release overrides would otherwise force MAC_ARCH back to arm64 (they set the same floor and flags passed here).
+# This is the Objective-C helper's universal build whatever FRIENDS_HELPER_IMPL says; the Rust helper's is
+# friends-helper-rust-bundle with FRIENDS_HELPER_RUST_ARCHS="arm64 x86_64" (rust-bundle.mk).
 
 FRIENDS_UNIVERSAL_BUILD = $(abspath $(BUILD))/friends/universal
 FRIENDS_UNIVERSAL_ARCHS := arm64 x86_64
 FRIENDS_UNIVERSAL_EXE = $(FRIENDS_UNIVERSAL_BUILD)/szfriends-helper
 FRIENDS_UNIVERSAL_APP = $(FRIENDS_UNIVERSAL_BUILD)/$(FRIENDS_HELPER_APP_NAME).app
 friends_universal_slice = $(FRIENDS_UNIVERSAL_BUILD)/$(1)/friends/helper/szfriends-helper
-friends_universal_make = $(MAKE) --no-print-directory SPDF_RELEASE_MODE=0 BUILD="$(FRIENDS_UNIVERSAL_BUILD)/$(1)" \
+friends_universal_make = $(MAKE) --no-print-directory SPDF_RELEASE_MODE=0 FRIENDS_HELPER_IMPL=objc \
+	BUILD="$(FRIENDS_UNIVERSAL_BUILD)/$(1)" \
 	MAC_ARCH=$(1) "MACOSX_DEPLOYMENT_TARGET=$(MACOSX_DEPLOYMENT_TARGET)" "PORTABLE_OPTFLAGS=$(PORTABLE_OPTFLAGS)" \
 	"FRIENDS_HELPER_SIGN_IDENTITY=$(FRIENDS_HELPER_SIGN_IDENTITY)" \
 	"FRIENDS_HELPER_SHORT_VERSION=$(FRIENDS_HELPER_SHORT_VERSION)" \

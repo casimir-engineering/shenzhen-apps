@@ -208,7 +208,10 @@ impl Service {
         let (identity, _) = manager.load_or_create(recorded).map_err(|e| StartError::Identity(format!("{e:?}")))?;
         let options = szfriends_core::store::StoreOptions { received: Some(received), ..Default::default() };
         let mut store = Store::open_with(state_dir, options).map_err(|e| StartError::Store(e.to_string()))?;
-        if recorded == StoreIdentity::NoStore {
+        if matches!(recorded, StoreIdentity::NoStore | StoreIdentity::Unrecorded { .. }) {
+            if let StoreIdentity::Unrecorded { holds_history } = recorded {
+                log!("store made without an identity record (holds history: {holds_history}): recording this key");
+            }
             store.record_identity(&identity.public_key()).map_err(|e| StartError::Store(e.to_string()))?;
         }
         let service = Self::run(identity, store);

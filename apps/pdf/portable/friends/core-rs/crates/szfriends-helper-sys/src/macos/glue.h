@@ -157,7 +157,15 @@ void szf_mac_notify_ask(void);
 /* The request as notify::Request::to_json gives it. */
 void szf_mac_notify_post(const char *request_json);
 void szf_mac_notify_withdraw(const char *thread);
-/* The app at `app_path` (or NULL) on `url`, else the scheme's app, else ShenzhenPDF's scheme. */
+/* The app at `app_path` (or NULL) on `url`, else the scheme's app, else ShenzhenPDF's scheme: on a queue of its own,
+ * so the caller never waits for LaunchServices. open_now does the same before it returns (a process about to exit). */
 void szf_mac_notify_open(const char *url, const char *app_path);
+void szf_mac_notify_open_now(const char *url, const char *app_path);
+/* For a helper macOS launched for a click or a reply while another helper serves (as
+ * SZFriendsNotifyForwardLaunchResponse): waits up to `seconds` on this thread's run loop for the response that launched this process, then calls `fn` once
+ * with "open" or "reply", the reply's text (or NULL) and the notification's request JSON as posted (or NULL). Returns
+ * 1 when a response came, 0 otherwise (none, or no bundle). Never call it in a process that started the poster. */
+typedef void (*szf_mac_notify_launch_fn)(void *context, const char *action, const char *text, const char *request_json);
+int szf_mac_notify_launch_response(double seconds, szf_mac_notify_launch_fn fn, void *context);
 
 #endif
