@@ -81,6 +81,15 @@ pub enum RouteMethod {
 /// Whether a carried Internet or relay route goes through a VPN (ADR 0027 rule 7): the planner's own type.
 pub use crate::routes::RouteVpn;
 
+/// The routes that moved file bytes with a person or device in the last moments (the helper's route meter, PROTOCOL.md
+/// § Shared objects, Route, moving), and which way: only these icons are drawn in their routes' colours.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RouteMoving {
+    pub methods: Vec<RouteMethod>,
+    pub sending: bool,
+    pub receiving: bool,
+}
+
 /// `SZFriendsAdapterState`: one discovery method's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AdapterState {
@@ -201,6 +210,8 @@ pub struct PersonFacts {
     pub carried: Vec<RouteMethod>,
     /// Whether the carried Internet or relay route goes through a VPN; None when it does not or none is carried.
     pub vpn: Option<RouteVpn>,
+    /// The routes moving file bytes with them now; empty while nothing moves.
+    pub moving: RouteMoving,
 }
 
 impl Default for PersonFacts {
@@ -237,6 +248,7 @@ impl Default for PersonFacts {
             found_methods: Vec::new(),
             carried: Vec::new(),
             vpn: None,
+            moving: RouteMoving::default(),
         }
     }
 }

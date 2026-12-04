@@ -382,7 +382,7 @@ static GtkWidget *status_new(const SZFriendsGtkConversationItem *item) {
     SZFriendsGtkGlyphKind kind = szfriends_gtk_route_glyph(route->kind, route->method);
     GtkWidget *glyph = szfriends_gtk_glyph_new(kind, 11);
     gtk_widget_set_valign(glyph, GTK_ALIGN_CENTER);
-    gtk_widget_add_css_class(glyph, css_class);
+    gtk_widget_add_css_class(glyph, szfriends_gtk_route_icon_class(route)); /* coloured only while it moves data */
     gtk_widget_set_visible(glyph, kind != SZFRIENDS_GTK_GLYPH_NONE);
     GtkWidget *words = gtk_label_new(route->label);
     gtk_widget_add_css_class(words, css_class);

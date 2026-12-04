@@ -64,6 +64,10 @@ extern const NSTimeInterval SZFriendsNearbyConnectingTimeout;
 @property(nonatomic) BOOL reconsiderScheduled;
 @property(nonatomic) CFAbsoluteTime lastProgressChange;
 @property(nonatomic) BOOL progressChangeScheduled;
+// The sessions moving file bytes when the views last heard (SZFriendsRouteMeter -movingSessionsAt:), looked at again
+// every half second while any moves: the route icons are coloured while they move and turn grey once they stop.
+@property(nonatomic, copy, nullable) NSArray<NSString *> *movingShown;
+@property(nonatomic) BOOL movingCheckScheduled;
 // Makes our previews and the local ones of received files (+Thumbnails); created on first use, so a helper that never
 // sends or receives a file starts no QuickLook work.
 @property(nonatomic, strong, nullable) SZFriendsThumbnailMaker *thumbnailMaker;
@@ -171,6 +175,8 @@ BOOL SZFriendsNearbyDialIsPointless(SZFriendsRouteMethod live, SZFriendsRouteMet
 - (void)link:(SZFriendsPeerLink *)link receivedStatus:(NSData *)status;
 // The plan last evaluated for a race name (a conversation, or "dev-" and one of our devices' keys); nil for none.
 - (nullable id)routesPlanForName:(NSString *)name;
+// The pair a session belongs to: a friend's conversation, or "dev-" and the key of one of our devices; nil for none.
+- (nullable NSString *)routesNameOfLink:(SZFriendsPeerLink *)link;
 @end
 
 // helper.log's account of reaching friends and moving files (+Trace): friends by conversation ID prefix, never a

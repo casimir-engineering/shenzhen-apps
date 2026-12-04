@@ -121,6 +121,11 @@ JsonObject *szfg_route_carried_vpn(const char *label) {
     json_array_add_string_element(carried, "internet");
     json_array_add_string_element(carried, "bluetooth");
     json_object_set_array_member(route, "carried", carried);
+    /* Both moving data now, so both are drawn in their colours (a route connected and idle is grey). */
+    JsonArray *moving = json_array_new();
+    json_array_add_string_element(moving, "internet");
+    json_array_add_string_element(moving, "bluetooth");
+    json_object_set_array_member(route, "moving", moving);
     json_object_set_boolean_member(vpn, "ours", FALSE);
     json_object_set_boolean_member(vpn, "theirs", TRUE);
     json_object_set_object_member(route, "vpn", vpn);

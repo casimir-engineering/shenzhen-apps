@@ -53,8 +53,8 @@ void szfriends_gtk_row_refresh(SZFriendsGtkRow *row) {
     gboolean seen = row->n_list_found && !look.waiting_pill && look.right == SZFRIENDS_GTK_ROW_RIGHT_TIME;
     gboolean found_only = seen && !live;
     gboolean route_shown = look.route_icon && !found_only;
-    /* The routes carrying data now, when the helper says them: one icon each in that route's colour, the one going
-     * through a VPN with its shield, in place of the route's one icon. */
+    /* The routes connected now, when the helper says them: one icon each, in that route's colour only while it moves
+     * data (grey otherwise), the one going through a VPN with its shield, in place of the route's one icon. */
     gboolean carrying = route_shown && live && row->n_carried > 0;
     szfriends_gtk_glyphs_show_carried(row->route_carried, G_N_ELEMENTS(row->route_carried), row->carried,
                                       carrying ? row->n_carried : 0, row->carried_shield);
@@ -65,9 +65,6 @@ void szfriends_gtk_row_refresh(SZFriendsGtkRow *row) {
             if (row->carried[j].glyph == row->list_found[i]) shown_already = TRUE;
         gboolean show = i < row->n_list_found && (found_only || (seen && route_shown && live && !shown_already));
         if (show) szfriends_gtk_glyph_set_kind(row->route_found[i], row->list_found[i]);
-        /* Beside routes carrying data, a way it is only seen nearby is not in a route's colour, which says it carries. */
-        if (carrying) gtk_widget_add_css_class(row->route_found[i], "szfriends-found-quiet");
-        else gtk_widget_remove_css_class(row->route_found[i], "szfriends-found-quiet");
         gtk_widget_set_visible(row->route_found[i], show);
         extras += show;
     }
@@ -166,7 +163,7 @@ void szfriends_gtk_row_set_list_row(GtkWidget *widget, const SZFriendsGtkListRow
     set_found(row, list_row->found, TRUE);
     gtk_label_set_text(GTK_LABEL(row->time), list_row->time_label);
     gtk_label_set_text(GTK_LABEL(row->pill), list_row->waiting ? list_row->waiting->label : "");
-    replace(&row->route_label, list_row->route.label);
+    replace(&row->route_label, szfriends_gtk_route_tip(&list_row->route)); /* what moves now, else the route */
     row->n_carried = szfriends_gtk_carried_glyphs(&list_row->route, row->carried, &row->carried_shield);
     gtk_widget_set_tooltip_text(row->check, list_row->id_confirmed ? list_row->id_confirmed_label : NULL);
     szfriends_gtk_row_actions_apply(row->actions, list_row->actions, list_row->n_actions);

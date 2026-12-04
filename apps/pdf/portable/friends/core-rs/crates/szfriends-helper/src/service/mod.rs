@@ -395,6 +395,9 @@ pub(crate) struct State {
     /// every view's snapshot after each one took most of a phone core (LAN copies held near 15 MB/s), so they are
     /// brought up to date at most every VIEWS_EVERY while a copy moves.
     pub views_at: Option<std::time::Instant>,
+    /// The sessions moving file bytes when the views last heard (the route meter's): the route icons are coloured
+    /// while they move, and turn grey once they stop, without waiting for another change.
+    pub moving_shown: Vec<(u64, usize)>,
     /// Answered once the thread has closed the store (shutdown).
     stopped: Option<Sender<()>>,
 }
@@ -453,6 +456,11 @@ fn run(mut state: State, inbox: Receiver<Input>) {
             state.tick();
         }
         state.service_sessions();
+        let moving_now = state.meter.borrow().moving_sessions(szfriends_core::session::monotonic_now().as_secs_f64());
+        if moving_now != state.moving_shown {
+            state.moving_shown = moving_now;
+            state.changed();
+        }
         state.look_at_shown_files();
         state.notify_pass(state.dirty);
         // Only while a copy moves; otherwise every change shows at once. (The 40 s stall once blamed on the throttle

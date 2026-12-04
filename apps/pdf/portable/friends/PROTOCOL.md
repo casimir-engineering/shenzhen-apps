@@ -856,18 +856,31 @@ The new computer's side of joining a person's existing profile, with the helper 
   `internet`, a server for `relay`), by `kind` when `method` is `null` or unknown to them (`local` the waves, `online`
   the globe), the globe in the offline colour for `connecting`, a hollow dot crossed out for `offline` and nothing for
   `none` or a kind they do not know, with `label` as its tooltip; both views draw the same shapes.
-- **Route, carried and VPN** ([ADR 0027](docs/adr/0027-route-planner.md) § 4). Two optional keys that older views
-  ignore, sent only on a live route (`local` or `online`):
-  - `carried`: the methods carrying data now, the session's first, then its lanes' (§ Fast transfers, Lanes), each
-    once (`["internet", "bluetooth"]`); absent or empty when nothing says. Views draw one icon per method, in that
-    order and in the route's colour (the colours of § Fast transfers, Progress by route: the network green, direct
-    Wi-Fi teal, Internet purple, Bluetooth amber, the relay blue; never grey or red, which say "not working"), on the
+- **Route, carried and VPN** ([ADR 0027](docs/adr/0027-route-planner.md) § 4). Optional keys that older
+  views ignore, sent only on a live route (`local` or `online`):
+  - `carried`: the methods the session and its lanes are up on now (the route planner's, rule 7), the session's
+    first, then its lanes' (§ Fast transfers, Lanes), each once (`["internet", "bluetooth"]`), and any method in
+    `moving` after them; absent or empty when nothing says. Views draw one icon per method, in that order, on the
     right of a friend's row, of the You row and of a row of Your computers, then the found methods (§ Views, `nearby`)
     not already shown, as before; in the conversation header (a friend's and You's) they stand after `subtitle`, on
     its right. Without `carried`, views draw the route's one icon, in the header also after `subtitle`.
+  - `moving`: the methods that moved file bytes (PART and CHUNK data, either way) with the person or device in the
+    last 1.5 s, as the helper's route meter counts them (`service/transfer/SZFriendsRouteMeter.m`,
+    `szfriends-core/src/transfer/meter.rs`), in the order `lan`, `p2p_wifi`, `internet`, `bluetooth`, `relay`;
+    absent while nothing moves. **One rule on every view: an icon is drawn in its route's colour (the colours of
+    § Fast transfers, Progress by route: the network green, direct Wi-Fi teal, Internet purple, Bluetooth amber, the
+    relay blue) only while its method is in `moving`; every other route icon (connected, seen nearby, found) is drawn
+    in the secondary text colour, and a route that is not up in the offline colour.** Connected is not moving: with
+    no transfer every icon is grey. Helpers republish when the set changes, so an icon turns grey within 2 s of the
+    last bytes.
+  - `moving_label`: with `moving`, what moves in words, the icons' tooltip then instead of `label`: "Sending over
+    Bluetooth", "Receiving on your network and over Bluetooth", "Sending and receiving over the Internet"; the You
+    route names each computer ("Mac mini · Sending over Bluetooth", one per line). Rows and headers read it aloud after
+    the route's words ("nearby, over Bluetooth, sending over Bluetooth").
   - `vpn`: `null`, or `{"ours": bool, "theirs": bool}` when an Internet or relay route in `carried` goes through this
     device's VPN (`ours`) or the other side's (`theirs`). Views draw a small filled shield at the lower right of that
-    route's icon, knocked out of the icon so it reads over the globe, when either is true; the route's `label`, which
+    route's icon, knocked out of the icon so it reads over the globe, in the icon's colour (grey unless that route is
+    `moving`), when either is true; the route's `label`, which
     is the icon's tooltip and is read aloud with the row and header, already says it: "Online, direct, through your
     VPN", "Online, direct, through Mei’s VPN", "Online, direct, through your VPN and Mei’s", "Online, through the
     Friends relay and your VPN"; and with lanes or ways nearby too, "Online, direct, through your VPN, and nearby over
@@ -1922,11 +1935,14 @@ path: string when kind=image
 kind: enum(local,online,connecting,offline,none)
 method: enum(lan,p2p_wifi,bluetooth,internet,relay)|null
 label: string|null
-carried?: array              # ADR 0027: the methods carrying data now, the session's first, then its lanes'
+carried?: array              # ADR 0027: the methods up now, the session's first, then its lanes', then `moving`'s
 carried[]: enum(lan,p2p_wifi,bluetooth,internet,relay)
 vpn?: object|null            # an Internet or relay route in `carried` through this side's VPN or the other side's
 vpn.ours: bool
 vpn.theirs: bool
+moving?: array               # the methods that moved file bytes in the last 1.5 s: the only icons in their colours
+moving[]: enum(lan,p2p_wifi,bluetooth,internet,relay)
+moving_label?: string        # "Sending over Bluetooth": the icons' tooltip while `moving` has any
 ```
 
 ```schema type.action

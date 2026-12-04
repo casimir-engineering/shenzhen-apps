@@ -1,5 +1,6 @@
 // What the views show of a friend's or own device's routes (ADR 0027 § 4, PROTOCOL.md § Shared objects, Route
-// `carried` and `vpn`), from the route planner's latest plan for them (+Routes). Read on the helper's queue.
+// `carried`, `vpn` and `moving`), from the route planner's latest plan for them (+Routes) and the route meter's
+// sessions moving file bytes now (SZFriendsRouteMeter). Read on the helper's queue.
 
 #import <Foundation/Foundation.h>
 
@@ -14,6 +15,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL hasVPN;
 @property(nonatomic, readonly) BOOL vpnOurs;
 @property(nonatomic, readonly) BOOL vpnTheirs;
+// The routes that moved file bytes with them in the last moments, and which way: only these icons are coloured.
+@property(nonatomic, copy, nullable) NSArray<NSNumber *> *moving;
+@property(nonatomic) BOOL movingSending;
+@property(nonatomic) BOOL movingReceiving;
 - (instancetype)initWithCarried:(NSArray<NSNumber *> *)carried
                          hasVPN:(BOOL)hasVPN
                         vpnOurs:(BOOL)vpnOurs

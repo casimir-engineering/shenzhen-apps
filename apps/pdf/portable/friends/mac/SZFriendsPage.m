@@ -58,7 +58,7 @@ const CGFloat SZFriendsHeaderHeight = 48;
 @end
 
 // The route icon after the route line, on its right as rows show it: 11 pt, 4 pt from the words. With `carried` (ADR
-// 0027), one per method carrying data now, 2 pt apart, in the routes' colours.
+// 0027), one per method connected now, 2 pt apart, each in its route's colour only while it moves data.
 static const CGFloat SZFHeaderRouteIcon = 11, SZFHeaderRouteGap = 4, SZFHeaderCarriedGap = 2;
 
 @implementation SZFriendsHeaderTitleButton
@@ -87,7 +87,7 @@ static const CGFloat SZFHeaderRouteIcon = 11, SZFHeaderRouteGap = 4, SZFHeaderCa
 
 - (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)point userData:(void *)data {
     (void)view, (void)tag, (void)point, (void)data;
-    return SZFStr(self.route, @"label") ?: @"";
+    return SZFriendsRouteTip(self.route) ?: @"";
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
@@ -141,9 +141,11 @@ static const CGFloat SZFHeaderRouteIcon = 11, SZFHeaderRouteGap = 4, SZFHeaderCa
                                     y + titleHeight + floor((subtitleHeight - SZFHeaderRouteIcon) / 2),
                                     icon - SZFHeaderRouteGap, SZFHeaderRouteIcon);
         if (SZFriendsCarriedGlyphs(self.route).count)
-            SZFriendsDrawCarriedIcons(self.route, _routeIconRect.origin, SZFHeaderRouteIcon, SZFHeaderCarriedGap);
+            SZFriendsDrawCarriedIcons(self.route, _routeIconRect.origin, SZFHeaderRouteIcon, SZFHeaderCarriedGap,
+                                      appearance);
         else
-            SZFriendsDrawRouteIcon(SZFriendsRouteGlyph(self.route), _routeIconRect, subtitleColor);
+            SZFriendsDrawRouteIcon(SZFriendsRouteGlyph(self.route), _routeIconRect,
+                                   SZFriendsRouteIconColor(appearance, self.route, SZFriendsRouteGlyph(self.route)));
     }
 }
 

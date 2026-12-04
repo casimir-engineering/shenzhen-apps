@@ -150,6 +150,15 @@ pub(super) const CORE: &[(&str, &str)] = &[
     ("route.way.bluetooth", "over Bluetooth"),
     ("route.nearby.ways", "Nearby, {ways}"),
     ("route.online.nearby", "{route}, and nearby {ways}"),
+    // What moves now, in the tooltip of the icons drawn in their colours (only routes that moved file bytes in the
+    // last moments): "Sending over Bluetooth", "Receiving on your network and over Bluetooth".
+    ("route.way.internet", "over the Internet"),
+    ("route.way.relay", "through the Friends relay"),
+    ("route.moving.sending", "Sending {ways}"),
+    ("route.moving.receiving", "Receiving {ways}"),
+    ("route.moving.both", "Sending and receiving {ways}"),
+    // Read aloud after the route's words: "nearby, over Bluetooth, sending over Bluetooth".
+    ("route.moving.spoken", "{route}, {moving}"),
     ("route.online", "Online"),
     // A session straight to the friend's Mac over the Internet, or through the relay when nothing direct works.
     ("route.internet", "Online, direct"),

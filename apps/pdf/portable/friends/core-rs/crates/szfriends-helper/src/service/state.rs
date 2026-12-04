@@ -105,6 +105,7 @@ impl State {
             shown_files: Default::default(),
             dirty: false,
             views_at: None,
+            moving_shown: Vec::new(),
             stopped: None,
         }
     }

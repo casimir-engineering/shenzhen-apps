@@ -55,12 +55,12 @@ impl SnapshotBuilder {
         let moving = matches!(item.state(), TransferState::Sending | TransferState::Receiving);
         let done = if moving { item.bytes_done } else { (fraction * size as f64).round() as u64 }.min(size);
 
-        // What carried it: the helper's counts, or else the one route the transfer is on.
+        // What carried it: the helper's counts, or else the one route the transfer is on. Only the counts say a route
+        // is in use (drawn in its colour): a route that moved nothing yet stays grey.
         let mut carried: Vec<(RouteMethod, u64)> = item.route_bytes.clone();
         let mut active: Vec<RouteMethod> = item.active_routes.clone();
         if carried.is_empty() && item.transfer_route != RouteMethod::None {
             carried.push((item.transfer_route, 1));
-            active = vec![item.transfer_route];
         }
         if finishing {
             active.clear();

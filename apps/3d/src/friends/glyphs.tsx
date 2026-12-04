@@ -208,29 +208,48 @@ export function routeGlyph(route: Route | null | undefined): GlyphName | null {
 }
 const ROUTE_GLYPHS: GlyphName[] = ["lan", "p2p_wifi", "bluetooth", "internet", "relay"];
 
-/** One route icon as drawn: its glyph, the route's colour when it carries data, the VPN shield. */
+/** One route icon as drawn: its glyph, the route's colour while it moves data (grey otherwise), the VPN shield. */
 export type RouteMark = { name: GlyphName; color?: string; shield?: boolean };
 
-/**
- * The methods carrying data now (PROTOCOL.md § Shared objects, Route, carried and VPN), the session's first, each
- * once; only on a live route, and only those this view draws.
- */
-export function carriedMethods(route: Route | null | undefined): GlyphName[] {
+function liveMethods(route: Route | null | undefined, methods: string[] | undefined): GlyphName[] {
   if (!route || (route.kind !== "local" && route.kind !== "online")) return [];
   const names: GlyphName[] = [];
-  for (const method of route.carried ?? [])
+  for (const method of methods ?? [])
     if (ROUTE_GLYPHS.includes(method as GlyphName) && !names.includes(method as GlyphName))
       names.push(method as GlyphName);
   return names;
 }
 
-/** Each carried method in its route colour, the first Internet or relay one with the shield when a VPN is on it. */
+/**
+ * The methods connected now (PROTOCOL.md § Shared objects, Route, carried and VPN), the session's first, each once;
+ * only on a live route, and only those this view draws.
+ */
+export function carriedMethods(route: Route | null | undefined): GlyphName[] {
+  return liveMethods(route, route?.carried);
+}
+
+/** The methods that moved file bytes in the last moments (Route, `moving`): the only icons drawn in their colours. */
+export function movingMethods(route: Route | null | undefined): GlyphName[] {
+  return liveMethods(route, route?.moving);
+}
+
+/** The route icons' tooltip and spoken words: what moves now ("Sending over Bluetooth") while something does. */
+export function routeTip(route: Route | null | undefined): string | null {
+  if (route?.moving_label && movingMethods(route).length) return route.moving_label;
+  return route?.label ?? null;
+}
+
+/**
+ * Each carried method, in its route colour only while it moves data (grey otherwise), the first Internet or relay one
+ * with the shield when a VPN is on it.
+ */
 export function carriedMarks(route: Route | null | undefined): RouteMark[] {
   let shieldLeft = Boolean(route?.vpn && (route.vpn.ours || route.vpn.theirs));
+  const moving = movingMethods(route);
   return carriedMethods(route).map((name) => {
     const shield = shieldLeft && (name === "internet" || name === "relay");
     if (shield) shieldLeft = false;
-    return { name, color: ROUTE_COLOR[name], shield };
+    return { name, color: moving.includes(name) ? ROUTE_COLOR[name] : undefined, shield };
   });
 }
 
@@ -257,16 +276,18 @@ export function RouteIcon({
   route: Route | null | undefined;
   size?: number;
 }) {
-  // What carries data now, each in its colour, where the route's one icon stood.
+  // What it is connected by now, where the route's one icon stood: each in its colour only while it moves data.
   const carried = carriedMarks(route);
+  const tip = routeTip(route);
   if (carried.length)
     return (
       <span
         className="szf-route szf-route-carried"
         data-methods={carried.map((mark) => mark.name).join(" ")}
-        title={route?.label ?? undefined}
+        data-moving={movingMethods(route).join(" ") || undefined}
+        title={tip ?? undefined}
         role="img"
-        aria-label={route?.label ?? undefined}
+        aria-label={tip ?? undefined}
       >
         <Marks marks={carried} size={size} />
       </span>
@@ -312,8 +333,8 @@ export function FoundLine({ found }: { found: Found | null | undefined }) {
  * What a friend's row in the Friends list draws under the time: the session's route icon, then each other way the
  * friend is seen nearby (`found`). Offline or still connecting while something sees them, the found icons alone:
  * a crossed circle beside them would contradict them. The tooltip gives the route's words and the found words.
- * When the route says what carries data now (`carried`), those icons come first, each in its route's colour (the
- * VPN shield on the Internet or relay one), then the found ways not already shown.
+ * When the route says what it is connected by now (`carried`), those icons come first, each in its route's colour only
+ * while it moves data (`moving`; the VPN shield on the Internet or relay one), then the found ways not already shown.
  */
 export function rowRouteIcons(
   route: Route | null | undefined,
@@ -329,7 +350,7 @@ export function rowRouteIcons(
   const carried = carriedMarks(route);
   if (carried.length) {
     const extra = seen.filter((name) => !carried.some((mark) => mark.name === name));
-    const words = [route?.label, extra.length ? found!.label : null].filter(
+    const words = [routeTip(route), extra.length ? found!.label : null].filter(
       (part): part is string => Boolean(part),
     );
     return shown(

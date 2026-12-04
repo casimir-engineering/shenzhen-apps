@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 
-use super::facts::{OnlineReach, PersonFacts, Relation, RouteKind, RouteMethod, RouteVpn};
+use super::facts::{OnlineReach, PersonFacts, Relation, RouteKind, RouteMethod, RouteMoving, RouteVpn};
 use super::shared::route_method_name;
 use super::SnapshotBuilder;
 
@@ -19,6 +19,9 @@ pub(crate) struct Carried<'a> {
     /// Whose the other side's VPN is in words: a friend's first name, or None for one of the person's own devices
     /// ("its VPN", the row naming it).
     pub first: Option<&'a str>,
+    /// The routes that moved file bytes in the last moments (the helper's route meter): the only icons drawn in their
+    /// colours, the rest grey.
+    pub moving: &'a RouteMoving,
 }
 
 impl Carried<'_> {
@@ -142,14 +145,17 @@ impl SnapshotBuilder {
         }
     }
 
-    /// `carried` and `vpn` on a live route (PROTOCOL.md § Shared objects, Route, carried and VPN): nothing when no
-    /// route carries data, so a helper that does not know leaves the route as it was.
+    /// `carried`, `vpn`, `moving` and `moving_label` on a live route (PROTOCOL.md § Shared objects, Route, carried and
+    /// VPN): nothing when no route carries data and nothing moves, so a helper that does not know leaves the route as
+    /// it was. A route moving data is always among those drawn.
     pub(crate) fn add_carried(&self, route: &mut Value, carried: &Carried) {
-        if carried.methods.is_empty() {
+        let moving: Vec<RouteMethod> =
+            carried.moving.methods.iter().copied().filter(|m| *m != RouteMethod::None).collect();
+        if carried.methods.is_empty() && moving.is_empty() {
             return;
         }
         let mut names: Vec<Value> = Vec::new();
-        for method in carried.methods.iter().filter(|m| **m != RouteMethod::None) {
+        for method in carried.methods.iter().chain(&moving).filter(|m| **m != RouteMethod::None) {
             let name = route_method_name(*method);
             if !names.contains(&name) {
                 names.push(name);
@@ -160,6 +166,49 @@ impl SnapshotBuilder {
             Some(vpn) => json!({ "ours": vpn.ours, "theirs": vpn.theirs }),
             None => Value::Null,
         };
+        if let Some(label) = self.moving_label(carried.moving) {
+            let names: Vec<Value> = moving.iter().map(|m| route_method_name(*m)).collect();
+            route["moving"] = json!(names);
+            route["moving_label"] = json!(label);
+        }
+    }
+
+    /// What moves now, in words, for the coloured icons' tooltip: "Sending over Bluetooth", "Receiving on your network
+    /// and over Bluetooth", "Sending and receiving over the Internet"; None while nothing moves.
+    pub(crate) fn moving_label(&self, moving: &RouteMoving) -> Option<String> {
+        let s = &self.strings;
+        let ways: Vec<String> = [
+            (RouteMethod::Lan, "route.way.lan"),
+            (RouteMethod::PeerToPeerWifi, "route.way.p2p_wifi"),
+            (RouteMethod::Internet, "route.way.internet"),
+            (RouteMethod::Bluetooth, "route.way.bluetooth"),
+            (RouteMethod::Relay, "route.way.relay"),
+        ]
+        .iter()
+        .filter(|(m, _)| moving.methods.contains(m))
+        .map(|(_, key)| s.text(key))
+        .collect();
+        if ways.is_empty() {
+            return None;
+        }
+        let key = match (moving.sending, moving.receiving) {
+            (true, true) => "route.moving.both",
+            (false, true) => "route.moving.receiving",
+            _ => "route.moving.sending",
+        };
+        Some(s.text_with(key, &[("ways", &s.joined_list(&ways))]))
+    }
+
+    /// A route's words read aloud, with what moves on it now after them: "nearby, over Bluetooth, sending over
+    /// Bluetooth".
+    pub(crate) fn spoken_with_moving(&self, spoken: String, moving: &RouteMoving) -> String {
+        match self.moving_label(moving) {
+            Some(label) => self.strings.text_with(
+                "route.moving.spoken",
+                &[("route", &spoken), ("moving", &self.strings.spoken_fragment(&label))],
+            ),
+            None => spoken,
+        }
     }
 
     /// The same as route_for_live_method, its words naming every other way it is seen nearby right now too, what
@@ -179,7 +228,7 @@ impl SnapshotBuilder {
 
     /// A friend's carried routes, their name for the VPN words.
     fn carried_for_person<'a>(&self, person: &'a PersonFacts, first: &'a str) -> Carried<'a> {
-        Carried { methods: &person.carried, vpn: person.vpn, first: Some(first) }
+        Carried { methods: &person.carried, vpn: person.vpn, first: Some(first), moving: &person.moving }
     }
 
     pub(crate) fn route_label_for_person(&self, person: &PersonFacts) -> Option<String> {
@@ -242,7 +291,10 @@ impl SnapshotBuilder {
         let label = self.route_label_for_person_ways(person, all_ways).filter(|l| !l.is_empty())?;
         // "connecting to Mei" inside a longer sentence: the ellipsis would read as a pause in the middle of it.
         let label = label.strip_suffix('…').unwrap_or(&label);
-        Some(self.strings.spoken_fragment(label))
+        let spoken = self.strings.spoken_fragment(label);
+        // Only a live route moves anything.
+        let live = matches!(self.shown_route(person), ShownRoute::Local | ShownRoute::Online);
+        Some(if live { self.spoken_with_moving(spoken, &person.moving) } else { spoken })
     }
 
     /// The catalog key of something outgoing still waiting to go (`family` "message.status", "preview.status" or

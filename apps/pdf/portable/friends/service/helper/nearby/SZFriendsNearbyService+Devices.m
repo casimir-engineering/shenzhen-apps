@@ -283,6 +283,9 @@ NSString *SZFriendsDeviceIDForKey(NSData *deviceKey) {
             facts.hasVPN = view.hasVPN;
             facts.vpnOurs = view.vpnOurs;
             facts.vpnTheirs = view.vpnTheirs;
+            facts.moving = view.moving;
+            facts.movingSending = view.movingSending;
+            facts.movingReceiving = view.movingReceiving;
         }
         facts.lastSeenAt = device.lastSeenAt;
         [computers addObject:facts];

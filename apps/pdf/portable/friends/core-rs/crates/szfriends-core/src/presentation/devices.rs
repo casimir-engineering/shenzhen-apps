@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 
 use super::facts::{ItemFacts, ItemKind, PersonFacts, RouteKind, RouteMethod};
 use super::routes::Carried;
+use super::shared::route_method_name;
 use super::text::{is_newline, non_empty_trimmed};
 use super::SnapshotBuilder;
 
@@ -37,6 +38,8 @@ pub struct DeviceFacts {
     /// friend's (`PersonFacts`).
     pub carried: Vec<RouteMethod>,
     pub vpn: Option<super::facts::RouteVpn>,
+    /// The routes moving file bytes with it now, as a friend's.
+    pub moving: super::facts::RouteMoving,
 }
 
 /// A file one of the person's other computers holds and this one does not have yet.
@@ -94,7 +97,7 @@ impl SnapshotBuilder {
         let live = if device.this_computer || !device.connected {
             None
         } else {
-            let carried = Carried { methods: &device.carried, vpn: device.vpn, first: None };
+            let carried = Carried { methods: &device.carried, vpn: device.vpn, first: None, moving: &device.moving };
             self.route_for_live_method_found(device.route, &device.found_methods, &carried)
         };
         live.unwrap_or_else(|| self.route_for_kind(RouteKind::None, RouteMethod::None))
@@ -109,6 +112,8 @@ impl SnapshotBuilder {
         let mut worst = RouteMethod::None;
         let mut worst_route = Value::Null;
         let (mut lines, mut said) = (Vec::new(), Vec::new());
+        // What moves with any of them now, each computer named: "Mac mini · Sending over Bluetooth".
+        let (mut moving, mut moving_lines) = (super::facts::RouteMoving::default(), Vec::new());
         for device in &facts.computers {
             let route = self.route_for_device(device);
             let Some(label) = route["label"].as_str().filter(|l| !l.is_empty()) else { continue };
@@ -117,18 +122,56 @@ impl SnapshotBuilder {
                 worst_route = route.clone();
             }
             lines.push(s.text_with("you.route.device", &[("device", &device.name), ("route", label)]));
-            let spoken = s.spoken_fragment(label);
+            let spoken = self.spoken_with_moving(s.spoken_fragment(label), &device.moving);
             said.push(s.text_with("you.route.spoken", &[("device", &device.name), ("route", &spoken)]));
+            if let Some(words) = route["moving_label"].as_str() {
+                moving_lines.push(s.text_with("you.route.device", &[("device", &device.name), ("route", words)]));
+                for method in &device.moving.methods {
+                    if !moving.methods.contains(method) {
+                        moving.methods.push(*method);
+                    }
+                }
+                moving.sending |= device.moving.sending;
+                moving.receiving |= device.moving.receiving;
+            }
         }
         let spoken = (!said.is_empty()).then(|| said.join("; "));
         match self.route_for_live_method(worst) {
             Some(Value::Object(mut route)) => {
                 route.insert("label".into(), json!(lines.join("\n")));
-                // What carries data with that computer, drawn on the row as a friend's.
+                // What carries data with that computer, drawn on the row as a friend's; and what moves with any of
+                // them, among the icons and in their colours.
                 for key in ["carried", "vpn"] {
                     if let Some(value) = worst_route.get(key) {
                         route.insert(key.into(), value.clone());
                     }
+                }
+                if !moving_lines.is_empty() {
+                    let mut carried: Vec<Value> =
+                        route.get("carried").and_then(Value::as_array).cloned().unwrap_or_default();
+                    if carried.is_empty() {
+                        carried.push(route_method_name(worst));
+                    }
+                    let mut names = Vec::new();
+                    for method in [
+                        RouteMethod::Lan,
+                        RouteMethod::PeerToPeerWifi,
+                        RouteMethod::Internet,
+                        RouteMethod::Bluetooth,
+                        RouteMethod::Relay,
+                    ] {
+                        if moving.methods.contains(&method) {
+                            let name = route_method_name(method);
+                            if !carried.contains(&name) {
+                                carried.push(name.clone());
+                            }
+                            names.push(name);
+                        }
+                    }
+                    route.insert("carried".into(), json!(carried));
+                    route.entry("vpn").or_insert(Value::Null);
+                    route.insert("moving".into(), json!(names));
+                    route.insert("moving_label".into(), json!(moving_lines.join("\n")));
                 }
                 (Value::Object(route), spoken)
             }

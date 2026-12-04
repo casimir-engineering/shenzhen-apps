@@ -227,7 +227,7 @@
         if (!item) return;
         NSDictionary *route = SZFDict(item.item, @"route");
         SZFriendsDrawRouteIcon(SZFriendsRouteGlyph(route), view.bounds,
-                               SZFriendsRouteColor(item.context.appearance, SZFStr(route, @"kind")));
+                               SZFriendsRouteIconColor(item.context.appearance, route, SZFriendsRouteGlyph(route)));
     };
     [_card addSubview:_routeIcon];
     [self addSubview:_time];

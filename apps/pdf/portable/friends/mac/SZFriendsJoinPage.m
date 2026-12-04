@@ -41,7 +41,7 @@
         SZFriendsJoinPage *page = weakSelf;
         NSDictionary *route = page ? SZFDict(page->_data, @"route") : nil;
         SZFriendsDrawRouteIcon(SZFriendsRouteGlyph(route), view.bounds,
-                               SZFriendsRouteColor(page.context.appearance, SZFStr(route, @"kind")));
+                               SZFriendsRouteIconColor(page.context.appearance, route, SZFriendsRouteGlyph(route)));
     };
     _routeIcon.hidden = YES;
     [self addSubview:_routeIcon];

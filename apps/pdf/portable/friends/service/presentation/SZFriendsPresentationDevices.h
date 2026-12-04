@@ -26,6 +26,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) BOOL hasVPN;
 @property(nonatomic) BOOL vpnOurs;
 @property(nonatomic) BOOL vpnTheirs;
+// What moves with it now, as a friend's (SZFriendsPersonFacts.moving).
+@property(nonatomic, copy, nullable) NSArray<NSNumber *> *moving;
+@property(nonatomic) BOOL movingSending;
+@property(nonatomic) BOOL movingReceiving;
 @end
 
 // A file one of the person's other computers holds and this one does not have yet.
