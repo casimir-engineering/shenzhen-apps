@@ -219,9 +219,12 @@ impl State {
         let Some(s) = self.sessions.map.get(&id) else { return };
         let meta = &s.meta;
         let side = if s.channel.is_initiator() { "we dialed" } else { "they dialed" };
-        // FRIENDS-PROTOCOL-1: remove after 2027-06-30. A peer without bit 8 is logged as Friends protocol 1.
+        // FRIENDS-PROTOCOL-1: remove after 2027-06-30. A peer without bit 8 is logged as Friends protocol 1. The
+        // session speaks protocol 3 only when both sides set bit 10 (a helper without iroh talks protocol 2).
+        let protocol_3 = self.session_capabilities & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_3 != 0;
         let protocol = match s.channel.remote_capabilities() {
-            bits if bits & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_3 != 0 => 3,
+            bits if protocol_3 && bits & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_3 != 0 => 3,
+            bits if bits & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_3 != 0 => 2,
             bits if bits & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_2 != 0 => 2,
             _ => 1,
         };
