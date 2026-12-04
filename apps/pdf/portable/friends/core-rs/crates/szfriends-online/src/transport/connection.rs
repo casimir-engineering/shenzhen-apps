@@ -383,7 +383,10 @@ impl Connection {
         Sinks::attach(&self.sinks, channel.id(), sender);
         self.stream_channel = Some(channel.clone());
         self.route = self.selected_route();
-        self.log_selected_pair("stream open");
+        self.log_selected_pair(&format!(
+            "stream open, SCTP congestion control {}",
+            congestion_control_name(szfriends_datachannel_sys::congestion_control())
+        ));
         self.stream_ever_opened = true;
         let writer = StreamWriter::new(channel, self.on_stream_close.clone());
         vec![ConnEvent::Stream { stream: ChannelStream { incoming, writer }, route: self.route }]
@@ -488,3 +491,15 @@ impl Drop for Connection {
 
 #[path = "connection_log.rs"]
 mod log;
+
+/// usrsctp's congestion-control module by name, for the log (ADR 0026).
+fn congestion_control_name(module: u32) -> &'static str {
+    match module {
+        0 => "RFC 4960",
+        1 => "HighSpeed TCP",
+        2 => "H-TCP",
+        3 => "RTCC",
+        4 => "BBR",
+        _ => "unknown",
+    }
+}

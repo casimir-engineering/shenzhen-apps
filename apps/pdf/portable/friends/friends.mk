@@ -21,8 +21,8 @@ FRIENDS_BUILD := $(BUILD)/friends
 FRIENDS_INCLUDES := -Ifriends
 # FRIENDS_TEST_BUILD_FLAGS: test builds only, never a release (tools/release.sh refuses to run while it or any
 # SZFRIENDS_TEST_* variable is in the environment, and build-mac-release.sh leaves them out). With
-# -DSZFRIENDS_TEST_INTERNET_ONLY=1 the helper reaches its own devices only over the Internet's direct routes: no
-# nearby dial to them and no relay, so a test measures the peer-to-peer route alone. The production objects depend
+# -DSZFRIENDS_TEST_INTERNET_ONLY=1 the helper reaches its own devices and friends only over the Internet's direct
+# routes: no nearby dial to them and no relay, so a test measures the peer-to-peer route alone. The production objects depend
 # on it through FRIENDS_TEST_FLAGS_STAMP (rewritten only when the flags change), so switching rebuilds them, and a
 # helper built with any of it says so in its log at every start (SZFriendsHelperMain.m).
 # -DSZFRIENDS_TEST_BLUETOOTH_ONLY=1 reaches its own devices only over Bluetooth (no other nearby dial, nothing

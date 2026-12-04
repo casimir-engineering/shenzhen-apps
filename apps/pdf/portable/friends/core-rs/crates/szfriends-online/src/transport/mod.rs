@@ -193,21 +193,25 @@ pub fn configure_stack() {
         if let Some(level) = option_env!("SZFRIENDS_TEST_STACK_LOG").and_then(|l| l.parse::<u8>().ok()) {
             szfriends_datachannel_sys::log_to_stderr_at(level);
         }
-        // Test: SZFRIENDS_TEST_SCTP="<cc>,<max burst>" when the core is compiled (test builds only).
+        // BBR for what this side sends (ADR 0026): sender-side, so peers on any release interoperate. The rest stays
+        // the stack's default.
+        let mut settings = szfriends_datachannel_sys::SctpSettings {
+            congestion_control: Some(szfriends_datachannel_sys::CONGESTION_CONTROL_BBR),
+            ..Default::default()
+        };
+        // Test: SZFRIENDS_TEST_SCTP="<cc>,<max burst>,<send KiB>,<receive KiB>" when the core is compiled (test builds
+        // only); an empty field keeps the value above.
         if let Some(spec) = option_env!("SZFRIENDS_TEST_SCTP") {
             let mut parts = spec.split(',').map(|p| p.trim().parse::<u8>().ok());
-            let congestion_control = parts.next().flatten();
-            let max_burst = parts.next().flatten();
+            if let Some(cc) = parts.next().flatten() {
+                settings.congestion_control = Some(cc);
+            }
+            settings.max_burst = parts.next().flatten();
             let mut kib = spec.split(',').skip(2).map(|p| p.trim().parse::<u32>().ok());
-            let send_buffer = kib.next().flatten().map(|k| k * 1024);
-            let receive_buffer = kib.next().flatten().map(|k| k * 1024);
-            szfriends_datachannel_sys::set_sctp_settings(szfriends_datachannel_sys::SctpSettings {
-                congestion_control,
-                max_burst,
-                send_buffer,
-                receive_buffer,
-            });
+            settings.send_buffer = kib.next().flatten().map(|k| k * 1024);
+            settings.receive_buffer = kib.next().flatten().map(|k| k * 1024);
         }
+        szfriends_datachannel_sys::set_sctp_settings(settings);
     });
 }
 

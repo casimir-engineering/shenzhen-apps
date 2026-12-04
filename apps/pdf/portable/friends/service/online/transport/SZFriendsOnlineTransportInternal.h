@@ -156,6 +156,13 @@ NSString *_Nullable SZFriendsOnlineTURNServerURL(id<SZFriendsOnlineRelayCredenti
 
 // Configures the stack once per process (rtcSetThreadPoolSize(1), before any peer connection exists).
 void SZFriendsOnlineConfigureStack(void);
+
+/// usrsctp's BBR module (SCTP_CC_BBR, ext/usrsctp/usrsctplib/netinet/sctp_cc_bbr.c): what this side sends with
+/// (ADR 0026).
+static const int SZFriendsOnlineCongestionControlBBR = 4;
+
+/// The congestion control new associations take, read back from usrsctp, by name, for the log.
+NSString *SZFriendsOnlineCongestionControlName(void);
 // Where blocking libdatachannel teardown runs, off every caller's queue and off the stack's own thread.
 dispatch_queue_t SZFriendsOnlineTeardownQueue(void);
 

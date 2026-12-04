@@ -186,13 +186,13 @@ pub fn set_thread_pool_size(count: u32) {
     unsafe { ffi::rtcSetThreadPoolSize(count) };
 }
 
-/// usrsctp's buffers and congestion control for peer connections created from now on (ADR 0018 § 9.9). `None` keeps
-/// the stack's default for that setting (1 MiB buffers, RFC 4960's congestion control).
+/// usrsctp's buffers and congestion control for peer connections created from now on (ADR 0018 § 9.9, ADR 0026).
+/// `None` keeps the stack's default for that setting (1 MiB buffers, RFC 4960's congestion control).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SctpSettings {
     pub receive_buffer: Option<u32>,
     pub send_buffer: Option<u32>,
-    /// 0 RFC 2581/4960, 1 HighSpeed TCP, 2 H-TCP, 3 RTCC.
+    /// 0 RFC 2581/4960, 1 HighSpeed TCP, 2 H-TCP, 3 RTCC, 4 BBR (the vendored usrsctp's, ADR 0026).
     pub congestion_control: Option<u8>,
     /// Packets sent at most per acknowledgement (usrsctp's max burst); `None` keeps the stack's 10.
     pub max_burst: Option<u8>,
@@ -209,6 +209,16 @@ pub fn set_sctp_settings(settings: SctpSettings) {
     };
     // SAFETY: `raw` outlives the call, which copies the settings.
     unsafe { ffi::rtcSetSctpSettings(&raw) };
+}
+
+/// usrsctp's BBR module (`SCTP_CC_BBR`, ext/usrsctp/usrsctplib/netinet/sctp_cc_bbr.c): what the helpers send with.
+pub const CONGESTION_CONTROL_BBR: u8 = 4;
+
+/// The congestion control the stack gives new associations, read back from usrsctp: what the settings came to once
+/// the stack started (it holds them until then).
+pub fn congestion_control() -> u32 {
+    // SAFETY: reads a global setting.
+    unsafe { ffi::usrsctp_sysctl_get_sctp_default_cc_module() }
 }
 
 /// The Mbed TLS version compiled into the archive ("3.6.7").

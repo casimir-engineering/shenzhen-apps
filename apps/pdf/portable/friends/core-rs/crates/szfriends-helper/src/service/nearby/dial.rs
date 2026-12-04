@@ -338,9 +338,10 @@ impl State {
 
     /// Stages a dial after `delay`; `false` when one for that purpose and endpoint already runs.
     pub(crate) fn dial(&mut self, plan: DialPlan, delay: f64) -> bool {
-        // A test build that measures the Internet's direct route to our own devices dials them on nothing nearby
-        // (SZFRIENDS_TEST_INTERNET_ONLY set when the core is compiled; never in a release).
-        if TEST_INTERNET_ONLY && plan.purpose == Purpose::OwnDevice {
+        // A test build that measures the Internet's direct route to our own devices and friends dials them, and lanes
+        // beside them, on nothing nearby (SZFRIENDS_TEST_INTERNET_ONLY set when the core is compiled; never in a
+        // release).
+        if TEST_INTERNET_ONLY && matches!(plan.purpose, Purpose::OwnDevice | Purpose::Friend | Purpose::Lane) {
             return false;
         }
         // A test build that measures Bluetooth between our own devices dials them on nothing else.

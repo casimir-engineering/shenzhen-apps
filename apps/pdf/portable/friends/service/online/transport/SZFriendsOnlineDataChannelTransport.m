@@ -14,14 +14,35 @@ void SZFriendsOnlineConfigureStack(void) {
         // applies when the pool's threads are spawned, so it must precede the first peer connection. No logger is
         // installed, so libdatachannel and libjuice log nothing: addresses never reach a log (ADR 0011).
         rtcSetThreadPoolSize(1);
-#ifdef SZFRIENDS_TEST_SCTP_RECV_KB
-        // Test builds only (FRIENDS_TEST_BUILD_FLAGS): usrsctp's receive buffer, the window this side offers.
+        // BBR for what this side sends (ADR 0026): the vendored usrsctp's SCTP_CC_BBR, sender-side, so peers on any
+        // release interoperate. Zero leaves every other setting at the stack's default.
         rtcSctpSettings sctp;
         memset(&sctp, 0, sizeof sctp);
+        sctp.congestionControlModule = SZFriendsOnlineCongestionControlBBR;
+#ifdef SZFRIENDS_TEST_SCTP_RECV_KB
+        // Test builds only (FRIENDS_TEST_BUILD_FLAGS): usrsctp's receive buffer, the window this side offers.
         sctp.recvBufferSize = SZFRIENDS_TEST_SCTP_RECV_KB * 1024;
-        rtcSetSctpSettings(&sctp);
 #endif
+#ifdef SZFRIENDS_TEST_SCTP_CC
+        // Test builds only: another congestion control, to compare (0 RFC 4960).
+        sctp.congestionControlModule = SZFRIENDS_TEST_SCTP_CC;
+#endif
+        rtcSetSctpSettings(&sctp);
     });
+}
+
+// usrsctp's own getter (usrsctp.h, not on the stack's include path): what new associations take.
+extern uint32_t usrsctp_sysctl_get_sctp_default_cc_module(void);
+
+NSString *SZFriendsOnlineCongestionControlName(void) {
+    switch (usrsctp_sysctl_get_sctp_default_cc_module()) {
+    case 0: return @"RFC 4960";
+    case 1: return @"HighSpeed TCP";
+    case 2: return @"H-TCP";
+    case 3: return @"RTCC";
+    case 4: return @"BBR";
+    default: return @"unknown";
+    }
 }
 
 dispatch_queue_t SZFriendsOnlineTeardownQueue(void) {

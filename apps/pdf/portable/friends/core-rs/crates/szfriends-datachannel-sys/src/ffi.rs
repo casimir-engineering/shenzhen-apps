@@ -136,6 +136,9 @@ extern "C" {
     pub fn rtcSetSctpSettings(settings: *const rtcSctpSettings) -> c_int;
     pub fn rtcCleanup();
 
+    // From usrsctp: the congestion control new associations take (ADR 0026), read back after the settings apply.
+    pub fn usrsctp_sysctl_get_sctp_default_cc_module() -> u32;
+
     // From Mbed TLS, for the version check: the archive and the pinned header agree.
     pub fn mbedtls_version_get_string(buffer: *mut c_char);
 }

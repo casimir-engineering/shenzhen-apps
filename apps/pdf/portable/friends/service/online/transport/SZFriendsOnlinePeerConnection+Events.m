@@ -152,7 +152,8 @@ enum { kPairBufferSize = 256 };
         };
         self.channelStream = stream;
         self.channelRoute = [self selectedPairRoute];
-        [self logSelectedPair:@"stream open"];
+        [self logSelectedPair:[@"stream open, SCTP congestion control "
+                                  stringByAppendingString:SZFriendsOnlineCongestionControlName()]];
         self.streamEverOpened = YES;
         [self.directPhase stop];
         [self startRouteTimer];
