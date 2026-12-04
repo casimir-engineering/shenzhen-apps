@@ -68,11 +68,20 @@ impl SecureChannel {
         self.liveness.watch
     }
 
+    /// How long the peer has said nothing while the session watches for silence; `None` while it does not watch.
+    /// A route that went this quiet in the middle of a transfer is on its way out: no lane is tied to it, and a new
+    /// session on another route wins the race against it.
+    pub fn silent_for(&self, now: Duration) -> Option<Duration> {
+        (self.state == State::Established && self.liveness.watch).then(|| now.saturating_sub(self.liveness.heard_at))
+    }
+
     fn silence_limit(&self) -> Duration {
-        if self.initiator_route == RouteMethod::Bluetooth {
-            self.config.silence_bluetooth
-        } else {
-            self.config.silence
+        match self.initiator_route {
+            RouteMethod::Bluetooth => self.config.silence_bluetooth,
+            // Both sides of a fast session PING every second while a file moves: three silent seconds on a LAN are a
+            // route gone, not a slow one.
+            RouteMethod::Lan | RouteMethod::PeerToPeerWifi if self.fast_transfers() => self.config.silence_fast,
+            _ => self.config.silence,
         }
     }
 

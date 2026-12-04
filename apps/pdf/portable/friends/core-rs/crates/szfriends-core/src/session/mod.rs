@@ -145,9 +145,11 @@ pub struct ChannelConfig {
     /// While [`SecureChannel::set_liveness`] asks for it: PING after this long without sending anything.
     pub keepalive: Duration,
     /// While [`SecureChannel::set_liveness`] watches: close after hearing nothing this long; on a session whose
-    /// initiator declared Bluetooth, `silence_bluetooth`.
+    /// initiator declared Bluetooth, `silence_bluetooth`; on a fast session over the LAN or direct Wi-Fi,
+    /// `silence_fast`.
     pub silence: Duration,
     pub silence_bluetooth: Duration,
+    pub silence_fast: Duration,
     /// The handshake's capability bits this side sets (`szfriends_wire::consts::CAPABILITY_*`): fast transfers, unless
     /// the helper switches them off (ADR 0018 § 1; a test home plays a peer without them).
     pub capabilities: u32,
@@ -170,6 +172,7 @@ impl Default for ChannelConfig {
             keepalive: Duration::from_millis(consts::KEEPALIVE_MILLISECONDS),
             silence: Duration::from_millis(consts::SILENCE_MILLISECONDS),
             silence_bluetooth: Duration::from_millis(consts::SILENCE_BLUETOOTH_MILLISECONDS),
+            silence_fast: Duration::from_millis(consts::SILENCE_FAST_MILLISECONDS),
             capabilities: consts::CAPABILITY_FAST_TRANSFERS,
             crypto_batches: true,
             minor_max: consts::SESSION_MINOR,

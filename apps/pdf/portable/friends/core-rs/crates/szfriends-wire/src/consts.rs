@@ -96,6 +96,10 @@ pub const KEEPALIVE_MILLISECONDS: u64 = 1_000;
 /// While a transfer runs: a session that heard nothing this long is closed locally and redialed (Bluetooth: longer).
 pub const SILENCE_MILLISECONDS: u64 = 8_000;
 pub const SILENCE_BLUETOOTH_MILLISECONDS: u64 = 12_000;
+/// The same on a fast session over the LAN or direct Wi-Fi, where both sides PING every second and parts or HAVEs flow
+/// all the time: three silent seconds there mean the route is gone (a phone that left the Wi-Fi), and the transfer
+/// moves to the next route (ADR 0027 rule 5) instead of waiting eight.
+pub const SILENCE_FAST_MILLISECONDS: u64 = 3_000;
 /// Every refusal before the responder's first reply closes exactly this long after the deciding bytes arrived.
 pub const REFUSAL_DELAY_MILLISECONDS: u64 = 1_500;
 /// How long a responder remembers message 1's ephemeral key against replay.
