@@ -159,6 +159,11 @@ static const NSUInteger kTechniqueLogCapacity = 200;
     return (int16_t)MAX(MIN(classification.step, INT16_MAX), INT16_MIN);
 }
 
+- (NSString *)mappedIPv4 {
+    SZFriendsNATEndpoint *mapped = [self currentClassification].mappedPrimary;
+    return mapped.family == AF_INET ? mapped.host : nil;
+}
+
 // Once per network while the class is unknown: two Binding requests from one socket, to the host's two STUN ports.
 - (void)measureNATClass {
     if (_classifier != nil || self.stunPrimary == nil || self.stunSecondary == nil) return;

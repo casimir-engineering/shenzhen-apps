@@ -1,6 +1,5 @@
 // Leaving the relay with a scripted clock (ADR 0011 § The direct phase, step 4; ADR 0020): while relayed a retry a
-// second after each one ends, never backing off; in Standby retries from 30 s, doubling to 5 minutes, with 20% jitter
-// both; direct once more before the relay when Standby's route goes; a retry at once after a network change; libjuice settling the relay
+// second after each one ends, never backing off, with 20% jitter; in Standby only when the route planner asks; direct once more before the relay when Standby's route goes; a retry at once after a network change; libjuice settling the relay
 // connection on a direct pair; probing again only when a NAT class changed; a long sleep.
 
 #import "SZFriendsOrderTestSupport.h"
@@ -62,30 +61,24 @@ static void TestPeriodicSchedule(void) {
     CHECK(odd.nextDeadline - clock.now <= 1.2 + 1e-9);
 }
 
-// Standby (another route carries the session): retries from 30 s, doubling to 5 minutes.
+// Standby (another route carries the session): no timer of its own; the route planner's tries (ADR 0027 rule 3).
 static void TestStandbySchedule(void) {
     SZFOrderClock *clock = [SZFOrderClock new];
     SZFriendsOnlineOrder *order = SZFOrderMake(SZFriendsOnlineRoleOfferer, clock);
     [order otherRouteChanged:SZFriendsRouteMethodBluetooth];
     [order descriptionsAppliedWithLocalNATClass:Easy remoteNATClass:Easy];
+    CHECK(order.directTryRunning && [order tryDirectNow] == SZFriendsOnlineOrderActionNone, "the first try runs");
     SZFOrderAdvance(order, clock);
     [order connectionFailed:SZFriendsOnlineConnectionDirect];
-    CHECK(order.phase == SZFriendsOnlinePhaseStandby && clock.now == 5);
-    CHECK(SZFriendsOnlineRetryFirst == 30 && SZFriendsOnlineRetryMax == 300);
-    CHECK(SZFOrderAdvance(order, clock) == SZFriendsOnlineOrderActionOpenDirect && clock.now == 35);
-    CHECK(SZFOrderAdvance(order, clock) == SZFriendsOnlineOrderActionCloseDirect && clock.now == 45);
-    NSTimeInterval expectedWait = 60, waits[6];
-    for (int i = 0; i < 6; i++) {
-        NSTimeInterval ended = clock.now;
-        CHECK(SZFOrderAdvance(order, clock) == SZFriendsOnlineOrderActionOpenDirect);
-        waits[i] = clock.now - ended;
-        CHECK(waits[i] == expectedWait, "retry %d waited %.0f s, expected %.0f", i + 2, waits[i], expectedWait);
+    CHECK(order.phase == SZFriendsOnlinePhaseStandby && clock.now == 5 && isinf(order.nextDeadline));
+    for (int i = 0; i < 3; i++) {
+        clock.now += 1;
+        CHECK([order tryDirectNow] == SZFriendsOnlineOrderActionOpenDirect && order.directTryRunning, "try %d", i);
+        CHECK([order tryDirectNow] == SZFriendsOnlineOrderActionNone, "one at a time");
         clock.now += 1;
         [order descriptionsAppliedWithLocalNATClass:Easy remoteNATClass:Easy];
-        CHECK(SZFOrderAdvance(order, clock) == SZFriendsOnlineOrderActionCloseDirect);
-        expectedWait = MIN(expectedWait * 2, 300);
+        CHECK(SZFOrderAdvance(order, clock) == SZFriendsOnlineOrderActionCloseDirect && isinf(order.nextDeadline));
     }
-    CHECK(waits[3] == 300 && waits[5] == 300, "never more than 5 minutes");
     CHECK(order.phase == SZFriendsOnlinePhaseStandby && !order.logEntry.relayRequested);
     // Bluetooth goes, minutes after the last try: direct is tried once more before the relay.
     clock.now += 100;
@@ -97,6 +90,12 @@ static void TestStandbySchedule(void) {
               (SZFriendsOnlineOrderActionCloseDirect | SZFriendsOnlineOrderActionOpenRelay) &&
               order.phase == SZFriendsOnlinePhaseRelay,
           "it found nothing: now the relay");
+    // The answerer asks the offerer for a try.
+    SZFriendsOnlineOrder *answerer = SZFOrderMake(SZFriendsOnlineRoleAnswerer, clock);
+    [answerer otherRouteChanged:SZFriendsRouteMethodBluetooth];
+    [answerer descriptionsAppliedWithLocalNATClass:Easy remoteNATClass:Easy];
+    [answerer connectionFailed:SZFriendsOnlineConnectionDirect];
+    CHECK([answerer tryDirectNow] == SZFriendsOnlineOrderActionSignalNetworkChange || answerer.phase != SZFriendsOnlinePhaseStandby);
 }
 
 // "keep trying direct routes after network changes": at once, and the waits start again from the first step.
@@ -184,7 +183,7 @@ static void TestSleep(void) {
     CHECK([order fireDueTimers] == SZFriendsOnlineOrderActionNone);
 }
 
-// Standby retries like Relayed, and a direct path found there ends Standby.
+// Standby retries when the planner asks, and a direct path found there ends Standby.
 static void TestStandbyRetries(void) {
     SZFOrderClock *clock = [SZFOrderClock new];
     SZFriendsOnlineOrder *order =
@@ -193,8 +192,8 @@ static void TestStandbyRetries(void) {
     [order descriptionsAppliedWithLocalNATClass:Easy remoteNATClass:Easy];
     SZFOrderAdvance(order, clock);
     [order connectionFailed:SZFriendsOnlineConnectionDirect];
-    CHECK(order.phase == SZFriendsOnlinePhaseStandby && order.nextDeadline == 35);
-    CHECK(SZFOrderAdvance(order, clock) == SZFriendsOnlineOrderActionOpenDirect);
+    CHECK(order.phase == SZFriendsOnlinePhaseStandby && isinf(order.nextDeadline));
+    CHECK([order tryDirectNow] == SZFriendsOnlineOrderActionOpenDirect);
     [order descriptionsAppliedWithLocalNATClass:Easy remoteNATClass:Easy];
     CHECK([order streamOpenedOnConnection:SZFriendsOnlineConnectionDirect
                                     route:SZFOrderRoute(SZFriendsOnlineTechniquePortMapping)] ==

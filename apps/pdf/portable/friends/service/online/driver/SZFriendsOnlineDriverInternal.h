@@ -122,6 +122,8 @@ id<SZFriendsByteStream> SZFriendsOnlineTrackStream(id<SZFriendsByteStream> strea
 // This network's class (Unknown until measured); -measureNATClass runs the classifier once per network.
 @property(nonatomic, readonly) SZFriendsNATClass natClass;
 @property(nonatomic, readonly) int16_t natStep;
+// The server-reflexive IPv4 address the classifier learnt on this network, nil when none.
+@property(nonatomic, readonly, nullable) NSString *mappedIPv4;
 @property(nonatomic, copy, nullable) void (^onNATClassChanged)(void);
 - (void)measureNATClass;
 - (void)networkChanged;

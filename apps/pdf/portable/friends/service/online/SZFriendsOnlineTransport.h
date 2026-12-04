@@ -249,6 +249,14 @@ static inline BOOL SZFriendsOnlinePurposeMayOfferPrivateHostCandidates(SZFriends
     return purpose == SZFriendsOnlinePurposeFriend;
 }
 
+// Around or through this Mac's VPN for a friend's next direct connection (ADR 0027 rule 6). How many connections
+// kept around the tunnel failed on the network the next one would take (0 when no tunnel holds the route); forgetting
+// them sends the next one around again (the planner's inputs changed); and the interface the next one is kept on, nil
+// when it follows the default route (no tunnel, nothing beneath it with a route of its own, or around failed twice).
+NSUInteger SZFriendsOnlineAroundFailuresHere(void);
+void SZFriendsOnlineForgetAroundFailures(void);
+NSString *_Nullable SZFriendsOnlineCurrentAroundInterface(void);
+
 #pragma mark - Errors
 
 extern NSErrorDomain const SZFriendsOnlineErrorDomain; // defined by the transport area

@@ -105,6 +105,9 @@ static inline SZFriendsOnlinePurpose SZFriendsOnlineFriendPurpose(SZFriendsOnlin
 // From the driver.
 - (void)nearbyRouteChanged:(SZFriendsRouteMethod)route;
 - (void)networkChanged;
+// The route planner wants a direct try now (ADR 0027 rule 3; SZFriendsOnlineOrder -tryDirectNow).
+- (void)tryDirectNow;
+@property(nonatomic, readonly) BOOL directTryRunning;
 - (void)localNATClassChanged;
 - (void)fireTimers;
 - (void)close;
