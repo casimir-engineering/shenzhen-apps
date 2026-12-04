@@ -101,11 +101,13 @@ define friends_helper_rust_check
 	echo "$(FRIENDS_HELPER_APP_NAME).app (Rust): $$stamp; $$(lipo -archs "$$exe"); $$(stat -f %z "$$exe") bytes"
 endef
 
-# The bundle the apps embed (helper.mk's FRIENDS_HELPER_BUNDLE_STAMP).
+# The bundle the apps embed (helper.mk's FRIENDS_HELPER_BUNDLE_STAMP). Its stamp's folder, $(FRIENDS_HELPER_BUILD), is
+# made here: the Objective-C helper's build made it before, and a fresh tree has nothing else that does.
 $(FRIENDS_HELPER_RUST_SHIPPED_STAMP): $(FRIENDS_HELPER_RUST_STAMP)
 	rm -rf "$(FRIENDS_HELPER_APP)"
 	cp -R "$(FRIENDS_HELPER_RUST_APP)" "$(FRIENDS_HELPER_APP)"
 	codesign --verify --strict "$(FRIENDS_HELPER_APP)"
+	@mkdir -p "$(@D)"
 	@touch "$@"
 
 .PHONY: friends-helper-rust-bundle
