@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iroh::endpoint::{presets, BindOpts, Connection};
-use iroh::{Endpoint, EndpointAddr, PublicKey, RelayConfig, RelayMode, RelayUrl, SecretKey, TransportAddr};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr};
 
 pub use config::{IDLE_TIMEOUT, KEEP_ALIVE};
 pub use stream::{QuicReader, QuicStream, QuicWriter, Via};
@@ -81,6 +81,8 @@ struct Shared {
 }
 
 static SHARED: Mutex<Option<Arc<Shared>>> = Mutex::new(None);
+/// The relay the host named last ([`set_relay`]), which an endpoint started later takes too.
+static RELAY: Mutex<Option<String>> = Mutex::new(None);
 static RUNTIME: Mutex<Option<tokio::runtime::Handle>> = Mutex::new(None);
 
 fn other(error: impl std::fmt::Display) -> io::Error {
@@ -125,7 +127,8 @@ fn relay_mode(relay: Option<&str>) -> RelayMode {
     }
     match relay.and_then(|url| url.parse::<RelayUrl>().ok()) {
         Some(url) => RelayMode::custom([url]),
-        None => RelayMode::Disabled,
+        // Not Disabled: that leaves out iroh's relay transport, and a relay the host names later could not be added.
+        None => RelayMode::Custom(RelayMap::empty()),
     }
 }
 
@@ -160,6 +163,14 @@ async fn bind(config: &Config, port: u16) -> io::Result<Endpoint> {
 pub fn start(config: Config, on_stream: OnStream) -> io::Result<u16> {
     stop();
     let handle = runtime()?;
+    let mut config = config;
+    {
+        let mut relay = RELAY.lock().unwrap_or_else(|e| e.into_inner());
+        match &config.relay {
+            Some(named) => *relay = Some(named.clone()),
+            None => config.relay = relay.clone(),
+        }
+    }
     let wanted = free_port(config.port, config.loopback);
     let endpoint = handle.block_on(async {
         match bind(&config, wanted).await {
@@ -226,8 +237,20 @@ pub fn home_relay() -> Option<String> {
     url
 }
 
+/// The relay the endpoint uses: its home relay once it reached one, else the one it was given (it is on its way).
+pub fn relay() -> Option<String> {
+    home_relay().or_else(|| RELAY.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|_| running()))
+}
+
 /// Uses `relay` from now on (the host named a new one, or none).
 pub fn set_relay(relay: Option<&str>) {
+    {
+        let mut slot = RELAY.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.as_deref() == relay {
+            return;
+        }
+        *slot = relay.map(str::to_owned);
+    }
     let Ok(shared) = shared() else { return };
     let endpoint = shared.endpoint.clone();
     let wanted = relay.and_then(|r| r.parse::<RelayUrl>().ok());
@@ -239,6 +262,8 @@ pub fn set_relay(relay: Option<&str>) {
         if let Some(url) = wanted {
             endpoint.insert_relay(url.clone(), Arc::new(RelayConfig::from(url))).await;
         }
+        // A new relay map is only probed (and a home relay picked) on iroh's next report: ask for one now.
+        endpoint.network_change().await;
     });
 }
 

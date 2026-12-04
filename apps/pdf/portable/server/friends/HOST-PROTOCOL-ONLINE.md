@@ -327,6 +327,13 @@ permission or channel for any other address is refused (403). So an app on a rel
 accepts relay candidates only, and the two ends of a relayed connection each use a relay, possibly on different
 hosts.
 
+## The iroh relay (Friends protocol 3)
+
+Between two helpers that both speak protocol 3, sessions run over iroh (ADR 0028 § 2), which brings its own relay
+protocol: an `iroh-relay` of the same iroh version, run next to the host. Its URL comes from the signed host list too,
+as the entry's optional `iroh_relay` (`"iroh_relay": "https://friends-iroh.meerkat.orgabots.com/"`); helpers before
+protocol 3 never read it, and without it iroh still takes direct paths. The host itself never talks to the relay.
+
 ## STUN and TURN addresses
 
 They come from the signed host list, which is what makes them trustworthy: a relay host's entry has role `both` (or

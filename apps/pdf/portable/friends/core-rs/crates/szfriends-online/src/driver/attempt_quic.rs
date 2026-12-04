@@ -150,7 +150,7 @@ impl Attempt {
     fn quic_offer(&mut self, ctx: &mut Ctx<'_>) {
         let Some(id) = szfriends_iroh::local_id() else { return self.quic_send_none(ctx) };
         let endpoints = self.quic_local_addresses(ctx);
-        let relay = szfriends_iroh::home_relay();
+        let relay = szfriends_iroh::relay();
         if endpoints.is_empty() && relay.is_none() {
             return self.quic_send_none(ctx);
         }
@@ -308,7 +308,7 @@ impl Attempt {
             );
         } else {
             szfriends_iroh::claim(remote.id, Box::new(move |stream| sink(Input::Quic(id, QuicInput::Incoming(stream)))));
-            if remote.relay.is_none() || szfriends_iroh::home_relay().is_none() {
+            if remote.relay.is_none() || szfriends_iroh::relay().is_none() {
                 szfriends_iroh::punch(&remote, PUNCH_WITHIN);
             }
         }
@@ -514,7 +514,7 @@ impl Attempt {
         szfriends_iroh::network_changed();
         let Some(id) = szfriends_iroh::local_id() else { return };
         let endpoints = self.quic_local_addresses(ctx);
-        let relay = szfriends_iroh::home_relay();
+        let relay = szfriends_iroh::relay();
         let flags = quic_flags::UPDATE | if ctx.context.quic.phone { quic_flags::PHONE } else { 0 };
         self.send_items(vec![Item::iroh(&id, &endpoints, relay.as_deref(), flags)]);
     }

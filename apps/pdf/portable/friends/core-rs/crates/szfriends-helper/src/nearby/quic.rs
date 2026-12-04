@@ -21,11 +21,15 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[cfg(feature = "quic")]
 use szfriends_core::nearby::txt::admission_key;
+#[cfg(feature = "quic")]
 use szfriends_core::wire::RouteMethod;
 
 use super::stream::LinkStream;
-use super::{Event, Sink};
+use super::Sink;
+#[cfg(feature = "quic")]
+use super::Event;
 
 #[cfg(feature = "quic")]
 pub use szfriends_iroh::{EndpointId, PeerAddr, QuicStream, Via};
@@ -187,6 +191,7 @@ pub fn direct_link(ip: IpAddr, on: bool) {
     }
 }
 
+#[cfg(feature = "quic")]
 fn on_direct_link(peer: SocketAddr) -> bool {
     let links = lock(&DIRECT_LINKS);
     links.iter().any(|link| match (link, peer) {
@@ -272,6 +277,14 @@ pub fn start(state_dir: &Path, loopback: bool, sink: Arc<Sink>) -> Option<u16> {
 #[cfg(not(feature = "quic"))]
 pub fn start(_state_dir: &Path, _loopback: bool, _sink: Arc<Sink>) -> Option<u16> {
     None
+}
+
+/// The relay the signed host list names for protocol 3 (or none), for the endpoint now and when it starts again.
+pub fn set_relay(relay: Option<&str>) {
+    #[cfg(feature = "quic")]
+    szfriends_iroh::set_relay(relay);
+    #[cfg(not(feature = "quic"))]
+    let _ = relay;
 }
 
 /// The endpoint's UDP port, while it runs (the entries' `q=`).

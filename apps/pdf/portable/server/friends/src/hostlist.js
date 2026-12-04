@@ -36,6 +36,20 @@ export function validHostUrl(value) {
     return url.protocol === 'ws:' && LOOPBACK_HOSTS.has(url.hostname);
 }
 
+// Friends protocol 3's relay (iroh-relay, ADR 0028 § 2): https:// anywhere, http:// only on loopback (tests).
+export function validRelayUrl(value) {
+    if (typeof value !== 'string' || value.length > MAX_URL_LENGTH) return false;
+    let url;
+    try {
+        url = new URL(value);
+    } catch {
+        return false;
+    }
+    if (url.username || url.password || url.hash || url.search) return false;
+    if (url.protocol === 'https:') return url.hostname.length > 0;
+    return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
+}
+
 function validEntry(entry, index) {
     const where = `hosts[${index}]`;
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return `${where} is not an object`;
@@ -49,6 +63,9 @@ function validEntry(entry, index) {
     const shortString = (u) => typeof u === 'string' && u.length <= MAX_URL_LENGTH;
     if (!Array.isArray(turn) || turn.length > MAX_URLS || !turn.every(shortString)) {
         return `${where}.turn_uris must be a short list of strings`;
+    }
+    if (entry.iroh_relay !== undefined && !validRelayUrl(entry.iroh_relay)) {
+        return `${where}.iroh_relay must be an https:// URL (http:// only on loopback)`;
     }
     if (typeof entry.region !== 'string' || entry.region.length < 1 || entry.region.length > 64) {
         return `${where}.region must be a short string`;
@@ -90,6 +107,7 @@ export function validatePayload(payload) {
         relay: entry.role === 'relay' || entry.role === 'both',
         urls: [...entry.urls],
         turnUris: [...(entry.turn_uris ?? [])],
+        irohRelay: entry.iroh_relay ?? null,
         region: entry.region,
         priority: entry.priority,
         publicKey: decodeBase64url(entry.public_key, 32),

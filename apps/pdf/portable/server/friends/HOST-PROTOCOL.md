@@ -325,6 +325,7 @@ hosts[].id: string            # [a-z0-9][a-z0-9-]{0,31}, unique; the host id sig
 hosts[].role: enum(rendezvous,relay,both)
 hosts[].urls: array           # 1 to 8; wss://, or ws:// only to 127.0.0.1, [::1] or localhost
 hosts[].turn_uris?: array     # M2; strings of at most 512 characters
+hosts[].iroh_relay?: string   # Friends protocol 3's iroh relay; https://, or http:// only on loopback; at most 512
 hosts[].region: string        # 1 to 64 characters
 hosts[].priority: integer     # 1..1000; lower is preferred
 hosts[].public_key: base64url(32)  # the host's Ed25519 key, for host links

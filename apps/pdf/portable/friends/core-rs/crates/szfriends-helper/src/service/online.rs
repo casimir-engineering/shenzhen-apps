@@ -196,6 +196,8 @@ impl OnlineRoutes {
                     || (test_home && std::env::var_os("SZFRIENDS_TEST_QUIC_PHONE").is_some_and(|v| v == "1")),
             },
         };
+        // Friends protocol 3's relay, as the signed list names it (none: iroh still takes direct paths).
+        crate::nearby::quic::set_relay(host_list.iroh_relay());
         let (online, events) = Online::start(config);
         std::thread::Builder::new()
             .name("szfriends-online-events".into())
@@ -426,6 +428,7 @@ impl State {
             OnlineEvent::DirectTry { friend, trying, direct } => self.routes_direct_try(friend, trying, direct),
             OnlineEvent::PreJoinReleased(released) => self.pre_join_released(released),
             OnlineEvent::HostList(list) => {
+                crate::nearby::quic::set_relay(list.iroh_relay());
                 if let Some(online) = self.online.as_mut() {
                     online.list = list;
                 }

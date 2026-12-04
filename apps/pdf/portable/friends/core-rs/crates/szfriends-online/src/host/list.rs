@@ -20,6 +20,9 @@ pub struct HostEntry {
     pub relay: bool,
     pub urls: Vec<String>,
     pub turn_uris: Vec<String>,
+    /// Friends protocol 3's relay (iroh-relay, ADR 0028 § 2), when this host runs one: an `https` URL (`http` only on
+    /// loopback). Helpers before protocol 3 never read it.
+    pub iroh_relay: Option<String>,
     pub region: String,
     pub priority: i64,
     pub public_key: [u8; 32],
@@ -59,6 +62,25 @@ pub fn url_allowed(url: &str) -> bool {
     match scheme.to_ascii_lowercase().as_str() {
         "wss" => !host.is_empty(),
         "ws" => matches!(host.to_ascii_lowercase().as_str(), "127.0.0.1" | "::1" | "localhost"),
+        _ => false,
+    }
+}
+
+/// https://, or http:// only to 127.0.0.1, [::1] or localhost; no user, password, query or fragment.
+pub fn relay_url_allowed(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else { return false };
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') || url.contains(['#', '?']) {
+        return false;
+    }
+    let host = if let Some(inner) = authority.strip_prefix('[') {
+        inner.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    match scheme.to_ascii_lowercase().as_str() {
+        "https" => !host.is_empty(),
+        "http" => matches!(host.to_ascii_lowercase().as_str(), "127.0.0.1" | "::1" | "localhost"),
         _ => false,
     }
 }
@@ -111,6 +133,10 @@ fn entry(value: &Value) -> Option<HostEntry> {
         .iter()
         .map(|t| t.as_str().filter(|t| t.len() <= MAX_URL_LENGTH).map(str::to_owned))
         .collect::<Option<_>>()?;
+    let iroh_relay = match object.get("iroh_relay") {
+        Some(value) => Some(value.as_str().filter(|u| u.len() <= MAX_URL_LENGTH && relay_url_allowed(u))?.to_owned()),
+        None => None,
+    };
     let region = object.get("region")?.as_str().filter(|r| (1..=64).contains(&r.chars().count()))?;
     let priority = integer(object.get("priority"), 1, 1000)?;
     let public_key = b64::decode_array::<32>(object.get("public_key"))?;
@@ -120,6 +146,7 @@ fn entry(value: &Value) -> Option<HostEntry> {
         relay,
         urls,
         turn_uris,
+        iroh_relay,
         region: region.to_owned(),
         priority,
         public_key,
@@ -199,7 +226,13 @@ impl HostList {
                 };
                 loopback(host)
             }) && entry.turn_uris.iter().all(|uri| ice_uri_host(uri).is_some_and(loopback))
+                && entry.iroh_relay.as_deref().is_none_or(|url| url.starts_with("http://"))
         })
+    }
+
+    /// The relay Friends protocol 3 uses: the first host's by priority that runs one.
+    pub fn iroh_relay(&self) -> Option<&str> {
+        self.entries.iter().find_map(|e| e.iroh_relay.as_deref())
     }
 
     /// The entry of a host by id.
