@@ -4,9 +4,10 @@
 # Two object lists, because the views and the helper need different halves:
 #   FRIENDS_AVATARS_SET_OBJS       SZFriendsPicture, SZFriendsAnimalSet, initials, placeholder colors and the
 #                                  error words; Foundation only. The views link these to draw animals.
-#   FRIENDS_AVATARS_PIPELINE_OBJS  the ImageIO pipeline and set_picture parsing; helper only, never an app, so a
-#                                  hostile image is only ever decoded in the helper. Needs the set objects too.
-# Both go to FRIENDS_SERVICE_OBJS; the views area adds FRIENDS_AVATARS_SET_OBJS to its own links.
+#   FRIENDS_AVATARS_PIPELINE_OBJS  the ImageIO pipeline and set_picture parsing, which the Objective-C helper linked;
+#                                  only this area's suite links it now (the Rust helper's glue compiles
+#                                  SZFriendsJPEG.c and SZFriendsImageEnds.c itself). Needs the set objects too.
+# The views area adds FRIENDS_AVATARS_SET_OBJS to its own links.
 
 FRIENDS_AVATARS_BUILD := $(FRIENDS_BUILD)/avatars
 FRIENDS_AVATARS_HDRS := $(wildcard friends/avatars/*.h)
@@ -17,9 +18,6 @@ FRIENDS_AVATARS_PIPELINE_OBJS := $(addprefix $(FRIENDS_AVATARS_BUILD)/,\
 	SZFriendsPicturePipeline.o SZFriendsPictureIntent.o SZFriendsJPEG.o SZFriendsImageEnds.o)
 FRIENDS_AVATARS_OBJS := $(FRIENDS_AVATARS_SET_OBJS) $(FRIENDS_AVATARS_PIPELINE_OBJS)
 FRIENDS_AVATARS_LIBS := -framework Foundation -framework ImageIO -framework CoreGraphics
-
-FRIENDS_SERVICE_OBJS += $(FRIENDS_AVATARS_OBJS)
-FRIENDS_SERVICE_LIBS += -framework ImageIO -framework CoreGraphics
 
 # Every object depends on every avatars header: there are few, and a stale object after a header edit costs more
 # than the second it takes to rebuild them all.

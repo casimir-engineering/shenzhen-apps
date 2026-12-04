@@ -12,6 +12,7 @@
 # result in each look, go to $(FRIENDS_UI_E2E_SHOTS).
 
 FRIENDS_UI_E2E_DIR := mac/friends/tests/ui-e2e
+FRIENDS_E2E_DIR := friends/tests/e2e
 FRIENDS_UI_E2E_BUILD := $(BUILD)/friends-ui-e2e
 FRIENDS_UI_E2E_HELPER := $(FRIENDS_UI_E2E_BUILD)/szfriends-e2e-helper
 FRIENDS_UI_E2E_HARNESS_O := $(FRIENDS_UI_E2E_BUILD)/SZFriendsE2EHarness.o
@@ -31,14 +32,14 @@ FRIENDS_UI_E2E_VARIANTS ?=
 FRIENDS_UI_E2E_FLOWS ?=
 
 .PHONY: friends-ui-e2e
-# Every binary is compiled inside the recipe after an rm, as friends-e2e-check does, so a stale one never passes.
-friends-ui-e2e: $$(FRIENDS_HELPER_OBJS) $(FRIENDS_SODIUM_LIB) $(FRIENDS_CJSON_OBJ) $$(FRIENDS_SERVICE_OBJS) \
-		$$(FRIENDS_CLIENT_OBJS) $$(FRIENDS_VIEWS_LIB_OBJS) $$(FRIENDS_AVATARS_SET_OBJS)
+# Every binary is compiled inside the recipe after an rm, so a stale one never passes. The helper the flows drive is
+# the Objective-C helper with the e2e test hooks (friends/tests/e2e/SZFriendsE2EHelperMain.m), built against the
+# frozen helper (friends-objc-frozen, friends/core-rs/core-rs.mk): the views under test are this tree's.
+friends-ui-e2e: friends-objc-frozen $(FRIENDS_CJSON_OBJ) $$(FRIENDS_CLIENT_OBJS) $$(FRIENDS_VIEWS_LIB_OBJS) \
+		$$(FRIENDS_AVATARS_SET_OBJS)
 	@mkdir -p "$(FRIENDS_UI_E2E_BUILD)"
 	@rm -f "$(FRIENDS_UI_E2E_HELPER)" "$(FRIENDS_UI_E2E_HARNESS_O)" "$(FRIENDS_UI_E2E_TEST)"
-	clang $(FRIENDS_E2E_FLAGS) $(FRIENDS_E2E_HELPER_SRCS) $(FRIENDS_HELPER_OBJS) $(FRIENDS_SERVICE_OBJS) \
-		$(FRIENDS_CLIENT_OBJS) $(FRIENDS_CJSON_OBJ) $(FRIENDS_SODIUM_LIB) $(FRIENDS_SERVICE_LIBS) \
-		$(FRIENDS_HELPER_FRAMEWORKS) -Wl,-dead_strip -o "$(FRIENDS_UI_E2E_HELPER)"
+	cp "$(FRIENDS_OBJC_E2E_HELPER)" "$(FRIENDS_UI_E2E_HELPER)"
 	clang $(PORTABLE_TEST_OPTFLAGS) $(FRIENDS_OBJC_FLAGS) -I$(FRIENDS_E2E_DIR) -c $(FRIENDS_E2E_DIR)/SZFriendsE2EHarness.m \
 		-o "$(FRIENDS_UI_E2E_HARNESS_O)"
 	clang++ $(HOST_ADAPTER_FLAGS) -I$(FRIENDS_E2E_DIR) -I$(FRIENDS_UI_E2E_DIR) $(FRIENDS_UI_E2E_SRCS) \

@@ -1,10 +1,10 @@
 # Shenzhen Friends portable core (Rust, portable/friends/core-rs) and the golden vectors that tie it to this helper.
 # Included by friends/friends.mk; make runs with cwd portable/. ADR 0015 is the decision.
 #
-#   friends-vectors-check   Objective-C only: rebuilds the vector exporter from the helper's own sources, exports into
-#                           the build tree and fails when friends/fixtures/vectors/ differs. A change to the wire
-#                           format, the Noise code, CPace, identity or Friends IDs that forgets the Rust side fails
-#                           here, on a Mac without a Rust toolchain.
+#   friends-vectors-check   Objective-C only: builds the vector exporter against the frozen Objective-C helper
+#                           (friends-objc-frozen below), exports into the build tree and fails when
+#                           friends/fixtures/vectors/ differs: the committed vectors stay what the helper released
+#                           Macs run gives, on a Mac without a Rust toolchain.
 #   friends-vectors-export  The same export, written over friends/fixtures/vectors/ (then run the Rust suite).
 #   friends-core-rs-check   cargo test for the Rust workspace against those same files. Needs cargo; not part of
 #                           friends-suite until the release machines carry a pinned Rust toolchain (ADR 0015 § Waves).
@@ -14,8 +14,8 @@
 #                           stable toolchain with those targets added; nothing is linked or run, so the datachannel
 #                           stack's C and C++ are not compiled (SZFRIENDS_DATACHANNEL_NO_NATIVE).
 #   friends-core-rs-interop-check
-#                           a Rust peer against the helper's own session, store and transfer code
-#                           (tools/objc-session-peer, linked against the service objects) on loopback: requests, Add by
+#                           a Rust peer against the Objective-C helper's session, store and transfer code
+#                           (tools/objc-session-peer, built against the frozen helper) on loopback: requests, Add by
 #                           ID, 200 MiB with resume after a cut and across rekeys, tampering, and one person's two
 #                           devices joining, syncing and parting, each side approving (crates/szfriends-interop);
 #                           then a whole Rust helper against the whole Objective-C helper meeting on loopback Bonjour
@@ -48,8 +48,7 @@
 #   friends-relay-rule-check
 #                           in friends-suite, release-blocking: the owner's relay rule (ADR 0020) in both helpers. The
 #                           scheduler's scenario table (relay rows) and the racer's backoffs in the Rust core, the
-#                           online order's retries while relayed (Rust; the Objective-C ones are friends-order-check's,
-#                           its table friends-transfer-check's), then the bench's relay cases (BENCH_RELAY) for every
+#                           online order's retries while relayed (Rust), then the bench's relay cases (BENCH_RELAY) for every
 #                           pairing of the two helpers: the relay carries nothing beside a working direct route and a
 #                           route that appears carries within a second; then two whole Rust helpers through the local
 #                           host and a real coturn (FRIENDS_TEST_COTURN, Homebrew's found by itself): relayed, then
@@ -67,31 +66,29 @@ FRIENDS_CORE_RS_MANIFEST = --manifest-path "$(FRIENDS_CORE_RS_DIR)/Cargo.toml" \
 	--config "$(abspath $(FRIENDS_CORE_RS_DIR))/.cargo/config.toml"
 FRIENDS_CORE_RS_BUILD := $(FRIENDS_BUILD)/core-rs
 FRIENDS_VECTORS_DIR := friends/fixtures/vectors
-FRIENDS_VECTORS_TOOL_DIR := $(FRIENDS_CORE_RS_DIR)/tools/objc-vectors
-FRIENDS_VECTORS_TOOL := $(FRIENDS_CORE_RS_BUILD)/SZFVectorExport
 FRIENDS_VECTORS_OUT := $(FRIENDS_CORE_RS_BUILD)/vectors
-
-# What the exporter calls: the Noise state machine, frame codec and secure channel (session), identity, CPace, join
-# tags and Friends IDs (identity), presence tags and the session race (discovery; the racer needs the TXT helpers),
-# the Bluetooth presence value, the store with what it links (the mention form, pictures, previews), sync, and the
-# fast-transfer area with BLAKE3 (its vectors go to transfer/ beside the others). Production sources, not copies.
-FRIENDS_VECTORS_SRCS = $(wildcard $(FRIENDS_VECTORS_TOOL_DIR)/*.m) $(FRIENDS_SESSION_C_SRCS) \
-	$(FRIENDS_SESSION_M_SRCS) $(FRIENDS_IDENTITY_SRCS) \
-	friends/service/discovery/SZFriendsPresence.m friends/service/discovery/SZFriendsRouteRacer.m \
-	friends/service/discovery/SZFriendsNetworkTXT.m friends/service/discovery/SZFriendsBluetoothPresence.m \
-	$(FRIENDS_STORE_SRCS) $(FRIENDS_SYNC_SRCS) $(FRIENDS_TRANSFER_SRCS) \
-	friends/service/presentation/SZFriendsMentions.m friends/avatars/SZFriendsPicture.m \
-	friends/avatars/SZFriendsAnimalSet.m friends/avatars/SZFriendsPictureErrors.m
 FRIENDS_VECTORS_STORE_FIXTURE := friends/service/store/tests/fixtures/store-v1.sql
 
-.PHONY: friends-vectors-tool
-friends-vectors-tool: $(FRIENDS_SODIUM_LIB) $(FRIENDS_BLAKE3_LIB) $$(FRIENDS_IDENTITY_WORDS_O)
-	@mkdir -p "$(FRIENDS_CORE_RS_BUILD)"
-	@rm -f "$(FRIENDS_VECTORS_TOOL)"
-	clang $(PORTABLE_TEST_OPTFLAGS) $(FRIENDS_OBJC_FLAGS) $(FRIENDS_SODIUM_CFLAGS) $(FRIENDS_BLAKE3_CFLAGS) \
-		-Wno-missing-prototypes -x objective-c $(filter %.m,$(FRIENDS_VECTORS_SRCS)) -x c $(filter %.c,$(FRIENDS_VECTORS_SRCS)) -x none \
-		$(FRIENDS_IDENTITY_WORDS_O) $(FRIENDS_SODIUM_LIB) $(FRIENDS_BLAKE3_LIB) -framework Foundation $(FRIENDS_IDENTITY_LIBS) \
-		$(FRIENDS_STORE_LIBS) -o "$(FRIENDS_VECTORS_TOOL)"
+# The Objective-C side of every check below (ADR 0028 stage 1d). The Mac apps embed the Rust helper and service/ is
+# gone, but Macs that have not updated still run the Objective-C helper, so the Rust core is still checked against
+# it: tools/objc-frozen.sh builds that helper as it was when service/ was deleted (SZFRIENDS_OBJC_REF names another
+# commit or tag, such as pdf/26.12.4-1) in a git worktree under $(FRIENDS_CORE_RS_BUILD)/released, with this tree's
+# peers (tools/objc-vectors, tools/objc-session-peer, tools/objc-dc-peer, the NAT matrix's peer, the dropdown e2e's
+# helper) compiled against it, into $(FRIENDS_OBJC_FROZEN). It runs every time; make in the frozen tree decides what
+# to rebuild.
+FRIENDS_OBJC_FROZEN := $(FRIENDS_CORE_RS_BUILD)/objc-frozen
+FRIENDS_VECTORS_TOOL := $(FRIENDS_OBJC_FROZEN)/SZFVectorExport
+FRIENDS_SESSION_PEER := $(FRIENDS_OBJC_FROZEN)/SZFSessionPeer
+FRIENDS_OBJC_HELPER_EXE := $(FRIENDS_OBJC_FROZEN)/szfriends-objc-helper
+FRIENDS_LINKS_E2E_HELPER := $(FRIENDS_OBJC_FROZEN)/szfriends-links-e2e-helper
+FRIENDS_DC_PEER := $(FRIENDS_OBJC_FROZEN)/SZFDataChannelPeer
+FRIENDS_OBJC_NAT_PEER := $(FRIENDS_OBJC_FROZEN)/szfnat-peer
+FRIENDS_OBJC_E2E_HELPER := $(FRIENDS_OBJC_FROZEN)/szfriends-e2e-helper
+
+.PHONY: friends-objc-frozen friends-vectors-tool friends-session-peer
+friends-objc-frozen:
+	"$(FRIENDS_CORE_RS_DIR)/tools/objc-frozen.sh" "$(FRIENDS_CORE_RS_BUILD)"
+friends-vectors-tool friends-session-peer: friends-objc-frozen
 
 FRIENDS_TEST_TARGETS += friends-vectors-check
 .PHONY: friends-vectors-check
@@ -211,32 +208,17 @@ friends-core-rs-fuzz:
 			-print_final_stats=1) || exit 1; \
 	done; echo "friends-core-rs-fuzz passed"
 
-# The Objective-C interop peer: the helper's service objects with tools/objc-session-peer as main, linked as the
-# two-helper harness links its runner (tests/e2e/e2e.mk), then the interop suite with it as the other side. Release
-# builds of the Rust peer, so 200 MiB moves at the speed the two codecs allow. Loopback only; temporary homes.
-FRIENDS_SESSION_PEER_DIR := $(FRIENDS_CORE_RS_DIR)/tools/objc-session-peer
-FRIENDS_SESSION_PEER := $(FRIENDS_CORE_RS_BUILD)/SZFSessionPeer
-
-.PHONY: friends-session-peer
-friends-session-peer: $$(FRIENDS_SERVICE_OBJS) $(FRIENDS_SODIUM_LIB) $(FRIENDS_CJSON_OBJ) $$(FRIENDS_CLIENT_OBJS)
-	@mkdir -p "$(FRIENDS_CORE_RS_BUILD)"
-	@rm -f "$(FRIENDS_SESSION_PEER)"
-	clang $(PORTABLE_TEST_OPTFLAGS) $(FRIENDS_OBJC_FLAGS) $(FRIENDS_SODIUM_CFLAGS) -Wno-missing-prototypes \
-		$(wildcard $(FRIENDS_SESSION_PEER_DIR)/*.m) $(FRIENDS_SERVICE_OBJS) $(FRIENDS_CLIENT_OBJS) \
-		$(FRIENDS_CJSON_OBJ) $(FRIENDS_SODIUM_LIB) $(FRIENDS_SERVICE_LIBS) -framework Foundation -Wl,-dead_strip \
-		-o "$(FRIENDS_SESSION_PEER)"
-
 .PHONY: friends-core-rs-interop-check
-friends-core-rs-interop-check: friends-session-peer $$(FRIENDS_HELPER_EXE)
+friends-core-rs-interop-check: friends-objc-frozen
 	SZFRIENDS_OBJC_PEER="$(abspath $(FRIENDS_SESSION_PEER))" \
 		CARGO_TARGET_DIR="$(abspath $(FRIENDS_CORE_RS_BUILD))/target" \
 		cargo test $(FRIENDS_CORE_RS_MANIFEST) --locked --release -p szfriends-interop \
 		--test objc_interop -- --test-threads=1 --nocapture
-	SZFRIENDS_OBJC_HELPER="$(abspath $(FRIENDS_HELPER_EXE))" \
+	SZFRIENDS_OBJC_HELPER="$(abspath $(FRIENDS_OBJC_HELPER_EXE))" \
 		CARGO_TARGET_DIR="$(abspath $(FRIENDS_CORE_RS_BUILD))/target" \
 		cargo test $(FRIENDS_CORE_RS_MANIFEST) --locked --release -p szfriends-interop \
 		--test objc_nearby -- --test-threads=1 --nocapture
-	SZFRIENDS_OBJC_HELPER="$(abspath $(FRIENDS_HELPER_EXE))" \
+	SZFRIENDS_OBJC_HELPER="$(abspath $(FRIENDS_OBJC_HELPER_EXE))" \
 		CARGO_TARGET_DIR="$(abspath $(FRIENDS_CORE_RS_BUILD))/target" \
 		cargo test $(FRIENDS_CORE_RS_MANIFEST) --locked --release -p szfriends-interop \
 		--test objc_again --test objc_dir_bridge --test objc_routes -- --test-threads=1 --nocapture
@@ -253,8 +235,8 @@ friends-core-rs-interop-check: friends-session-peer $$(FRIENDS_HELPER_EXE)
 # computers joined through the host alone, whose sync moves off the relay once a direct connection works. Loopback
 # only; temporary homes.
 .PHONY: friends-core-rs-online-check
-friends-core-rs-online-check: friends-session-peer friends-links-e2e-helper $$(FRIENDS_HELPER_EXE)
-	SZFRIENDS_OBJC_PEER="$(abspath $(FRIENDS_SESSION_PEER))" SZFRIENDS_OBJC_HELPER="$(abspath $(FRIENDS_HELPER_EXE))" \
+friends-core-rs-online-check: friends-objc-frozen
+	SZFRIENDS_OBJC_PEER="$(abspath $(FRIENDS_SESSION_PEER))" SZFRIENDS_OBJC_HELPER="$(abspath $(FRIENDS_OBJC_HELPER_EXE))" \
 		SZFRIENDS_HOST_SERVER_DIR="$(abspath $(FRIENDS_HOST_SERVER_DIR))" FRIENDS_TEST_COTURN="$(FRIENDS_TEST_COTURN)" \
 		CARGO_TARGET_DIR="$(abspath $(FRIENDS_CORE_RS_BUILD))/target" \
 		cargo test $(FRIENDS_CORE_RS_MANIFEST) --locked --release -p szfriends-interop \
@@ -288,17 +270,11 @@ friends-core-rs-nat-check: friends-nat-emulator-build
 		"$(FRIENDS_NATEMU_BUILD)/szfnat-peer" "$(CURDIR)/$(FRIENDS_HOST_SERVER_DIR)" \
 		"$(CURDIR)/$(FRIENDS_NATEMU_DIR)/stun-host.mjs" "$(FRIENDS_CORE_RS_BUILD)/punching-matrix-rust-answerer.md"
 
-# The helper's transport sources and the stack's archives, built for this Mac, answering the Rust peer of
-# crates/szfriends-datachannel-sys/tests/objc_interop.rs. That test skips, and says so, without SZFRIENDS_DC_OBJC_PEER.
-FRIENDS_DC_PEER := $(FRIENDS_CORE_RS_BUILD)/SZFDataChannelPeer
-FRIENDS_DC_PEER_SRC := $(FRIENDS_CORE_RS_DIR)/tools/objc-dc-peer/SZFDataChannelPeer.m
-
+# The Objective-C helper's online transport (the frozen tree's, tools/objc-dc-peer as main), answering the Rust peer
+# of crates/szfriends-datachannel-sys/tests/objc_interop.rs. That test skips, and says so, without
+# SZFRIENDS_DC_OBJC_PEER.
 .PHONY: friends-datachannel-rs-check
-friends-datachannel-rs-check: $$(FRIENDS_DATACHANNEL_LIBS)
-	@mkdir -p "$(FRIENDS_CORE_RS_BUILD)"
-	@rm -f "$(FRIENDS_DC_PEER)"
-	clang $(PORTABLE_TEST_OPTFLAGS) $(FRIENDS_ONLINE_CFLAGS) "$(FRIENDS_DC_PEER_SRC)" \
-		$(FRIENDS_ONLINE_TRANSPORT_SRCS) $(FRIENDS_ONLINE_LINK) -framework Foundation -o "$(FRIENDS_DC_PEER)"
+friends-datachannel-rs-check: friends-objc-frozen
 	CARGO_TARGET_DIR="$(abspath $(FRIENDS_CORE_RS_BUILD))/target" \
 		SZFRIENDS_DC_OBJC_PEER="$(abspath $(FRIENDS_DC_PEER))" \
 		cargo test $(FRIENDS_CORE_RS_MANIFEST) -p szfriends-datachannel-sys --locked

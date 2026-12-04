@@ -6,15 +6,6 @@
 FRIENDS_PUBLIC_HEADERS += \
 	friends/client/szfriends_client.h \
 	friends/avatars/SZFriendsAvatars.h \
-	friends/service/presentation/SZFriendsPresentation.h \
-	friends/service/helper/SZFriendsHelper.h \
-	friends/service/store/SZFriendsStore.h \
-	friends/service/store/SZFriendsOutbox.h \
-	friends/service/store/SZFriendsTransfers.h \
-	friends/service/identity/SZFriendsIdentity.h \
-	friends/service/session/SZFriendsSession.h \
-	friends/service/discovery/SZFriendsDiscovery.h \
-	friends/service/host/SZFriendsHostConnection.h \
 	friends/mac/SZFriendsHost.h \
 	friends/mac/SZFriendsHelperLink.h \
 	friends/mac/SZFriendsDropdownController.h \

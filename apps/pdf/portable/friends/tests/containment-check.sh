@@ -33,16 +33,14 @@ sqlite_lib="sql""ite3"
 sqlite_file="friends.sql""ite"
 store_pattern="$sqlite_lib|${sqlite_file/./\\.}"
 
-# Files that still name the database outside the store, each waiting on its owner: only friends.mk now, whose
-# comment lists what the service areas link (the helper dropped databasePath and its test in wave 4). A stale entry
-# would let a file add the database's name unseen, so remove an entry as soon as its file stops naming it; the rule
-# applies to every other file.
-store_pending_exemptions=" friends.mk "
+# Files that still name the database outside the store, each waiting on its owner: none since friends.mk stopped
+# listing what the Objective-C service linked (ADR 0028 stage 1d). A stale entry would let a file add the database's
+# name unseen, so remove an entry as soon as its file stops naming it; the rule applies to every other file.
+store_pending_exemptions=" "
 
-# Files allowed to name one reader build variable, each with its reason: universal.mk runs the portable Makefile
-# itself for each slice and must turn its release mode off there (the variable belongs to that Makefile, not to a
-# reader source Friends uses).
-reader_exemptions=" service/helper/universal.mk "
+# Files allowed to name one reader build variable, each with its reason: none since the Objective-C helper's
+# universal.mk went with service/ (ADR 0028 stage 1d).
+reader_exemptions=" "
 
 is_code_file() {
     case "$1" in
