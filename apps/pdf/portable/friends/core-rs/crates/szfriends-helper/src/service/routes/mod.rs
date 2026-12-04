@@ -27,6 +27,8 @@ const EVENT_SPACING: Duration = Duration::from_millis(100);
 const PENDING: Duration = Duration::from_millis(1000);
 /// A pair with no session, sighting or online try left is forgotten after this.
 const FORGET_AFTER: Duration = Duration::from_secs(60);
+/// A pair's last peer STATUS still says what that device does for this long after its session ended.
+const LAST_STATUS_FOR: Duration = Duration::from_secs(60);
 
 /// One route's tries for one pair: what [`szfriends_core::routes::TryState`] is made from.
 #[derive(Clone, Copy, Debug, Default)]
@@ -108,6 +110,12 @@ pub(crate) struct RoutesArea {
     status_checked_at: Option<Instant>,
     /// Device keys with a direct online try running (the online driver's word).
     online_trying: HashMap<[u8; 32], bool>,
+    /// Each pair's newest peer STATUS and when the planner last read it: what the peer said survives its session for
+    /// [`LAST_STATUS_FOR`], so the dial that replaces a dead session knows whether the peer will dial us itself.
+    last_peer: HashMap<String, (Status, Instant)>,
+    /// When the system last said the network changed: a phone's own status sees the same move just after, and
+    /// handles it only when no system event did (`local.rs`).
+    pub(crate) system_network_at: Option<Instant>,
     lan_refreshed_at: Option<Instant>,
     bluetooth_refreshed_at: Option<Instant>,
     next_due: Option<Instant>,
@@ -132,6 +140,8 @@ impl Default for RoutesArea {
             sent: HashMap::new(),
             status_checked_at: None,
             online_trying: HashMap::new(),
+            last_peer: HashMap::new(),
+            system_network_at: None,
             lan_refreshed_at: None,
             bluetooth_refreshed_at: None,
             next_due: None,
@@ -146,10 +156,20 @@ impl RoutesArea {
 
     /// The network changed: this device's status is read again at once, and every route's inputs changed.
     pub(crate) fn network_changed(&mut self) {
+        self.system_network_at = Some(Instant::now());
         self.network_dirty = true;
         self.network_generation += 1;
         self.events += 1;
     }
+}
+
+/// A device on no network the LAN could use: neither Wi-Fi nor a cable, and on cellular or without the Internet (a
+/// device whose platform says nothing of its links still says Internet, so an unknown is never read as off).
+pub(crate) fn off_lan(status: &Status) -> bool {
+    use szfriends_core::wire::status::flag;
+    !status.has(flag::WIFI)
+        && !status.has(flag::ETHERNET)
+        && (status.has(flag::CELLULAR) || !status.has(flag::INTERNET))
 }
 
 /// The pair key of one of our own devices, as the merger names it.
@@ -274,6 +294,10 @@ impl State {
         self.sample_rate(key, &context, now);
         let work = self.pair_work(key, &context);
         let mut input = self.planner_input(key, &context, work, now);
+        if let Some(peer) = &input.peer {
+            self.routes.last_peer.retain(|_, (_, at)| now.duration_since(*at) < LAST_STATUS_FOR);
+            self.routes.last_peer.insert(key.to_owned(), (peer.clone(), now));
+        }
         let fingerprint = inputs::fingerprint(&input, self.routes.network_generation);
         self.update_tracks(key, &context, &input, fingerprint, now);
         input.tries = self.planner_tries(key, fingerprint);
@@ -311,6 +335,16 @@ impl State {
 }
 
 impl State {
+    /// Whether the pair's newest peer STATUS (its live session's, or the one its last session brought within a minute)
+    /// says the peer will not dial us over Bluetooth now: it cannot scan, or it does not see us there (ADR 0027 rule 4,
+    /// lane_dialer: then this side dials at once). `false` with no STATUS: a released helper keeps today's rule.
+    pub(crate) fn peer_leaves_bluetooth_dial(&self, key: &str) -> bool {
+        use szfriends_core::wire::status::flag;
+        let Some((status, at)) = self.routes.last_peer.get(key) else { return false };
+        Instant::now().duration_since(*at) < LAST_STATUS_FOR
+            && !(status.has(flag::BT_SCAN) && status.has(flag::BT_SEES_YOU))
+    }
+
     /// Whether this device's VPN keeps the app off the LAN (ADR 0027 rule 1): LAN and direct Wi-Fi dials would go into
     /// the tunnel and wait out their timeout, so the planner blocks them and nearby dialing skips them.
     pub(crate) fn lan_blocked_here(&self) -> bool {
@@ -319,15 +353,30 @@ impl State {
         vpn.has(vpn_flag::LAN_BLOCKED) && !vpn.has(vpn_flag::EXCLUDED)
     }
 
-    /// The racer's attempts for `candidate`, without the routes this side's VPN blocks.
+    /// Whether the LAN cannot reach the pair now: this device or the peer (its live session's STATUS) is on no
+    /// network that could carry it. A LAN sighting of them is then a record of a network one of us left (a Bonjour
+    /// entry outlives a phone's Wi-Fi), and dialing it only waits out a handshake every second while the file moves on
+    /// another route. Back as soon as a STATUS says Wi-Fi or a cable again.
+    pub(crate) fn lan_gone(&self, key: &str) -> bool {
+        let peer = self
+            .pair_context(key)
+            .and_then(|context| self.status_session(key, &context))
+            .and_then(|id| self.routes.received.get(&id));
+        off_lan(&self.routes.local) || peer.is_some_and(off_lan)
+    }
+
+    /// The racer's attempts for `candidate`, without the routes this side's VPN blocks, nor a LAN that cannot reach
+    /// them now.
     pub(crate) fn usable_attempts(
         &mut self,
         candidate: &szfriends_core::nearby::merger::Candidate,
         now: f64,
     ) -> Vec<szfriends_core::nearby::racer::Attempt> {
         let blocked = self.lan_blocked_here();
+        let gone = candidate.conversation_id.as_deref().is_some_and(|key| self.lan_gone(key));
         let mut attempts = self.nearby.racer.attempts(candidate, self.nearby.merger.matcher(), now);
         attempts.retain(|a| !(blocked && matches!(a.sighting.route, RouteMethod::Lan | RouteMethod::PeerToPeerWifi)));
+        attempts.retain(|a| !(gone && a.sighting.route == RouteMethod::Lan));
         attempts
     }
 }

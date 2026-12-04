@@ -26,6 +26,11 @@ pub fn read() -> Option<PlatformStatus> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = is_tunnel;
+        // A test build's dropped Wi-Fi is the one fact a desktop that reads none says: no Wi-Fi, no Internet.
+        #[cfg(feature = "netsim")]
+        if crate::netsim::conditions().wifi_dropped {
+            return Some(PlatformStatus { wifi: Some(false), validated: Some(false), ..PlatformStatus::default() });
+        }
         None
     }
 }

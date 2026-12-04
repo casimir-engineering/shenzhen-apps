@@ -38,6 +38,12 @@ pub(crate) fn redial_seconds(route: RouteMethod) -> f64 {
     }
 }
 
+/// A first session that heard nothing this long while a file moves is on its way out (ADR 0027 rule 5): a fast route
+/// hears parts, HAVEs or a PING every second, so half a second of silence is a route gone, or going. No lane is dialed
+/// beside it (the peer may have ended it already and would refuse the lane's token), and a session the peer dials
+/// meanwhile wins the race against it (`nearby/links.rs`): the peer dials only with no session, or for a better route.
+pub(crate) const QUIET: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// One group's scheduler (or the first session's alone), and the transfers it knows by key.
 pub struct Schedule {
     pub scheduler: Scheduler,
@@ -172,13 +178,7 @@ impl State {
             lanes.admit_crossed_lanes();
         }
         let group =
-            Group {
-                lanes,
-                dialed: HashMap::new(),
-                device,
-                used_at: HashMap::new(),
-                copy_lanes: Default::default(),
-            };
+            Group { lanes, dialed: HashMap::new(), device, used_at: HashMap::new(), copy_lanes: Default::default() };
         self.sessions.groups.by_head.insert(id, group);
     }
 
@@ -417,6 +417,9 @@ impl State {
             return None; // online lanes are data channels in the peer connection: not built yet
         }
         let session = self.sessions.map.get(&head)?;
+        if self.head_quiet(head, QUIET) {
+            return None;
+        }
         let (Some(conversation), Some(remote_static)) =
             (session.conversation.clone(), session.channel.remote_static().copied())
         else {
@@ -471,6 +474,12 @@ impl State {
             return None;
         }
         Some(provisional)
+    }
+
+    /// Whether session `id` heard nothing for `limit` while a file moves on it.
+    pub(crate) fn head_quiet(&self, id: u64, limit: std::time::Duration) -> bool {
+        let now = szfriends_core::session::monotonic_now();
+        self.sessions.map.get(&id).and_then(|s| s.channel.silent_for(now)).is_some_and(|quiet| quiet >= limit)
     }
 
     /// Whether a file moves by blocks within this session's group, and whether the peer owes us something: the

@@ -399,6 +399,15 @@ impl State {
             }
             Rival::Same(current) => current,
         };
+        // The session carrying them went quiet in the middle of a transfer: its route is gone (the peer, which dialed
+        // this one, ended it already), so the new one carries from now on whatever its route (ADR 0027 rule 5). The
+        // race would keep the dead LAN against a live Bluetooth until the silence closed it.
+        let quiet = crate::service::lanes::QUIET;
+        if self.head_quiet(current, quiet) && !self.head_quiet(id, quiet) {
+            self.trace_race(id, Some(current), "new one wins: the one carrying went quiet mid-transfer");
+            self.supersede(current);
+            return self.adopt(id);
+        }
         match self.race(id, current) {
             Some(true) => {
                 self.trace_race(id, Some(current), "new one wins, the other is superseded");

@@ -129,6 +129,12 @@ impl State {
                 sightings.push(route);
             }
         }
+        // A LAN sighting of a peer on no network (or from this device on none) is stale: not a candidate.
+        if (super::off_lan(&local) || peer.as_ref().is_some_and(super::off_lan))
+            && sightings.contains(&RouteMethod::Lan)
+        {
+            sightings.retain(|r| *r != RouteMethod::Lan);
+        }
         let pair = self.routes.pairs.get(key);
         let mbit = |route: RouteMethod| pair.and_then(|p| p.rate.mbit.get(&(route as u8)).copied());
         let mut live = Live::default();

@@ -16,6 +16,9 @@ use crate::service::State;
 
 /// How often this device's status is read while nothing says the network changed.
 const GATHER_EVERY: Duration = Duration::from_secs(1);
+/// A move the phone's own status shows this soon after the system said the network changed is that same change,
+/// which the system event handled already (the Friends host checked, the online driver gathering, the LAN restarted).
+const SYSTEM_EVENT_COVERS: Duration = Duration::from_secs(3);
 
 const PHONE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
@@ -87,7 +90,9 @@ impl State {
             // A phone gets no network events (a desktop's come from the system): this status is how it learns its
             // network moved, and it does what a desktop does then. The Friends host connection is checked at once
             // and the online driver gathers again, so the Internet route comes back within seconds.
-            if network_moved && PHONE && !first {
+            let handled =
+                self.routes.system_network_at.is_some_and(|at| now.saturating_duration_since(at) < SYSTEM_EVENT_COVERS);
+            if network_moved && PHONE && !first && !handled {
                 crate::log!("this phone's network changed: checking the Friends host and gathering again");
                 if let Some(online) = &self.online {
                     online.network_changed();
