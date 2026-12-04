@@ -17,7 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 object Streams {
-    private class Open(val output: OutputStream, val closeable: Closeable, val writer: ExecutorService, moved: () -> Unit) {
+    private class Open(
+        val output: OutputStream, val closeable: Closeable, val writer: ExecutorService, moved: (Int) -> Unit
+    ) {
         val meter = Meter(moved)
     }
 
@@ -34,7 +36,7 @@ object Streams {
      * What a stream moved, one logcat line (SZFriendsBle) per 2 s while it moves: how fast the radio takes and gives
      * bytes, and how long a write waited for room in the socket.
      */
-    private class Meter(private val moved: () -> Unit) {
+    private class Meter(private val moved: (Int) -> Unit) {
         private var since = System.nanoTime()
         private var wrote = 0L
         private var read = 0L
@@ -43,7 +45,7 @@ object Streams {
 
         @Synchronized
         fun note(id: Long, written: Int = 0, got: Int = 0, waited: Long = 0) {
-            if (written > 0 || got > 0) moved()
+            if (written > 0 || got > 0) moved(written + got)
             wrote += written
             read += got
             if (got > 0) reads++
@@ -70,8 +72,10 @@ object Streams {
     private val next = AtomicLong(1)
     private val open = ConcurrentHashMap<Long, Open>()
 
-    /** Starts reading at once; returns the id the core names the stream by. `moved` runs whenever bytes go either way. */
-    fun add(input: InputStream, output: OutputStream, closeable: Closeable, channel: Channel, moved: () -> Unit = {}): Long {
+    /** Starts reading at once; returns the id the core names the stream by. `moved` gets the bytes each time some go. */
+    fun add(
+        input: InputStream, output: OutputStream, closeable: Closeable, channel: Channel, moved: (Int) -> Unit = {}
+    ): Long {
         val id = next.getAndIncrement()
         val opened = Open(output, closeable, Executors.newSingleThreadExecutor(), moved)
         open[id] = opened

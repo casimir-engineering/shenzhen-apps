@@ -1,5 +1,6 @@
-// The Bluetooth links the L2CAP channels run on (BleRadio), made fast while they carry bytes: the connection interval
-// each one gets and the LE 2M PHY, and a log line for what the stack granted (`adb logcat -s SZFriendsBle`).
+// The Bluetooth links the L2CAP channels run on (BleRadio): the connection interval each one gets (fast while it
+// carries a copy, low-power otherwise), the LE 2M PHY, and a log line for what the stack granted
+// (`adb logcat -s SZFriendsBle`).
 
 package app.shenzhen.friends.nearby
 
@@ -23,14 +24,21 @@ private const val TAG = "SZFriendsBle"
 /** About half a second of a fast link (BleLinkSpeed.shrinkSendBuffer). */
 private const val SEND_BUFFER_BYTES = 64 * 1024
 
-/** A link this long without a byte either way goes back to the balanced interval. */
+/** A link this long without a copy's bytes goes back to the low-power interval. */
 private const val IDLE_MILLIS = 3_000L
+
+/**
+ * A link is fast only while it carries a copy: this many bytes within [BURST_MILLIS]. A message, a HAVE or a keepalive
+ * is a few hundred bytes and goes fine at the low-power interval; a 16 KiB piece of a file is past it.
+ */
+private const val BURST_BYTES = 12 * 1024
+private const val BURST_MILLIS = 1_000L
+
+/** The shortest interval CONNECTION_PRIORITY_LOW_POWER asks for (100 ms, in 1.25 ms units). */
+private const val LOW_POWER_INTERVAL_UNITS = 80
 
 /** The longest interval CONNECTION_PRIORITY_HIGH asks for (15 ms, in 1.25 ms units). */
 private const val FAST_INTERVAL_UNITS = 12
-
-/** The shortest interval CONNECTION_PRIORITY_BALANCED asks for (30 ms, in 1.25 ms units). */
-private const val BALANCED_INTERVAL_UNITS = 24
 
 /** Whether log lines may name devices by their Bluetooth address: debuggable (test) builds only. */
 @Volatile
@@ -86,9 +94,11 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
     }.getOrElse { it.javaClass.simpleName }
 
     /**
-     * One channel's link: fast while bytes move ([moved]), balanced again after [IDLE_MILLIS] without any, so an open
-     * channel waiting for the next message does not keep the radio waking every few milliseconds. Closed with the
-     * channel.
+     * One channel's link: fast while it carries a copy ([moved], [BURST_BYTES] a second), at the low-power interval
+     * otherwise: from [IDLE_MILLIS] after it opens, and again [IDLE_MILLIS] after the copy's bytes stop. The radio is
+     * one for every link: a phone held idle links to four friends' devices beside the one copying to its Mac, at 7.5 to
+     * 30 ms each, while that copy got 19 to 41 KB/s (2026-12-04). An idle link at 100 ms leaves the radio to the copy;
+     * a message on it waits a tenth of a second. Closed with the channel.
      *
      * The central decides the interval. CONNECTION_PRIORITY_HIGH asks for 11.25 to 15 ms: on a link this phone dialled
      * it gets 15 ms; on one a Mac dialled the Mac refuses it (Apple accepts only ranges from 15 ms up) and keeps 30 ms.
@@ -103,6 +113,9 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
         /** What else ends with the link (an accepted link's own GATT client). */
         @Volatile var alsoClose: (() -> Unit)? = null
         @Volatile private var lastMoved = 0L
+        /** The bytes counted towards [BURST_BYTES] since [burstStart]. */
+        private var burstStart = 0L
+        private var burstBytes = 0
         @Volatile private var ended = false
         private val fast = AtomicBoolean(false)
         private val idleCheck = Runnable { checkIdle() }
@@ -125,14 +138,24 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
                 runCatching { "tx ${socket.maxTransmitPacketSize} rx ${socket.maxReceivePacketSize}" }.getOrDefault("?")
             } else "?"
             Log.i(TAG, "link $why: MTU asked $mtu, send buffer $buffer, packets $sizes")
-            if (fast.get()) handler.post { askFast() }
+            if (fast.get()) handler.post { askFast() } else handler.postDelayed(idleCheck, IDLE_MILLIS)
         }
 
-        /** Bytes went either way: cheap, called for every read and write. */
-        fun moved() {
-            lastMoved = System.nanoTime()
+        /** [bytes] went either way: cheap, called for every read and write. */
+        fun moved(bytes: Int) {
+            val now = System.nanoTime()
+            synchronized(this) {
+                if (now - burstStart > BURST_MILLIS * 1_000_000) {
+                    burstStart = now
+                    burstBytes = 0
+                }
+                burstBytes += bytes
+                if (burstBytes < BURST_BYTES) return
+            }
+            lastMoved = now
             if (!ended && fast.compareAndSet(false, true)) {
                 handler.post {
+                    handler.removeCallbacks(idleCheck)
                     askFast()
                     handler.postDelayed(idleCheck, IDLE_MILLIS)
                 }
@@ -148,9 +171,9 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
             }
             fast.set(false)
             val connected = gatt ?: return
-            if (interval()?.let { it >= BALANCED_INTERVAL_UNITS } == true) return
-            val balanced = runCatching { connected.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED) }
-            Log.i(TAG, "link $why: idle, balanced priority ${balanced.getOrNull()}")
+            if (interval()?.let { it >= LOW_POWER_INTERVAL_UNITS } == true) return
+            val low = runCatching { connected.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER) }
+            Log.i(TAG, "link $why: idle, low-power priority ${low.getOrNull()}")
         }
 
         private fun askFast() {
