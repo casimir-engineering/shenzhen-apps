@@ -58,6 +58,8 @@ pub(crate) struct Pair {
     said: String,
     pub rate: Rate,
     alive_at: Instant,
+    /// When the plan last asked the online driver to open the relay (rule 5); none while the plan does not want it.
+    relay_asked_at: Option<Instant>,
 }
 
 impl Pair {
@@ -70,6 +72,7 @@ impl Pair {
             said: String::new(),
             rate: Rate::default(),
             alive_at: now,
+            relay_asked_at: None,
         }
     }
 }

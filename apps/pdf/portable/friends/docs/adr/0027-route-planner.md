@@ -84,6 +84,18 @@ live), 11 on mains power or charging, 12 sees the recipient over Bluetooth now (
 bit 13, so it differs per session), 13 dials Bluetooth lanes itself (a phone that can scan: its dial gets a 15 ms
 connection interval, a Mac's own dial 30 ms, which is 85 to 98 KB/s against 20 to 57).
 
+**Where the facts come from.** `nat` and `public4` are the online driver's NAT classification on the current network
+(the host's two STUN servers, ADR 0009): its class, its port step when it maps per destination, and the
+server-reflexive IPv4 address the primary server saw; absent until the classifier answered on this network, and on a
+helper without online. `measured`'s round trip is the sending scheduler's on that route's lanes (the shortest it
+measured; 0 while none measured itself or nothing is sent from this side by blocks). On Android, `vpn` bit 0 comes
+from the VPN network's transport info, whose text says `bypassable=` from Android 14 (the field itself,
+VpnTransportInfo.isBypassable, is a system API); before that, from binding a socket to the network under the VPN,
+which the system refuses with EPERM when the VPN keeps the app in (no packet is sent). When neither can tell (no
+network under the VPN) the bit is left clear, which every helper, released ones included, reads as "not bypassable",
+as before: no separate "unknown" is sent. The owner's POCO F7 (Android 16) says `bypassable=false` for its AmneziaWG
+tunnel.
+
 **Privacy.** Friends get what decides a route and nothing that identifies a place: network names and subnets only
 as keyed hashes under the session's handshake hash h, which only the two ends know, so a friend learns "same network
 as me, now" and nothing they could compare across sessions or with anyone else; whether a VPN is on and what it
@@ -142,7 +154,13 @@ failures since the inputs last changed), whether the Friends host is reachable, 
    phone's dial). A lane the plan no longer wants closes after ADR 0025's 30 s.
 5. **Downgrade.** When the route carrying the session dies, the best other live route carries it (a lane or a
    standby session, as today) and rule 3 applies at once. The relay is still the last resort (ADR 0020): it opens
-   only when every feasible direct route was tried since the inputs last changed and none carries the session.
+   only when every feasible direct route was tried since the inputs last changed and none carries the session. Then
+   the helper asks the online driver to open it now (asked again every 5 s while the plan still says so): the
+   attempt standing by with no direct try running opens it exactly as its spent budget would, forgetting the route it
+   stood by for (gone, or the plan would not say relay), so it does not leave the relay for that route until the
+   helper says a route works again; with no attempt, one starts and its own budget opens the relay once its checks
+   fail. Only the offerer opens it (the answerer's plan asks, and its order answers nothing, as for every relay); a
+   test build that never relays answers nothing. Leaving the relay stays the order's (ADR 0020).
 6. **Internet through or around a VPN.** On a Mac whose VPN holds the default route and lets the app bind the
    physical interface (`vpn` flag bit 0), direct connections go around it (ADR 0011, Revised), whatever the friend's
    addresses look like: a peer inside a full tunnel is reached at its tunnel's exit, which the physical interface
@@ -194,8 +212,11 @@ implementations follow.
 PROTOCOL.md § Shared objects, Route gains two optional keys that older views ignore:
 
 - `carried`: the methods carrying data now, the session's first, then its lanes' (`["internet", "bluetooth"]`);
-  views draw one icon per method on the right of a friend's row and in the conversation header, in that order, then
-  the found methods not carrying (a7bb20d2), each icon once.
+  views draw one icon per method on the right of a friend's row, of the You row and of each row of Your computers,
+  and in the conversation header after the subtitle, in that order, then the found methods not carrying (a7bb20d2),
+  each icon once. Icons are on the right only, never before the words. The You conversation's header carries the
+  You row's route (the worst way any other computer is connected now, its `carried` and `vpn`), so it shows how
+  "Here and on Raph’s POCO F7" is reached, and its accessibility label ends with that route read aloud.
 - `vpn`: `null`, or `{ "ours": bool, "theirs": bool }` for an Internet or relay route; views draw a small shield on
   that route's icon, and the route's `label` and the row's accessibility label say it in words written for the
   reader: "Online, direct, through your VPN", "… through Mei’s VPN", "… through your VPN and Mei’s"; for the person's

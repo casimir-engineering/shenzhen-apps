@@ -1,6 +1,7 @@
 //! This device's own STATUS (ADR 0027 § 1): what the phone's platform says (`nearby::platform_status`) or what a
 //! desktop can read (`nearby::netinfo`), read at most once a second and at once after a network change; and at every
-//! pass the Bluetooth adapter's state, whether the Friends host is checked in, and the owner's direct Wi-Fi rule. What
+//! pass the Bluetooth adapter's state, whether the Friends host is checked in, the NAT class, port step and public
+//! IPv4 address the online driver measured, and the owner's direct Wi-Fi rule. What
 //! nobody can say stays out, and a reach nobody can say is counted as there (the planner reads a missing flag as
 //! "no", so an unknown Internet or radio would block a route that works).
 
@@ -55,8 +56,12 @@ impl State {
         if self.direct_wifi_capability() != 0 {
             flags |= flag::DIRECT_WIFI;
         }
+        // The NAT as the online driver measured it on this network, and the address it was seen from (tags 7, 8).
+        let (nat, public4) = self.online.as_ref().map(|o| o.nat()).unwrap_or_default();
         let status = Status {
             flags,
+            nat,
+            public4,
             vpn: platform.vpn,
             battery: platform.battery,
             vpn_interfaces: platform.vpn_interfaces,

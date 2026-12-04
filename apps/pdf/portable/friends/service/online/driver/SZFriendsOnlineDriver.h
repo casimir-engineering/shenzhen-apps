@@ -166,6 +166,10 @@ typedef NS_ENUM(NSInteger, SZFriendsOnlineFriendReach) {
 // starts at once, in the running attempt (-[SZFriendsOnlineOrder tryDirectNow]) or a new one. Does nothing while a
 // direct try runs or one carries the session.
 - (void)tryDirectNowForFriend:(NSData *)identityKey;
+// The route planner opens the relay toward this friend now (ADR 0027 rule 5): the attempt standing by opens it as its
+// spent budget would (-[SZFriendsOnlineOrder openRelayNow]); with none, one starts, and its own budget opens the relay
+// once its checks fail.
+- (void)openRelayNowForFriend:(NSData *)identityKey;
 // This network's NAT class and step (ADR 0011 § NAT class), and the server-reflexive IPv4 address learnt with it (nil
 // when none): what STATUS tells the other side (ADR 0027 § 1).
 @property(nonatomic, readonly) SZFriendsNATClass natClass;

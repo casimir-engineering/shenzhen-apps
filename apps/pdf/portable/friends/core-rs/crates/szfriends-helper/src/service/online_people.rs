@@ -51,4 +51,10 @@ impl super::OnlineRoutes {
     pub fn try_direct_now(&self, device: [u8; 32]) {
         self.online.try_direct_now(device);
     }
+
+    /// ADR 0027 rule 5: the route planner opens the relay toward this device now (its attempt standing by opens it;
+    /// none running, one starts and opens it when its checks fail).
+    pub fn open_relay_now(&self, device: [u8; 32]) {
+        self.online.open_relay_now(device);
+    }
 }

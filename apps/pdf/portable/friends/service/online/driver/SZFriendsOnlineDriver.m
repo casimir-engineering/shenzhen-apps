@@ -293,6 +293,16 @@ static const NSUInteger kReplayCacheCapacity = 4096;
     [self reachFriend:identityKey];
 }
 
+- (void)openRelayNowForFriend:(NSData *)identityKey {
+    if (!self.available || identityKey.length != 32) return;
+    for (SZFriendsOnlineAttempt *attempt in _attempts.copy) {
+        if (![attempt.peer isEqualToData:identityKey] || attempt.ended) continue;
+        [attempt openRelayNow];
+        return;
+    }
+    [self tryDirectNowForFriend:identityKey];
+}
+
 - (SZFriendsNATClass)natClass {
     return _context ? _context.natClass : SZFriendsNATClassUnknown;
 }

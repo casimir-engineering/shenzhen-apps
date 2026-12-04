@@ -154,6 +154,14 @@ impl Context {
         self.classification().map_or(0, |c| c.signal_step())
     }
 
+    /// The server-reflexive IPv4 address the classification saw from the primary STUN server, on this network.
+    pub fn mapped_ipv4(&mut self) -> Option<std::net::Ipv4Addr> {
+        match self.classification()?.primary? {
+            SocketAddr::V4(v4) => Some(*v4.ip()),
+            SocketAddr::V6(_) => None,
+        }
+    }
+
     /// Once per network while the class is unknown: two Binding requests from one socket, on a thread of its own.
     pub fn measure_nat_class(&mut self) {
         let (Some(primary), Some(secondary)) = (self.stun_primary, self.stun_secondary) else { return };

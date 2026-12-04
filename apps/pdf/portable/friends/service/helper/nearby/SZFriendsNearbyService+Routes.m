@@ -11,8 +11,8 @@
 // dialed on the next pass, Bluetooth scanning afresh; the Internet's direct path starts now in the online attempt
 // (SZFriendsOnlineDriver -tryDirectNowForFriend:). A try counts as failed when its route did not come live within its
 // window. The LAN's discovery browses again; a Bluetooth lane is dialed beside a slow route; the next direct Internet
-// connection goes around our VPN again once its inputs changed. The relay is the online attempt's last phase as
-// before (ADR 0020).
+// connection goes around our VPN again once its inputs changed. When the plan says the relay (rule 5), the online
+// attempt opens it now (SZFriendsOnlineDriver -openRelayNowForFriend:), as its spent budget would (ADR 0020).
 
 #import "service/helper/nearby/SZFriendsNearbyCopies.h"
 #import "service/helper/nearby/SZFriendsNearbyInternal.h"
@@ -34,6 +34,7 @@ static const double kRateWindowMs = 3000, kRateTrustMs = 2000;
 static const double kUnknownMbit = 1000;     // too early to say: no lane for a slow route yet
 static const double kInternetStartMs = 3000; // a direct try that never started counts as failed after this
 static const double kInternetMaxMs = 60000;
+static const double kRelayAskEveryMs = 5000; // the relay asked for again while the plan still wants it
 
 static double RoutesNowMs(void) {
     return NSProcessInfo.processInfo.systemUptime * 1000;
@@ -75,6 +76,7 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
 @property(nonatomic) uint64_t rateLink;
 @property(nonatomic, strong) NSMutableArray<NSArray<NSNumber *> *> *rateSamples; // [ms, bytes]
 @property(nonatomic) double refreshedMs;
+@property(nonatomic) double relayAskedMs; // when the plan last asked for the relay; 0 while it does not want it
 @property(nonatomic, strong, nullable) SZFriendsRoutePlan *plan;
 @property(nonatomic, copy, nullable) NSString *logged;
 @end
@@ -275,7 +277,8 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
     return status;
 }
 
-// The session's and its lanes' bytes per second each way since the last measured STATUS, by route.
+// The session's and its lanes' bytes per second each way since the last measured STATUS, by route, with the round
+// trip the scheduler measured.
 - (NSArray<NSValue *> *)routesMeasuredOnLink:(SZFriendsPeerLink *)head nowMs:(double)now {
     SZFRoutesState *state = [self routesState];
     NSMutableDictionary<NSNumber *, NSArray<NSNumber *> *> *byRoute = [NSMutableDictionary dictionary];
@@ -293,10 +296,19 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
         NSArray<NSNumber *> *sum = byRoute[@(member.raceRoute)];
         byRoute[@(member.raceRoute)] = @[ @(out + sum[0].doubleValue), @(in + sum[1].doubleValue) ];
     }
+    // Each route's round trip as the group's scheduler measured it (the shortest of its measured lanes; 0: none yet).
+    NSMutableDictionary<NSNumber *, NSNumber *> *rttMs = [NSMutableDictionary dictionary];
+    for (NSDictionary<NSString *, NSNumber *> *lane in [head.blocks laneSnapshot]) {
+        if (lane[@"rtt"] == nil || !lane[@"measured"].boolValue) continue;
+        double ms = MAX(1, MIN(round(lane[@"rtt"].doubleValue * 1000), UINT16_MAX));
+        NSNumber *route = lane[@"route"], *best = rttMs[route];
+        if (best == nil || ms < best.doubleValue) rttMs[route] = @(ms);
+    }
     NSMutableArray<NSValue *> *measured = [NSMutableArray array];
     for (NSNumber *route in byRoute) {
         SZFriendsStatusMeasure m = {(uint8_t)route.integerValue, (uint32_t)MIN(byRoute[route][0].doubleValue, UINT32_MAX),
-                                    (uint32_t)MIN(byRoute[route][1].doubleValue, UINT32_MAX), 0};
+                                    (uint32_t)MIN(byRoute[route][1].doubleValue, UINT32_MAX),
+                                    (uint16_t)rttMs[route].unsignedIntValue};
         [measured addObject:[NSValue valueWithBytes:&m objCType:@encode(SZFriendsStatusMeasure)]];
     }
     return measured;
@@ -592,6 +604,15 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
         pair.tryStartedMs[route] = @(now);
     }
     if (reconsider) [self scheduleReconsider];
+    // Rule 5: the relay now, through the online attempt (it opens it as its spent budget would and keeps its own rules
+    // for leaving it, ADR 0020); asked when the plan starts wanting it and again every 5 s while it still does.
+    if (!plan.relay) {
+        pair.relayAskedMs = 0;
+    } else if (onlineKey != nil && self.onlineDriver.available &&
+               (pair.relayAskedMs == 0 || now - pair.relayAskedMs >= kRelayAskEveryMs)) {
+        pair.relayAskedMs = now;
+        [self.onlineDriver openRelayNowForFriend:onlineKey];
+    }
     if (plan.refresh.count > 0 && now - pair.refreshedMs >= kRefreshEveryMs) {
         pair.refreshedMs = now; // both say the same network and the LAN has not shown them yet
         [self routesRefreshDiscovery:SZFriendsDiscoveryMethodNetwork];

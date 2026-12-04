@@ -2,6 +2,10 @@
 
 #import "service/online/order/SZFriendsOnlineOrderInternal.h"
 
+#ifndef SZFRIENDS_TEST_INTERNET_ONLY
+#define SZFRIENDS_TEST_INTERNET_ONLY 0
+#endif
+
 BOOL SZFriendsOnlineAttemptWorthStarting(SZFriendsRouteMethod current) {
     return SZFriendsRouteIsBetter(SZFriendsRouteMethodInternet, current);
 }
@@ -244,6 +248,15 @@ static BOOL IsDirectRoute(SZFriendsOnlineRoute route) {
     // The answerer asks the offerer, as after a network change; the offerer opens a new direct connection.
     if (_role != SZFriendsOnlineRoleOfferer) return SZFriendsOnlineOrderActionSignalNetworkChange;
     return [self openRetry];
+}
+
+- (SZFriendsOnlineOrderActions)openRelayNow {
+    if (self.ended || _role != SZFriendsOnlineRoleOfferer || _retryRunning || SZFRIENDS_TEST_INTERNET_ONLY)
+        return SZFriendsOnlineOrderActionNone;
+    if (_phase != SZFriendsOnlinePhaseStandby || _relayOpen) return SZFriendsOnlineOrderActionNone;
+    _otherRoute = SZFriendsRouteMethodNone;
+    _relayAfterRetry = NO;
+    return [self budgetSpent];
 }
 
 - (BOOL)directTryRunning {
