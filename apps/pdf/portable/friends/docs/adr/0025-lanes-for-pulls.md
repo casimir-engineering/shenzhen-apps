@@ -28,7 +28,9 @@ Differences from a friend's group:
 - Bluetooth only, to where the device is seen on Bluetooth.
 - Either side dials: the puller when its scheduler asks for Bluetooth, the holder when its serve has had blocks to
   send for 3 s and moved under 4 MB/s (one may see the other on Bluetooth when the other cannot: a phone's scans are
-  held in the background while its advertising goes on). 10 s between dials, as ADR 0018 § 6.
+  held in the background while its advertising goes on). 10 s between dials, as ADR 0018 § 6. A Mac leaves the lane to
+  an Android phone known to dial at full size for 8 s from when it first wants it, as it does a session (the Mac's
+  `+PhoneDials`): the phone's lane runs at its 15 ms interval, the Mac's at 30 ms (2026-12-04).
 - **Crossed lanes.** Since both sides dial, a lane the other side opened on a one-lane route (Bluetooth, relay) is
   admitted while our own lane there is being opened or is live, so two dialled at once both stand. A friend's group
   keeps the one-lane rule strictly.
