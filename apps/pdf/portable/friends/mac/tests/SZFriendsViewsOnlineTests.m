@@ -49,14 +49,29 @@ static void SZFTestGlyphs(void) {
               @"in the colour of a route that is not up");
 }
 
-// online-list.json: Mei direct and Daniel through the relay in the online colour, Priya connecting in grey.
+// online-list.json with Mei's direct route moving data: her icon in the Internet's colour; Daniel through the relay,
+// up and idle, and Priya connecting in grey (an icon is coloured only while its route moves data).
 static void SZFTestRows(void) {
     SZFriendsContext *context = SZFTestContext([SZFTestHost new], SZFTestReadyLink(NULL));
     SZFriendsListPage *page = [[SZFriendsListPage alloc] initWithContext:context];
     NSWindow *window = SZFTestHostWindow(page, NSMakeSize(400, 640), NSAppearanceNameAqua);
-    [page applySnapshot:SZFTestSnapshot(@"online-list")];
+    NSMutableDictionary *list = [SZFTestSnapshot(@"online-list") mutableCopy];
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSDictionary *row in list[@"rows"]) {
+        if (![row[@"conversation_id"] isEqual:@"c_mei"]) {
+            [rows addObject:row];
+            continue;
+        }
+        NSMutableDictionary *moving = [row mutableCopy], *route = [row[@"route"] mutableCopy];
+        route[@"moving"] = @[ @"internet" ];
+        route[@"moving_label"] = @"Sending over the Internet";
+        moving[@"route"] = route;
+        [rows addObject:moving];
+    }
+    list[@"rows"] = rows;
+    [page applySnapshot:list];
     [page layoutSubtreeIfNeeded];
-    NSDictionary<NSString *, NSNumber *> *expected = @{@"c_mei" : @YES, @"c_daniel" : @YES, @"c_priya" : @NO};
+    NSDictionary<NSString *, NSNumber *> *expected = @{@"c_mei" : @YES, @"c_daniel" : @NO, @"c_priya" : @NO};
     NSUInteger seen = 0;
     for (SZFriendsRowView *row in page.rows) {
         NSNumber *online = expected[row.conversationID ?: @""];
@@ -64,7 +79,10 @@ static void SZFTestRows(void) {
         seen++;
         NSInteger cast = SZFBlueCast(row, NSMakeRect(NSWidth(row.bounds) - 21, 27, 13, 13));
         SZFExpect(online.boolValue ? cast > 60 : cast < 30, @"%@'s route icon is %@ (blue cast %ld)",
-                  row.conversationID, online.boolValue ? @"in the online colour" : @"grey", (long)cast);
+                  row.conversationID, online.boolValue ? @"in the Internet's colour" : @"grey", (long)cast);
+        if (online.boolValue)
+            SZFExpect([row.listRouteTip isEqualToString:@"Sending over the Internet"], @"Mei's tooltip says what moves: %@",
+                      row.listRouteTip);
     }
     SZFExpect(seen == expected.count, @"the online rows are listed (%lu)", (unsigned long)seen);
     (void)window;

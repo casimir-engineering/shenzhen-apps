@@ -3,6 +3,7 @@
 // icons under the time, after its route's; a row without `found` (not nearby, or an older helper) draws neither. The snapshots are written here as the spec gives them.
 
 #import "SZFriendsViewsTestSupport.h"
+#import "mac/SZFriendsTransferProgress.h"
 
 static NSDictionary *SZFFound(NSArray *methods, NSString *label) {
     return @{@"methods" : methods, @"label" : label};
@@ -70,16 +71,18 @@ void SZFTestFoundRows(void) {
     SZFExpect([rows[2].foundMethods isEqual:(@[ @"lan", @"bluetooth" ])] &&
                   [rows[2].foundLabel isEqualToString:@"Local network and Bluetooth"],
               @"Mei: %@ %@", rows[2].foundMethods, rows[2].foundLabel);
-    // The icons sit at the start of the second line, in the local route colour: one for Kenji, two for Mei.
-    uint32_t route = SZFTestResolved(SZFriendsRouteColor(context.appearance, @"local"), NSAppearanceNameAqua);
+    // The icons sit at the start of the second line, grey (seen nearby, moving nothing), as their words: one for
+    // Kenji, two for Mei (after one icon the words begin where Mei's second icon stands).
+    uint32_t grey = SZFTestResolved(context.appearance.secondaryTextColor, NSAppearanceNameAqua);
     for (NSUInteger i = 0; i < 3; i++) {
         SZFriendsRowView *row = rows[i];
         CGFloat textX = 8 + 34 + 10, midY = NSMidY(row.bounds);
-        NSUInteger first = SZFRoutePixels(row, NSMakeRect(textX, midY + 3, 11, 13), route);
-        NSUInteger second = SZFRoutePixels(row, NSMakeRect(textX + 14, midY + 3, 11, 13), route);
+        NSUInteger first = SZFRoutePixels(row, NSMakeRect(textX, midY + 3, 11, 13), grey);
+        NSUInteger second = SZFRoutePixels(row, NSMakeRect(textX + 14, midY + 3, 11, 13), grey);
         SZFExpect(first > 4, @"row %lu draws its first icon (%lu pixels)", (unsigned long)i, (unsigned long)first);
-        SZFExpect(i == 2 ? second > 4 : second == 0, @"row %lu: a second icon only for both methods (%lu pixels)",
-                  (unsigned long)i, (unsigned long)second);
+        if (i == 2)
+            SZFExpect(second > 4, @"row %lu: a second icon for both methods (%lu pixels)", (unsigned long)i,
+                      (unsigned long)second);
     }
 
     // An unknown method draws no icon but keeps the label; no label, nothing at all.
@@ -95,8 +98,23 @@ void SZFTestFoundRows(void) {
     SZFExpect(rows[0].foundMethods.count == 0 && !rows[0].foundLabel, @"an older helper: nothing");
 
     // The list: only Mei, seen nearby, says how, under the time after her route's icon; nothing before her message.
+    // Her route on the network moves data, so its icon is in the network's colour; Bluetooth, only seen, is grey.
     [page showNearby:NO];
-    [page applySnapshot:SZFTestFoundList()];
+    NSMutableDictionary *list = [SZFTestFoundList() mutableCopy];
+    NSMutableArray *listRows = [NSMutableArray array];
+    for (NSDictionary *row in list[@"rows"]) {
+        if (![row[@"conversation_id"] isEqual:@"c_mei"]) {
+            [listRows addObject:row];
+            continue;
+        }
+        NSMutableDictionary *mei = [row mutableCopy], *meiRoute = [row[@"route"] mutableCopy];
+        meiRoute[@"moving"] = @[ @"lan" ];
+        mei[@"route"] = meiRoute;
+        [listRows addObject:mei];
+    }
+    list[@"rows"] = listRows;
+    [page applySnapshot:list];
+    uint32_t route = SZFTestResolved(SZFriendsTransferRouteColor(@"lan"), NSAppearanceNameAqua);
     [window.contentView layoutSubtreeIfNeeded];
     for (SZFriendsRowView *row in page.rows) {
         BOOL mei = [row.conversationID isEqualToString:@"c_mei"];
@@ -110,7 +128,7 @@ void SZFTestFoundRows(void) {
         CGFloat textX = 22 + 34 + 10, midY = NSMidY(row.bounds), right = NSWidth(row.bounds) - 8;
         NSUInteger before = SZFRoutePixels(row, NSMakeRect(textX, midY + 3, 25, 13), route);
         NSUInteger lan = SZFRoutePixels(row, NSMakeRect(right - 27, 27, 13, 13), route);
-        NSUInteger bluetooth = SZFRoutePixels(row, NSMakeRect(right - 13, 27, 13, 13), route);
+        NSUInteger bluetooth = SZFRoutePixels(row, NSMakeRect(right - 13, 27, 13, 13), grey);
         SZFExpect(!before && lan > 4 && bluetooth > 4, @"Mei: %lu before the message, %lu and %lu under the time",
                   (unsigned long)before, (unsigned long)lan, (unsigned long)bluetooth);
     }
