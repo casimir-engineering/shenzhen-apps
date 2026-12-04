@@ -856,6 +856,23 @@ The new computer's side of joining a person's existing profile, with the helper 
   `internet`, a server for `relay`), by `kind` when `method` is `null` or unknown to them (`local` the waves, `online`
   the globe), the globe in the offline colour for `connecting`, a hollow dot crossed out for `offline` and nothing for
   `none` or a kind they do not know, with `label` as its tooltip; both views draw the same shapes.
+- **Route, carried and VPN** ([ADR 0027](docs/adr/0027-route-planner.md) § 4). Two optional keys that older views
+  ignore, sent only on a live route (`local` or `online`):
+  - `carried`: the methods carrying data now, the session's first, then its lanes' (§ Fast transfers, Lanes), each
+    once (`["internet", "bluetooth"]`); absent or empty when nothing says. Views draw one icon per method, in that
+    order and in the route's colour (the colours of § Fast transfers, Progress by route: the network green, direct
+    Wi-Fi teal, Internet purple, Bluetooth amber, the relay blue; never grey or red, which say "not working"), on the
+    right of a friend's row, of the You row and of a row of Your computers, then the found methods (§ Views, `nearby`)
+    not already shown, as before; in the conversation header they stand where the route's icon stood, before
+    `subtitle`. Without `carried`, views draw the route's one icon as before.
+  - `vpn`: `null`, or `{"ours": bool, "theirs": bool}` when an Internet or relay route in `carried` goes through this
+    device's VPN (`ours`) or the other side's (`theirs`). Views draw a small filled shield at the lower right of that
+    route's icon, knocked out of the icon so it reads over the globe, when either is true; the route's `label`, which
+    is the icon's tooltip and is read aloud with the row and header, already says it: "Online, direct, through your
+    VPN", "Online, direct, through Mei’s VPN", "Online, direct, through your VPN and Mei’s", "Online, through the
+    Friends relay and your VPN"; and with lanes or ways nearby too, "Online, direct, through your VPN, and nearby over
+    Bluetooth". The person's own computers and phones say "this computer’s VPN" (a phone, "this device’s VPN") and
+    "its VPN", the row naming the device: "Online, direct, through its VPN".
 - **Route order.** Helpers dial and keep routes in one order: `lan`, `p2p_wifi`, `internet`, `bluetooth`, `relay`.
   Direct Wi-Fi (`p2p_wifi`, and the Wi-Fi Direct boost of § Fast transfers) follows the owner's rule
   ([ADR 0022](docs/adr/0022-direct-wifi-only-off-wifi.md)): only when **neither** device is on a Wi-Fi network, or the
@@ -1217,7 +1234,7 @@ this computer shows."), and `friends_id` is that ID, ASCII, for a view that offe
 | `detail` | string | The line under the name: `system` and `last_connected` joined, "macOS 15.7 · Now" |
 | `this_computer` | bool | The row of the computer showing it |
 | `state` | enum | `connected` (this computer, or a session with it is live), `not_connected`, `never_connected`; views may draw a dot by it |
-| `route` | route, optional | How another computer is connected now (§ Shared objects, Route): the live session's route, as a friend's conversation header shows it ("Nearby, on your network"), so views draw its icon and `label` with the row; kind `none` on this computer's row and on one not connected. Older helpers send none |
+| `route` | route, optional | How another computer is connected now (§ Shared objects, Route): the live session's route, as a friend's conversation header shows it ("Nearby, on your network"), so views draw its icon and `label` with the row; kind `none` on this computer's row and on one not connected. Older helpers send none. It carries `carried` and `vpn` as a friend's does (§ Shared objects, Route, carried and VPN), drawn on the row's right |
 | `accessibility_label` | string | The row read aloud: "Raph’s Mac mini, macOS 15.7, connected now" |
 | `rename` | object or null | This computer's row only: a field (`label` "Rename", `placeholder`, `button_label`, `max_bytes` 64) that sends `rename_device` |
 | `remove` | action or null | `revoke_device` with its `device_id` and `confirm`; null on this computer's row, which leaves the profile only through Reset Friends |
@@ -1255,7 +1272,7 @@ other row `person`), the person's own avatar, title "You", the last item as its 
 files" while it is empty, a `route`, and `drop_label` "Send to all your computers". The row shows while the
 profile has two or more computers, or once You holds anything. Its `route` is the worst route among the person's other
 computers connected now, in the route order (§ Shared objects, Route order: a computer through the relay makes it the
-relay, then Bluetooth, Internet, direct Wi-Fi, the network), drawn like a friend's; its `label`, the tooltip, names
+relay, then Bluetooth, Internet, direct Wi-Fi, the network), drawn like a friend's, with that computer's `carried` and `vpn`; its `label`, the tooltip, names
 each connected computer and its route, one per line in Your computers' order ("Raph’s Mac mini · Nearby, on your
 network", "Raph’s iPhone · Online, through the Friends relay"), and `accessibility_label` ends with the same read
 aloud. While none is connected the route is kind `offline`, the crossed-out icon, and its `label` says why: "No other
@@ -1902,6 +1919,11 @@ path: string when kind=image
 kind: enum(local,online,connecting,offline,none)
 method: enum(lan,p2p_wifi,bluetooth,internet,relay)|null
 label: string|null
+carried?: array              # ADR 0027: the methods carrying data now, the session's first, then its lanes'
+carried[]: enum(lan,p2p_wifi,bluetooth,internet,relay)
+vpn?: object|null            # an Internet or relay route in `carried` through this side's VPN or the other side's
+vpn.ours: bool
+vpn.theirs: bool
 ```
 
 ```schema type.action

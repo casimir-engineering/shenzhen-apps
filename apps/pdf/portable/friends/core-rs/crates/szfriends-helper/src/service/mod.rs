@@ -53,6 +53,7 @@ pub(crate) mod pulls;
 mod radio_pace;
 pub mod reset;
 mod room;
+mod route_view;
 pub mod seed;
 mod serving;
 mod sessions;

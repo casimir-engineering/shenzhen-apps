@@ -147,6 +147,22 @@ static NSDictionary<NSString *, NSString *> *CoreEntries(void) {
         // A session straight to the friend's computer online, or through the relay when nothing direct works.
         @"route.internet" : @"Online, direct",
         @"route.relay" : @"Online, through the Friends relay",
+        // The same through a VPN (ADR 0027 rule 7): the person's own ("your VPN"), the friend's ("Mei’s VPN"), or both.
+        @"route.internet.vpn.ours" : @"Online, direct, through your VPN",
+        @"route.internet.vpn.theirs" : @"Online, direct, through {first}’s VPN",
+        @"route.internet.vpn.both" : @"Online, direct, through your VPN and {first}’s",
+        @"route.relay.vpn.ours" : @"Online, through the Friends relay and your VPN",
+        @"route.relay.vpn.theirs" : @"Online, through the Friends relay and {first}’s VPN",
+        @"route.relay.vpn.both" : @"Online, through the Friends relay, your VPN and {first}’s",
+        // With one of the person's own computers or phones, whose row names it: this one's VPN, and "its VPN".
+        @"route.internet.vpn.ours.device" : @"Online, direct, through this computer’s VPN",
+        @"route.internet.vpn.theirs.device" : @"Online, direct, through its VPN",
+        @"route.internet.vpn.both.device" : @"Online, direct, through this computer’s VPN and its own",
+        @"route.relay.vpn.ours.device" : @"Online, through the Friends relay and this computer’s VPN",
+        @"route.relay.vpn.theirs.device" : @"Online, through the Friends relay and its VPN",
+        @"route.relay.vpn.both.device" : @"Online, through the Friends relay, this computer’s VPN and its own",
+        // A session nearby while a lane online carries data too: "Nearby, over Bluetooth, and online, direct".
+        @"route.local.online" : @"{route}, and {online}",
         @"route.offline" : @"Not nearby right now",
         // From a helper that reaches friends online: no session, and nothing tried since (nothing waits to go).
         @"route.offline.online" : @"Not connected right now",

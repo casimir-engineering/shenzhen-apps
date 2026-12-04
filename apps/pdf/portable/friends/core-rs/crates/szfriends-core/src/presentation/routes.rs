@@ -6,8 +6,31 @@
 
 use serde_json::{json, Value};
 
-use super::facts::{OnlineReach, PersonFacts, Relation, RouteKind, RouteMethod};
+use super::facts::{OnlineReach, PersonFacts, Relation, RouteKind, RouteMethod, RouteVpn};
+use super::shared::route_method_name;
 use super::SnapshotBuilder;
+
+/// What carries data now (ADR 0027 rule 7), for a route's icons and words: the session's route first, then its
+/// lanes', and whether a carried Internet or relay route goes through a VPN.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Carried<'a> {
+    pub methods: &'a [RouteMethod],
+    pub vpn: Option<RouteVpn>,
+    /// Whose the other side's VPN is in words: a friend's first name, or None for one of the person's own devices
+    /// ("its VPN", the row naming it).
+    pub first: Option<&'a str>,
+}
+
+impl Carried<'_> {
+    fn online_carried(&self) -> bool {
+        self.methods.iter().any(|m| matches!(m, RouteMethod::Internet | RouteMethod::Relay))
+    }
+
+    /// The VPN a carried Internet or relay route goes through, when it goes through one.
+    fn vpn_shown(&self) -> Option<RouteVpn> {
+        self.vpn.filter(|v| (v.ours || v.theirs) && self.online_carried())
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ShownRoute {
@@ -61,37 +84,104 @@ impl SnapshotBuilder {
         Some(self.route_for_kind(kind, method))
     }
 
+    /// An online route's words, saying the VPN it goes through: "Online, direct, through Mei’s VPN", "Online,
+    /// through the Friends relay and your VPN"; for the person's own devices "this computer’s VPN" and "its VPN".
+    fn online_route_label(&self, method: RouteMethod, carried: &Carried) -> String {
+        let s = &self.strings;
+        let alone = s.route_label(RouteKind::Online, method);
+        let route = match method {
+            RouteMethod::Internet => "internet",
+            RouteMethod::Relay => "relay",
+            _ => return alone,
+        };
+        let Some(vpn) = carried.vpn_shown() else { return alone };
+        let whose = match (vpn.ours, vpn.theirs) {
+            (true, true) => "both",
+            (true, false) => "ours",
+            _ => "theirs",
+        };
+        match carried.first {
+            Some(first) => s.text_with(&format!("route.{route}.vpn.{whose}"), &[("first", first)]),
+            None => s.text(&self.device_key(&format!("route.{route}.vpn.{whose}.device"))),
+        }
+    }
+
     /// Every way someone can be reached right now, not only the one their session took: a friend on the same Wi-Fi
     /// with Bluetooth on reads "Nearby, on your network and over Bluetooth". The ways nearby (`found`, as Nearby
-    /// finds them) come in the order Nearby lists them, whichever carries the session; a session online keeps its
-    /// words and adds them after ("Online, direct, and nearby over Bluetooth"). With nothing more than the
-    /// session's own way, its words alone.
-    fn live_route_label(&self, method: RouteMethod, online: bool, found: &[RouteMethod]) -> String {
+    /// finds them, and the lanes carrying data beside the session) come in the order Nearby lists them, whichever
+    /// carries the session; a session online keeps its words, its VPN said, and adds them after ("Online, direct,
+    /// through your VPN, and nearby over Bluetooth"). A nearby session with a lane online adds that lane's words
+    /// ("Nearby, over Bluetooth, and online, direct"). With nothing more than the session's own way, its words alone.
+    fn live_route_label(&self, method: RouteMethod, online: bool, found: &[RouteMethod], carried: &Carried) -> String {
         let s = &self.strings;
-        let alone = s.route_label(if online { RouteKind::Online } else { RouteKind::Local }, method);
+        let alone = if online {
+            self.online_route_label(method, carried)
+        } else {
+            s.route_label(RouteKind::Local, method)
+        };
         let order = [
             (RouteMethod::Lan, "route.way.lan"),
             (RouteMethod::PeerToPeerWifi, "route.way.p2p_wifi"),
             (RouteMethod::Bluetooth, "route.way.bluetooth"),
         ];
-        let seen = |m: RouteMethod| found.contains(&m) || (!online && method == m);
+        let lanes = carried.methods.get(1..).unwrap_or_default();
+        let seen = |m: RouteMethod| found.contains(&m) || lanes.contains(&m) || (!online && method == m);
         let ways: Vec<String> = order.iter().filter(|(m, _)| seen(*m)).map(|(_, key)| s.text(key)).collect();
-        if if online { ways.is_empty() } else { ways.len() < 2 } {
-            return alone;
-        }
-        let joined = s.joined_list(&ways);
         if online {
+            if ways.is_empty() {
+                return alone;
+            }
+            let joined = s.joined_list(&ways);
             return s.text_with("route.online.nearby", &[("route", &alone), ("ways", &joined)]);
         }
-        s.text_with("route.nearby.ways", &[("ways", &joined)])
+        let nearby = if ways.len() < 2 { alone } else { s.text_with("route.nearby.ways", &[("ways", &s.joined_list(&ways))]) };
+        match lanes.iter().find(|m| matches!(m, RouteMethod::Internet | RouteMethod::Relay)) {
+            Some(lane) => {
+                let lane = s.spoken_fragment(&self.online_route_label(*lane, carried));
+                s.text_with("route.local.online", &[("route", &nearby), ("online", &lane)])
+            }
+            None => nearby,
+        }
     }
 
-    /// The same as route_for_live_method, its words naming every other way it is seen nearby right now too.
-    pub(crate) fn route_for_live_method_found(&self, method: RouteMethod, found: &[RouteMethod]) -> Option<Value> {
+    /// `carried` and `vpn` on a live route (PROTOCOL.md § Shared objects, Route, carried and VPN): nothing when no
+    /// route carries data, so a helper that does not know leaves the route as it was.
+    pub(crate) fn add_carried(&self, route: &mut Value, carried: &Carried) {
+        if carried.methods.is_empty() {
+            return;
+        }
+        let mut names: Vec<Value> = Vec::new();
+        for method in carried.methods.iter().filter(|m| **m != RouteMethod::None) {
+            let name = route_method_name(*method);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        route["carried"] = json!(names);
+        route["vpn"] = match carried.vpn.filter(|_| carried.online_carried()) {
+            Some(vpn) => json!({ "ours": vpn.ours, "theirs": vpn.theirs }),
+            None => Value::Null,
+        };
+    }
+
+    /// The same as route_for_live_method, its words naming every other way it is seen nearby right now too, what
+    /// carries data and the VPN it goes through.
+    pub(crate) fn route_for_live_method_found(
+        &self,
+        method: RouteMethod,
+        found: &[RouteMethod],
+        carried: &Carried,
+    ) -> Option<Value> {
         let mut route = self.route_for_live_method(method)?;
         let online = matches!(method, RouteMethod::Internet | RouteMethod::Relay);
-        route["label"] = json!(self.live_route_label(method, online, found));
+        route["label"] = json!(self.live_route_label(method, online, found, carried));
+        self.add_carried(&mut route, carried);
         Some(route)
+    }
+
+    /// A friend's carried routes, their name for the VPN words.
+    fn carried_for_person<'a>(&self, person: &'a PersonFacts, first: &'a str) -> Carried<'a> {
+        Carried { methods: &person.carried, vpn: person.vpn, first: Some(first) }
     }
 
     pub(crate) fn route_label_for_person(&self, person: &PersonFacts) -> Option<String> {
@@ -103,10 +193,12 @@ impl SnapshotBuilder {
     pub(crate) fn route_label_for_person_ways(&self, person: &PersonFacts, all_ways: bool) -> Option<String> {
         let s = &self.strings;
         let found: &[RouteMethod] = if all_ways { &person.found_methods } else { &[] };
+        let first = self.first_name_for_person(person);
+        let carried = self.carried_for_person(person, &first);
         Some(match self.shown_route(person) {
             ShownRoute::None => return None,
-            ShownRoute::Local => self.live_route_label(person.route_method, false, found),
-            ShownRoute::Online => self.live_route_label(person.route_method, true, found),
+            ShownRoute::Local => self.live_route_label(person.route_method, false, found, &carried),
+            ShownRoute::Online => self.live_route_label(person.route_method, true, found, &carried),
             ShownRoute::Connecting => {
                 s.text_with("route.connecting", &[("first", &self.first_name_for_person(person))])
             }
@@ -129,6 +221,8 @@ impl SnapshotBuilder {
                 let kind = if shown == ShownRoute::Online { RouteKind::Online } else { RouteKind::Local };
                 let mut route = self.route_for_kind(kind, person.route_method);
                 route["label"] = json!(self.route_label_for_person_ways(person, all_ways));
+                let first = self.first_name_for_person(person);
+                self.add_carried(&mut route, &self.carried_for_person(person, &first));
                 route
             }
             ShownRoute::None => self.route_for_kind(RouteKind::None, person.route_method),

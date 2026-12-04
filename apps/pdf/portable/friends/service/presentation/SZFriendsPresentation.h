@@ -110,6 +110,13 @@ typedef NS_ENUM(NSInteger, SZFriendsOnlineReach) {
 // Every discovery method that sees this friend nearby right now (SZFriendsRouteMethod numbers: LAN, PeerToPeerWiFi,
 // Bluetooth), for the row's "found" (client capability nearby.found). Empty or nil while they are not nearby.
 @property(nonatomic, copy, nullable) NSArray<NSNumber *> *foundMethods;
+// The routes carrying data now (ADR 0027 rule 7; SZFriendsRouteMethod numbers), the session's first, then its lanes';
+// empty or nil when none says. With `hasVPN`, a carried Internet or relay route goes through this side's VPN
+// (`vpnOurs`) or the friend's (`vpnTheirs`).
+@property(nonatomic, copy, nullable) NSArray<NSNumber *> *carried;
+@property(nonatomic) BOOL hasVPN;
+@property(nonatomic) BOOL vpnOurs;
+@property(nonatomic) BOOL vpnTheirs;
 @end
 
 // Event kinds the helper records in history (store item eventKind) and the catalog words for each. The store

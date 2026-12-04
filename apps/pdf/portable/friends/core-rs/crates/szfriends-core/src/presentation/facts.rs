@@ -78,6 +78,14 @@ pub enum RouteMethod {
     Relay,
 }
 
+/// Whether a carried Internet or relay route goes through a VPN (ADR 0027 rule 7, `SZFriendsRouteView`): this
+/// side's (`ours`) and the other side's (`theirs`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RouteVpn {
+    pub ours: bool,
+    pub theirs: bool,
+}
+
 /// `SZFriendsAdapterState`: one discovery method's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AdapterState {
@@ -194,6 +202,10 @@ pub struct PersonFacts {
     pub left_list: bool,
     /// The discovery methods that see this person nearby now (lan, p2p_wifi, bluetooth); empty when none do.
     pub found_methods: Vec<RouteMethod>,
+    /// The routes carrying data now (ADR 0027 rule 7), the session's first, then its lanes'; empty when none says.
+    pub carried: Vec<RouteMethod>,
+    /// Whether the carried Internet or relay route goes through a VPN; None when it does not or none is carried.
+    pub vpn: Option<RouteVpn>,
 }
 
 impl Default for PersonFacts {
@@ -228,6 +240,8 @@ impl Default for PersonFacts {
             link_contact: false,
             left_list: false,
             found_methods: Vec::new(),
+            carried: Vec::new(),
+            vpn: None,
         }
     }
 }

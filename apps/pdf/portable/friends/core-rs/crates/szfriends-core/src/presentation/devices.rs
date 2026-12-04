@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{json, Map, Value};
 
 use super::facts::{ItemFacts, ItemKind, PersonFacts, RouteKind, RouteMethod};
+use super::routes::Carried;
 use super::text::{is_newline, non_empty_trimmed};
 use super::SnapshotBuilder;
 
@@ -32,6 +33,10 @@ pub struct DeviceFacts {
     pub route: RouteMethod,
     /// Every discovery method that sees it nearby right now, for the words of that route.
     pub found_methods: Vec<RouteMethod>,
+    /// The routes carrying data now and the VPN of a carried Internet or relay route (ADR 0027 rule 7), as a
+    /// friend's (`PersonFacts`).
+    pub carried: Vec<RouteMethod>,
+    pub vpn: Option<super::facts::RouteVpn>,
 }
 
 /// A file one of the person's other computers holds and this one does not have yet.
@@ -89,7 +94,8 @@ impl SnapshotBuilder {
         let live = if device.this_computer || !device.connected {
             None
         } else {
-            self.route_for_live_method_found(device.route, &device.found_methods)
+            let carried = Carried { methods: &device.carried, vpn: device.vpn, first: None };
+            self.route_for_live_method_found(device.route, &device.found_methods, &carried)
         };
         live.unwrap_or_else(|| self.route_for_kind(RouteKind::None, RouteMethod::None))
     }
@@ -101,12 +107,14 @@ impl SnapshotBuilder {
     fn you_route(&self, facts: &DevicesFacts) -> (Value, Option<String>) {
         let s = &self.strings;
         let mut worst = RouteMethod::None;
+        let mut worst_route = Value::Null;
         let (mut lines, mut said) = (Vec::new(), Vec::new());
         for device in &facts.computers {
             let route = self.route_for_device(device);
             let Some(label) = route["label"].as_str().filter(|l| !l.is_empty()) else { continue };
             if worst == RouteMethod::None || route_rank(worst) < route_rank(device.route) {
                 worst = device.route;
+                worst_route = route.clone();
             }
             lines.push(s.text_with("you.route.device", &[("device", &device.name), ("route", label)]));
             let spoken = s.spoken_fragment(label);
@@ -116,6 +124,12 @@ impl SnapshotBuilder {
         match self.route_for_live_method(worst) {
             Some(Value::Object(mut route)) => {
                 route.insert("label".into(), json!(lines.join("\n")));
+                // What carries data with that computer, drawn on the row as a friend's.
+                for key in ["carried", "vpn"] {
+                    if let Some(value) = worst_route.get(key) {
+                        route.insert(key.into(), value.clone());
+                    }
+                }
                 (Value::Object(route), spoken)
             }
             _ => {

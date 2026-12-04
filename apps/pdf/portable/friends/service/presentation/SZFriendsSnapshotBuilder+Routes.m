@@ -8,7 +8,39 @@
 // now").
 // An M1 helper never says anything about online: its friends are reached nearby only, and the words say so.
 
+#import "service/presentation/SZFriendsPresentationDevices.h"
 #import "service/presentation/SZFriendsPresentationPrivate.h"
+
+// What carries data now (ADR 0027 rule 7), for a route's icons and words: the session's route first, then its lanes',
+// and whether a carried Internet or relay route goes through a VPN. `first` names the friend whose VPN it may be; nil
+// for one of the person's own devices ("its VPN", the row naming it).
+@implementation SZFriendsCarried
++ (instancetype)carriedForPerson:(SZFriendsPersonFacts *)person first:(NSString *)first {
+    SZFriendsCarried *carried = [[SZFriendsCarried alloc] init];
+    carried.methods = person.carried ?: @[];
+    carried.hasVPN = person.hasVPN;
+    carried.ours = person.vpnOurs;
+    carried.theirs = person.vpnTheirs;
+    carried.first = first;
+    return carried;
+}
++ (instancetype)carriedForDevice:(SZFriendsDeviceFacts *)device {
+    SZFriendsCarried *carried = [[SZFriendsCarried alloc] init];
+    carried.methods = device.carried ?: @[];
+    carried.hasVPN = device.hasVPN;
+    carried.ours = device.vpnOurs;
+    carried.theirs = device.vpnTheirs;
+    return carried;
+}
+- (BOOL)onlineCarried {
+    return [self.methods containsObject:@(SZFriendsRouteMethodInternet)] ||
+           [self.methods containsObject:@(SZFriendsRouteMethodRelay)];
+}
+// The VPN a carried Internet or relay route goes through, when it goes through one.
+- (BOOL)vpnShown {
+    return self.hasVPN && (self.ours || self.theirs) && [self onlineCarried];
+}
+@end
 
 @implementation SZFriendsSnapshotBuilder (SZFriendsRoutes)
 
@@ -35,16 +67,38 @@
     return SZFriendsShownRouteOffline;
 }
 
+// An online route's words, saying the VPN it goes through: "Online, direct, through Mei’s VPN", "Online, through the
+// Friends relay and your VPN"; for the person's own devices "this computer’s VPN" and "its VPN".
+- (NSString *)onlineRouteLabelForMethod:(SZFriendsRouteMethod)method carried:(nullable SZFriendsCarried *)carried {
+    SZFriendsStrings *s = self.strings;
+    NSString *alone = [s routeLabelForKind:SZFriendsRouteKindOnline method:method];
+    NSString *route = method == SZFriendsRouteMethodInternet ? @"internet"
+                      : method == SZFriendsRouteMethodRelay  ? @"relay"
+                                                             : nil;
+    if (route == nil || ![carried vpnShown]) return alone;
+    NSString *whose = carried.ours && carried.theirs ? @"both" : carried.ours ? @"ours" : @"theirs";
+    NSString *key = [NSString stringWithFormat:@"route.%@.vpn.%@", route, whose];
+    if (carried.first != nil) return [s text:key values:@{@"first" : carried.first}];
+    return [s text:[key stringByAppendingString:@".device"]];
+}
+
 // Every way someone can be reached right now, not only the one their session took: a friend on the same Wi-Fi with
-// Bluetooth on reads "Nearby, on your network and over Bluetooth". The ways nearby (`found`, as Nearby finds them)
-// come in the order Nearby lists them, whichever carries the session; a session online keeps its words and adds them
-// after ("Online, direct, and nearby over Bluetooth"). With nothing more than the session's own way, its words alone.
+// Bluetooth on reads "Nearby, on your network and over Bluetooth". The ways nearby (`found`, as Nearby finds them, and
+// the lanes carrying data beside the session) come in the order Nearby lists them, whichever carries the session; a
+// session online keeps its words, its VPN said, and adds them after ("Online, direct, through your VPN, and nearby
+// over Bluetooth"). A nearby session with a lane online adds that lane's words ("Nearby, over Bluetooth, and online,
+// direct"). With nothing more than the session's own way, its words alone.
 - (NSString *)liveRouteLabelForMethod:(SZFriendsRouteMethod)method
                                online:(BOOL)online
-                                found:(nullable NSArray<NSNumber *> *)found {
+                                found:(nullable NSArray<NSNumber *> *)found
+                              carried:(nullable SZFriendsCarried *)carried {
     SZFriendsStrings *s = self.strings;
-    NSString *alone = [s routeLabelForKind:online ? SZFriendsRouteKindOnline : SZFriendsRouteKindLocal method:method];
+    NSString *alone = online ? [self onlineRouteLabelForMethod:method carried:carried]
+                             : [s routeLabelForKind:SZFriendsRouteKindLocal method:method];
+    NSArray<NSNumber *> *lanes =
+        carried.methods.count > 1 ? [carried.methods subarrayWithRange:NSMakeRange(1, carried.methods.count - 1)] : @[];
     NSMutableSet<NSNumber *> *nearby = [NSMutableSet setWithArray:found ?: @[]];
+    [nearby addObjectsFromArray:lanes];
     if (!online) [nearby addObject:@(method)];
     NSMutableArray<NSString *> *ways = [NSMutableArray array];
     NSArray *order = @[ @[ @(SZFriendsRouteMethodLAN), @"route.way.lan" ],
@@ -53,10 +107,33 @@
     for (NSArray *way in order) {
         if ([nearby containsObject:way[0]]) [ways addObject:[s text:way[1]]];
     }
-    if (online ? ways.count == 0 : ways.count < 2) return alone;
-    NSString *joined = [s joinedList:ways];
-    if (online) return [s text:@"route.online.nearby" values:@{@"route" : alone, @"ways" : joined}];
-    return [s text:@"route.nearby.ways" values:@{@"ways" : joined}];
+    if (online) {
+        if (ways.count == 0) return alone;
+        return [s text:@"route.online.nearby" values:@{@"route" : alone, @"ways" : [s joinedList:ways]}];
+    }
+    NSString *words = ways.count < 2 ? alone : [s text:@"route.nearby.ways" values:@{@"ways" : [s joinedList:ways]}];
+    for (NSNumber *lane in lanes) {
+        SZFriendsRouteMethod laneMethod = (SZFriendsRouteMethod)lane.integerValue;
+        if (laneMethod != SZFriendsRouteMethodInternet && laneMethod != SZFriendsRouteMethodRelay) continue;
+        NSString *online = [s spokenFragment:[self onlineRouteLabelForMethod:laneMethod carried:carried]];
+        return [s text:@"route.local.online" values:@{@"route" : words, @"online" : online}];
+    }
+    return words;
+}
+
+// `carried` and `vpn` on a live route (PROTOCOL.md § Shared objects, Route, carried and VPN): nothing when no route
+// carries data, so a helper that does not know leaves the route as it was.
+- (void)addCarried:(nullable SZFriendsCarried *)carried toRoute:(NSMutableDictionary *)route {
+    if (carried.methods.count == 0) return;
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSNumber *method in carried.methods) {
+        id name = [self routeMethodName:(SZFriendsRouteMethod)method.integerValue];
+        if ([name isKindOfClass:NSString.class] && ![names containsObject:name]) [names addObject:name];
+    }
+    route[@"carried"] = names;
+    route[@"vpn"] = carried.hasVPN && [carried onlineCarried]
+                        ? @{@"ours" : @(carried.ours), @"theirs" : @(carried.theirs)}
+                        : (id)[NSNull null];
 }
 
 - (NSString *)routeLabelForPerson:(SZFriendsPersonFacts *)person {
@@ -66,13 +143,14 @@
 - (NSString *)routeLabelForPerson:(SZFriendsPersonFacts *)person allWays:(BOOL)allWays {
     SZFriendsStrings *s = self.strings;
     NSArray<NSNumber *> *found = allWays ? person.foundMethods : nil;
+    SZFriendsCarried *carried = [SZFriendsCarried carriedForPerson:person first:[self firstNameForPerson:person]];
     switch ([self shownRouteForPerson:person]) {
     case SZFriendsShownRouteNone:
         return nil;
     case SZFriendsShownRouteLocal:
-        return [self liveRouteLabelForMethod:person.routeMethod online:NO found:found];
+        return [self liveRouteLabelForMethod:person.routeMethod online:NO found:found carried:carried];
     case SZFriendsShownRouteOnline:
-        return [self liveRouteLabelForMethod:person.routeMethod online:YES found:found];
+        return [self liveRouteLabelForMethod:person.routeMethod online:YES found:found carried:carried];
     case SZFriendsShownRouteConnecting:
         return [s text:@"route.connecting" values:@{@"first" : [self firstNameForPerson:person]}];
     case SZFriendsShownRouteUnreachable:
@@ -96,6 +174,8 @@
         SZFriendsRouteKind kind = online ? SZFriendsRouteKindOnline : SZFriendsRouteKindLocal;
         NSMutableDictionary *route = [[self routeForKind:kind method:person.routeMethod] mutableCopy];
         route[@"label"] = [self routeLabelForPerson:person allWays:allWays];
+        [self addCarried:[SZFriendsCarried carriedForPerson:person first:[self firstNameForPerson:person]]
+                 toRoute:route];
         return route;
     }
     if (shown == SZFriendsShownRouteNone) return [self routeForKind:SZFriendsRouteKindNone method:person.routeMethod];
@@ -114,11 +194,13 @@
 }
 
 - (NSDictionary<NSString *, id> *)routeForLiveMethod:(SZFriendsRouteMethod)method
-                                               found:(nullable NSArray<NSNumber *> *)found {
+                                               found:(nullable NSArray<NSNumber *> *)found
+                                             carried:(nullable SZFriendsCarried *)carried {
     NSMutableDictionary *route = [[self routeForLiveMethod:method] mutableCopy];
     if (route == nil) return nil;
     BOOL online = method == SZFriendsRouteMethodInternet || method == SZFriendsRouteMethodRelay;
-    route[@"label"] = [self liveRouteLabelForMethod:method online:online found:found];
+    route[@"label"] = [self liveRouteLabelForMethod:method online:online found:found carried:carried];
+    [self addCarried:carried toRoute:route];
     return route;
 }
 

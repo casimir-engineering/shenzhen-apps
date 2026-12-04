@@ -244,6 +244,8 @@ impl State {
             last_seen_at: None,
             route: Default::default(), // this computer is connected by no route
             found_methods: Vec::new(),
+            carried: Vec::new(),
+            vpn: None,
         };
         let mut others = Vec::new();
         for record in &records {
@@ -259,6 +261,8 @@ impl State {
         });
         let mut computers = vec![this];
         computers.extend(others.iter().map(|d| {
+            // What carries data with it now and through which VPN (route_view.rs).
+            let view = self.route_view_for_device(&d.device_key);
             DeviceFacts {
                 device_id: device_id(&d.device_key),
                 name: d.name.clone(),
@@ -276,6 +280,8 @@ impl State {
                     .unwrap_or_default(),
                 // How it is seen nearby too, for the words of that route: discovery knows it as "dev-" and its key.
                 found_methods: self.found_methods_of(&format!("dev-{}", hex(&d.device_key))),
+                carried: view.carried.into_iter().map(super::nearby::view_route).collect(),
+                vpn: view.vpn,
             }
         }));
         let removed = self.removed_computer();
