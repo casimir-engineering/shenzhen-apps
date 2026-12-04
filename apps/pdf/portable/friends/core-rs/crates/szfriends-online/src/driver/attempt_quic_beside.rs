@@ -144,9 +144,16 @@ impl Attempt {
             }
             let local = path.path.connection_addresses().and_then(|(_, local)| local);
             let around = szfriends_quic::online::host_addresses(path.path.around(), true);
-            let gone = !ctx.context.loopback_only
-                && local.is_some_and(|ip| !ip.is_unspecified() && !own.contains(&ip) && !around.contains(&ip));
-            if gone {
+            // Gone: no longer this computer's at all (a deprecated IPv6 privacy address still carries the connection).
+            let gone = local
+                .filter(|ip| !ctx.context.loopback_only && !ip.is_unspecified())
+                .filter(|ip| !own.contains(ip) && !around.contains(ip) && !crate::nat::endpoint::still_assigned(*ip));
+            if let Some(ip) = gone {
+                let family = if ip.is_ipv6() { "IPv6" } else { "IPv4" };
+                log_line(&format!(
+                    "online: attempt {}: this side's {family} address on its QUIC path is gone",
+                    self.id
+                ));
                 self.quic_closed(ctx, index);
                 continue;
             }
