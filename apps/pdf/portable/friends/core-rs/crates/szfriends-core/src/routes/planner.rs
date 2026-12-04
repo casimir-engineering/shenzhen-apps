@@ -51,6 +51,9 @@ pub struct Live {
     pub route: Option<RouteMethod>,
     pub mbit: Option<f64>,
     pub lanes: Vec<(RouteMethod, Option<f64>)>,
+    /// A carrying Internet path's own answer: whether this side's system routes its peer's address into its VPN
+    /// (`None`: not known, and the VPN's flags decide).
+    pub through_our_vpn: Option<bool>,
 }
 
 /// A route's tries: whether one runs, when the last one ended, failures, and whether its inputs changed since.
@@ -359,7 +362,11 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
     };
     let vpn = carried.iter().find(|r| matches!(r, RouteMethod::Internet | RouteMethod::Relay)).map(|&route| {
         let internet = route == RouteMethod::Internet;
-        let ours = local_vpn.active() && !(internet && path == Some(Path::Around));
+        let ours = local_vpn.active()
+            && match input.live.through_our_vpn {
+                Some(through) if internet => through,
+                _ => !(internet && path == Some(Path::Around)),
+            };
         let theirs = peer.is_some_and(|p| {
             let vpn = p.vpn();
             vpn.active() && !(internet && vpn.has(vpn_flag::AROUND))

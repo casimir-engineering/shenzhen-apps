@@ -111,6 +111,7 @@ fn input(now_ms: i64, step: &Map<String, Value>) -> PlannerInput {
             .flatten()
             .map(|lane| (route(lane["route"].as_str().expect("lane route")), lane["mbit"].as_f64()))
             .collect(),
+        ..Live::default()
     };
     let mut tries = BTreeMap::new();
     for (name, t) in step.get("tries").and_then(Value::as_object).into_iter().flatten() {

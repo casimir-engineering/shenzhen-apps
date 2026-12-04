@@ -51,6 +51,16 @@ impl PlatformStream {
     }
 }
 
+/// Reads the peer's address on the path a session's connection takes now.
+#[derive(Clone)]
+pub struct PathWatch(pub std::sync::Arc<dyn Fn() -> Option<std::net::SocketAddr> + Send + Sync>);
+
+impl std::fmt::Debug for PathWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PathWatch")
+    }
+}
+
 /// One session's transport.
 #[derive(Debug)]
 pub enum LinkStream {
@@ -79,6 +89,24 @@ impl LinkStream {
         match self {
             #[cfg(feature = "quic")]
             Self::Quic(stream) => Some(stream.remote_id()),
+            _ => None,
+        }
+    }
+
+    /// What reads the peer's address on the direct path an iroh connection or a data channel takes now (`None` over a
+    /// relay), for whether that path goes into this side's VPN (`service/routes/local.rs`).
+    pub fn path_watch(&self) -> Option<PathWatch> {
+        match self {
+            #[cfg(feature = "online")]
+            Self::Online(stream) => Some(PathWatch(std::sync::Arc::new(stream.writer.remote_watcher()))),
+            #[cfg(feature = "quic")]
+            Self::Quic(stream) => {
+                let via = stream.watcher();
+                Some(PathWatch(std::sync::Arc::new(move || match via() {
+                    Some(szfriends_iroh::Via::Direct(address)) => Some(address),
+                    _ => None,
+                })))
+            }
             _ => None,
         }
     }

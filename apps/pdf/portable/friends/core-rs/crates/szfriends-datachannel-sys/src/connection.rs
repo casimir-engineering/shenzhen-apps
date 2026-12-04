@@ -234,13 +234,7 @@ impl PeerConnection {
 
     /// The selected candidate pair (local, remote) once ICE has connected.
     pub fn selected_pair(&self) -> Option<(String, String)> {
-        let (mut local, mut remote) = (vec![0u8; 256], vec![0u8; 256]);
-        let (id, local_ptr, remote_ptr) = (self.handle.id, local.as_mut_ptr().cast(), remote.as_mut_ptr().cast());
-        // SAFETY: both buffers are writable for the sizes given; the stack NUL-terminates what it writes.
-        let code = unsafe { ffi::rtcGetSelectedCandidatePair(id, local_ptr, 256, remote_ptr, 256) };
-        check(code).ok()?;
-        let text = |buffer: &[u8]| CStr::from_bytes_until_nul(buffer).ok().map(|s| s.to_string_lossy().into_owned());
-        Some((text(&local)?, text(&remote)?))
+        selected_pair_of(self.handle.id)
     }
 
     /// Closes the connection; events may still report the closing. Dropping it also closes it.
@@ -286,6 +280,11 @@ impl DataChannel {
         check(unsafe { ffi::rtcSendMessage(self.id, data.as_ptr().cast(), size) }).map(drop)
     }
 
+    /// Its connection's selected candidate pair (local, remote) once ICE has connected.
+    pub fn selected_pair(&self) -> Option<(String, String)> {
+        selected_pair_of(self.connection.id)
+    }
+
     /// Closes the channel (the peer sees it close); sending fails afterwards. Dropping it also closes it.
     pub fn close(&self) {
         // SAFETY: the handle is live while `self` is; closing does not release it.
@@ -320,4 +319,15 @@ impl Drop for DataChannel {
         unsafe { ffi::rtcDeleteDataChannel(self.id) };
         lifetime::handle_released();
     }
+}
+
+/// The selected candidate pair (local, remote) of connection `id` once ICE has connected.
+fn selected_pair_of(id: c_int) -> Option<(String, String)> {
+    let (mut local, mut remote) = (vec![0u8; 256], vec![0u8; 256]);
+    let (local_ptr, remote_ptr) = (local.as_mut_ptr().cast(), remote.as_mut_ptr().cast());
+    // SAFETY: both buffers are writable for the sizes given; the stack NUL-terminates what it writes.
+    let code = unsafe { ffi::rtcGetSelectedCandidatePair(id, local_ptr, 256, remote_ptr, 256) };
+    check(code).ok()?;
+    let text = |buffer: &[u8]| CStr::from_bytes_until_nul(buffer).ok().map(|s| s.to_string_lossy().into_owned());
+    Some((text(&local)?, text(&remote)?))
 }

@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 
 use szfriends_core::nearby::Method;
 use szfriends_core::presentation::AdapterState;
-use szfriends_core::wire::status::{flag, vpn_flag, Status, Vpn};
+use szfriends_core::wire::status::{flag, vpn_flag, Status, Vpn, VpnKind};
+use szfriends_core::wire::RouteMethod;
 
-use crate::nearby::platform_status::PlatformStatus;
+use crate::nearby::platform_status::{network_of, prefix64, PlatformStatus};
 use crate::service::State;
 
 /// How often this device's status is read while nothing says the network changed.
@@ -106,9 +107,52 @@ impl State {
         }
     }
 
+    /// Whether this side's system routes session `id`'s Internet path into its VPN, judged on the path its iroh
+    /// connection or data channel takes now: the peer's address on this side's LAN, or behind the interface holding that family's route. `None` over a
+    /// relay, on another route, or where nothing here says (the VPN's flags decide then).
+    pub(in crate::service) fn path_through_our_vpn(&self, id: u64) -> Option<bool> {
+        let session = self.sessions.map.get(&id)?;
+        if session.meta.race_route(&session.channel) != RouteMethod::Internet {
+            return None;
+        }
+        let address = (session.meta.iroh_path.as_ref()?.0)()?;
+        through_vpn(&self.routes.platform, address.ip())
+    }
+
     /// The VPN as STATUS says it: nothing here goes around it (ADR 0027 rule 6 waits for a way to bind iroh's
     /// sockets to the physical interface).
     fn around_vpn(&self, platform: &PlatformStatus) -> Option<Vpn> {
         platform.vpn.map(|v| Vpn { flags: v.flags & !vpn_flag::BYPASSABLE, ..v })
     }
+}
+
+/// Whether traffic to `ip` goes into this side's VPN: not when `ip` is on this side's LAN (its IPv4 network or IPv6
+/// /64, or link-local); otherwise when the interface holding that family's route is one of the VPN's. `None` without a
+/// tunnel VPN or a route holder to judge by.
+fn through_vpn(platform: &PlatformStatus, ip: std::net::IpAddr) -> Option<bool> {
+    let vpn = platform.vpn?;
+    if !vpn.active() {
+        return Some(false);
+    }
+    if vpn.kind == VpnKind::Proxy {
+        return None;
+    }
+    let holder = match ip.to_canonical() {
+        std::net::IpAddr::V4(v4) => {
+            let on_lan = platform.network.lan4.is_some_and(|(network, prefix, _)| network_of(v4, prefix) == network);
+            if on_lan || v4.is_link_local() {
+                return Some(false);
+            }
+            &platform.route_holders[0]
+        }
+        std::net::IpAddr::V6(v6) => {
+            let link_local = v6.segments()[0] & 0xffc0 == 0xfe80;
+            if link_local || platform.network.lan6 == Some(prefix64(v6)) {
+                return Some(false);
+            }
+            &platform.route_holders[1]
+        }
+    };
+    let (holder, tunnels) = (holder.as_deref()?, platform.vpn_interfaces.as_deref()?);
+    Some(tunnels.split(',').any(|tunnel| tunnel == holder))
 }

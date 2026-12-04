@@ -8,7 +8,7 @@
 use std::time::{Duration, Instant};
 
 use szfriends_core::session::monotonic_now;
-use szfriends_core::wire::status::{flag, Measured, Status};
+use szfriends_core::wire::status::{flag, vpn_flag, Measured, Status};
 use szfriends_core::wire::{Pattern, RouteMethod};
 
 use super::{own_key, Sent};
@@ -120,6 +120,12 @@ impl State {
         let remote = session.channel.remote_identity().copied();
         let own = remote.is_some_and(|r| self.is_own_device(&r));
         let mut status = self.routes.local.clone();
+        // Our path to them over the Internet leaves around our VPN: their view must not put it through it.
+        if self.path_through_our_vpn(id) == Some(false) {
+            if let Some(vpn) = status.vpn.as_mut() {
+                vpn.flags |= vpn_flag::AROUND;
+            }
+        }
         if let Some(h) = session.channel.handshake_hash() {
             (status.wifi, status.lan, status.lan6) = self.routes.network.hashed(h);
         }
