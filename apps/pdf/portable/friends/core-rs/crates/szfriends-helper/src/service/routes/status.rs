@@ -48,20 +48,26 @@ impl State {
         }
     }
 
-    /// The sessions that carry STATUS: live, adopted, not a lane, IK with a friend or one of our devices.
+    /// The sessions that carry STATUS: live, not a lane, IK, carrying a friend's conversation or our sync with one of
+    /// our devices.
     fn status_sessions(&self) -> Vec<u64> {
         let mut ids: Vec<u64> = self
             .sessions
             .map
             .iter()
             .filter(|(id, s)| {
+                // A friend's session once the race adopted it; another of our devices' once it carries our sync
+                // with it (own-device sessions are never "adopted": that is the conversation race's word).
+                let carries = match s.channel.remote_identity() {
+                    Some(r) if self.is_own_device(r) => self.own_device_live_link(r) == Some(**id),
+                    _ => s.meta.adopted && s.conversation.is_some(),
+                };
                 s.channel.is_established()
                     && !s.channel.is_closed()
-                    && s.meta.adopted
+                    && carries
                     && !s.meta.superseded
                     && s.channel.pattern() == Pattern::IK
                     && self.head_of(**id) == **id
-                    && (s.conversation.is_some() || s.channel.remote_identity().is_some_and(|r| self.is_own_device(r)))
             })
             .map(|(id, _)| *id)
             .collect();
