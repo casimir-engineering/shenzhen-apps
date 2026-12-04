@@ -120,6 +120,11 @@ impl BlockServe {
                 self.queue.remove(&block);
                 self.pieces.remove(&block);
                 self.acknowledged.insert(block);
+                // Its parts not yet sent go no further: on Bluetooth the rest of a block is seconds of the radio,
+                // which went on after the other side stopped the copy or took the block from elsewhere (2026-12-04).
+                if self.current.as_ref().is_some_and(|c| c.block == block) {
+                    self.current = None;
+                }
             }
         }
         Ok(())

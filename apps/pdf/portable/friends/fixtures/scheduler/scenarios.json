@@ -145,6 +145,9 @@
      "expect": {"max_of_alone": 1.0, "carried": ["internet", "bluetooth"], "completed": ["bluetooth"]}},
     {"name": "… the same in whole blocks: bluetooth completes none", "mib": 10,
      "lanes": [{"route": "internet", "mbit": 8, "rtt_ms": 40}, {"route": "bluetooth", "mbit": 0.72, "rtt_ms": 40, "up_ms": 3000}],
-     "expect": {"max_of_alone": 1.0, "completed_none": ["bluetooth"]}}
+     "expect": {"max_of_alone": 1.0, "completed_none": ["bluetooth"]}},
+    {"name": "a small file on a short pull: a bluetooth lane from 1 s sends at most a slice twice", "mib": 3, "unit_kib": 256,
+     "lanes": [{"route": "internet", "mbit": 8, "rtt_ms": 40}, {"route": "bluetooth", "mbit": 0.72, "rtt_ms": 40, "up_ms": 1000}],
+     "expect": {"max_of_alone": 1.0, "carried": ["internet", "bluetooth"], "max_wasted_mib": 0.25}}
   ]
 }

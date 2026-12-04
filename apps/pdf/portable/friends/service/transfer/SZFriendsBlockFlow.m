@@ -309,6 +309,12 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
             [_queue removeIndex:(NSUInteger)block];
             [_pieces removeObjectForKey:@(block)];
             [_acknowledged insert:(uint32_t)block];
+            // Its parts not yet sent go no further: on Bluetooth the rest of a block is seconds of the radio, which
+            // went on after the other side stopped the copy or took the block from elsewhere (2026-12-04).
+            if (_currentData != nil && _currentBlock == block) {
+                _currentData = nil;
+                [_runs removeAllObjects];
+            }
         }
     }
     return YES;
