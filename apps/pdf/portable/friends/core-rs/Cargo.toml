@@ -69,8 +69,11 @@ all = { level = "warn", priority = -1 }
 
 # Tests replay every byte of the helper's sessions through real cryptography: optimise the dependencies (curves,
 # ciphers, SQLite) even in debug builds, so the suites stay quick in the VMs and simulators.
+[profile.dev]
+opt-level = 1
+
 [profile.dev.package."*"]
-opt-level = 2
+opt-level = 3
 
 [profile.release]
 opt-level = "s"
