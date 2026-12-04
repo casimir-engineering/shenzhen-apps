@@ -50,6 +50,8 @@ static const char list_css[] =
     ".szfriends-route { color: @szfriends_offline_route; }\n"
     ".szfriends-route.local { color: @szfriends_local_route; }\n"
     ".szfriends-found-icon { color: @szfriends_local_route; }\n"
+    /* Beside routes carrying data (carried), a way only seen nearby: not a route's colour, which says it carries. */
+    ".szfriends-found-icon.szfriends-found-quiet { color: @szfriends_secondary_text; }\n"
     ".szfriends-route.online { color: @szfriends_online_route; }\n"
     ".szfriends-id-check { color: @szfriends_success; }\n"
     "button.szfriends-row-action { min-width: 28px; min-height: 28px; padding: 0; border-radius: 14px;\n"

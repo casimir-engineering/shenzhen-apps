@@ -278,3 +278,72 @@ fn status_round_trips_within_its_limits() {
     assert!(Status::decode(&vec![200; 600]).is_err(), "over 512 bytes is refused");
     assert_eq!(status.for_friend().battery, None);
 }
+
+/// The STATUS byte vectors (`friends/fixtures/routes/status-vectors.json`), shared with the Objective-C helper.
+#[test]
+fn status_vectors() {
+    use szfriends_core::routes::status::NetworkFacts;
+    use szfriends_core::wire::status::{Measured, Nat};
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/routes/status-vectors.json");
+    let doc: Value = serde_json::from_slice(&std::fs::read(&path).expect("the vectors")).expect("JSON");
+    let h = hex::decode(doc["h"].as_str().unwrap()).unwrap();
+    let eight = |v: &Value| <[u8; 8]>::try_from(hex::decode(v.as_str().unwrap()).unwrap()).unwrap();
+    let ip4 = |v: &Value| v.as_str().unwrap().parse::<std::net::Ipv4Addr>().unwrap().octets();
+    let hashes = &doc["hashes"];
+    let lan4 = &hashes["lan4"];
+    let six = hashes["lan6"].as_str().unwrap().parse::<std::net::Ipv6Addr>().unwrap().octets();
+    let facts = NetworkFacts {
+        ssid: Some(hashes["ssid"].as_str().unwrap().as_bytes().to_vec()),
+        lan4: Some((ip4(&lan4["network"]), lan4["prefix"].as_u64().unwrap() as u8, ip4(&lan4["gateway"]))),
+        lan6: Some(six[..8].try_into().unwrap()),
+    };
+    let (wifi, lan, lan6) = facts.hashed(&h);
+    assert_eq!(wifi, Some(eight(&hashes["wifi"])), "wifi hash");
+    assert_eq!(lan, Some(eight(&hashes["lan"])), "lan hash");
+    assert_eq!(lan6, Some(eight(&hashes["lan6_hash"])), "lan6 hash");
+    let status_of = |f: &Value| Status {
+        seq: f["seq"].as_u64().unwrap() as u32,
+        flags: f["flags"].as_u64().unwrap() as u32,
+        wifi: f.get("wifi").map(eight),
+        lan: f.get("lan").map(eight),
+        lan6: f.get("lan6").map(eight),
+        vpn: f.get("vpn").map(|v| Vpn {
+            kind: VpnKind::from_byte(v["kind"].as_u64().unwrap() as u8),
+            flags: v["flags"].as_u64().unwrap() as u8,
+        }),
+        nat: f.get("nat").map(|n| Nat { class: n["class"].as_u64().unwrap() as u8, step: n["step"].as_i64().unwrap() as i16 }),
+        public4: f.get("public4").map(ip4),
+        measured: f
+            .get("measured")
+            .and_then(Value::as_array)
+            .map(|ms| {
+                ms.iter()
+                    .map(|m| Measured {
+                        route: m["route"].as_u64().unwrap() as u8,
+                        sent_per_second: m["sent"].as_u64().unwrap() as u32,
+                        received_per_second: m["received"].as_u64().unwrap() as u32,
+                        rtt_ms: m["rtt_ms"].as_u64().unwrap() as u16,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        battery: f.get("battery").map(|b| b.as_u64().unwrap() as u8),
+        vpn_interfaces: f.get("vpn_interfaces").map(|s| s.as_str().unwrap().to_owned()),
+    };
+    for case in doc["statuses"].as_array().unwrap() {
+        let status = status_of(&case["fields"]);
+        let name = case["name"].as_str().unwrap();
+        assert_eq!(hex::encode(status.encode().unwrap()), case["hex"].as_str().unwrap(), "{name}: encoding");
+        assert_eq!(Status::decode(&hex::decode(case["hex"].as_str().unwrap()).unwrap()).unwrap(), status, "{name}: decoding");
+        assert_eq!(hex::encode(status.for_friend().encode().unwrap()), case["friend_hex"].as_str().unwrap(), "{name}: to a friend");
+    }
+    for case in doc["decode"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let decoded = Status::decode(&hex::decode(case["hex"].as_str().unwrap()).unwrap());
+        if case["ok"].as_bool().unwrap() {
+            assert_eq!(decoded.unwrap(), status_of(&case["fields"]), "{name}");
+        } else {
+            assert!(decoded.is_err(), "{name}: must be refused");
+        }
+    }
+}

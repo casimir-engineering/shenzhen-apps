@@ -2,6 +2,7 @@
 // core's planner_scenarios.rs runs: every step's inputs through SZFriendsPlanRoutes, every expectation checked.
 
 #import <Foundation/Foundation.h>
+#include <arpa/inet.h>
 
 #import "service/session/SZFriendsStatus.h"
 #import "service/transfer/SZFriendsRoutePlanner.h"
@@ -157,6 +158,94 @@ static void CheckStep(NSString *where, NSDictionary *expect, SZFriendsRoutePlan 
     }
 }
 
+static NSData *HexData(NSString *hex) {
+    NSMutableData *data = [NSMutableData dataWithCapacity:hex.length / 2];
+    for (NSUInteger i = 0; i + 1 < hex.length; i += 2) {
+        uint8_t byte = (uint8_t)strtoul([hex substringWithRange:NSMakeRange(i, 2)].UTF8String, NULL, 16);
+        [data appendBytes:&byte length:1];
+    }
+    return data;
+}
+
+static NSString *HexOf(NSData *data) {
+    NSMutableString *hex = [NSMutableString string];
+    const uint8_t *bytes = data.bytes;
+    for (NSUInteger i = 0; i < data.length; i++) [hex appendFormat:@"%02x", bytes[i]];
+    return hex;
+}
+
+static NSData *IPData(NSString *text, int family) {
+    uint8_t bytes[16];
+    if (inet_pton(family, text.UTF8String, bytes) != 1) return nil;
+    return [NSData dataWithBytes:bytes length:family == AF_INET ? 4 : 16];
+}
+
+static SZFriendsStatus *VectorStatus(NSDictionary *f) {
+    SZFriendsStatus *s = [SZFriendsStatus new];
+    s.seq = (uint32_t)[f[@"seq"] unsignedLongLongValue];
+    s.flags = (SZFriendsStatusFlags)[f[@"flags"] unsignedLongLongValue];
+    if (f[@"wifi"]) s.wifi = HexData(f[@"wifi"]);
+    if (f[@"lan"]) s.lan = HexData(f[@"lan"]);
+    if (f[@"lan6"]) s.lan6 = HexData(f[@"lan6"]);
+    if (f[@"vpn"]) {
+        s.vpnKind = (SZFriendsVPNKind)[f[@"vpn"][@"kind"] intValue];
+        s.vpnFlags = (SZFriendsVPNFlags)[f[@"vpn"][@"flags"] intValue];
+    }
+    if (f[@"nat"]) {
+        s.hasNAT = YES;
+        s.natClass = (uint8_t)[f[@"nat"][@"class"] intValue];
+        s.natStep = (int16_t)[f[@"nat"][@"step"] intValue];
+    }
+    if (f[@"public4"]) s.public4 = IPData(f[@"public4"], AF_INET);
+    NSMutableArray *measured = [NSMutableArray array];
+    for (NSDictionary *m in f[@"measured"]) {
+        SZFriendsStatusMeasure one = {(uint8_t)[m[@"route"] intValue], (uint32_t)[m[@"sent"] unsignedLongLongValue],
+                                      (uint32_t)[m[@"received"] unsignedLongLongValue], (uint16_t)[m[@"rtt_ms"] intValue]};
+        [measured addObject:[NSValue valueWithBytes:&one objCType:@encode(SZFriendsStatusMeasure)]];
+    }
+    s.measured = measured;
+    s.battery = f[@"battery"] ? (uint8_t)[f[@"battery"] intValue] : 255;
+    s.vpnInterfaces = f[@"vpn_interfaces"];
+    return s;
+}
+
+// The STATUS byte vectors (friends/fixtures/routes/status-vectors.json), the same bytes the Rust core checks.
+static void StatusVectorTests(NSString *path) {
+    NSDictionary *doc = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:path] options:0 error:NULL];
+    PCHECK(doc != nil, @"the STATUS vectors at %@", path);
+    NSData *h = HexData(doc[@"h"]);
+    NSDictionary *hashes = doc[@"hashes"];
+    NSDictionary *lan4 = hashes[@"lan4"];
+    NSMutableData *lanInput = [IPData(lan4[@"network"], AF_INET) mutableCopy];
+    uint8_t prefix = (uint8_t)[lan4[@"prefix"] intValue];
+    [lanInput appendBytes:&prefix length:1];
+    [lanInput appendData:IPData(lan4[@"gateway"], AF_INET)];
+    NSData *six = [IPData(hashes[@"lan6"], AF_INET6) subdataWithRange:NSMakeRange(0, 8)];
+    NSData *ssid = [hashes[@"ssid"] dataUsingEncoding:NSUTF8StringEncoding];
+    PCHECK([HexOf(SZFriendsStatusKeyedHash(h, "szf-net-wifi", ssid)) isEqual:hashes[@"wifi"]], @"STATUS vectors: wifi hash");
+    PCHECK([HexOf(SZFriendsStatusKeyedHash(h, "szf-net-lan", lanInput)) isEqual:hashes[@"lan"]], @"STATUS vectors: lan hash");
+    PCHECK([HexOf(SZFriendsStatusKeyedHash(h, "szf-net-lan6", six)) isEqual:hashes[@"lan6_hash"]],
+           @"STATUS vectors: lan6 hash");
+    for (NSDictionary *c in doc[@"statuses"]) {
+        SZFriendsStatus *s = VectorStatus(c[@"fields"]);
+        PCHECK([HexOf([s encodedForOwnDevice:YES]) isEqual:c[@"hex"]], @"STATUS vectors, %@: encoding", c[@"name"]);
+        PCHECK([HexOf([s encodedForOwnDevice:NO]) isEqual:c[@"friend_hex"]], @"STATUS vectors, %@: to a friend", c[@"name"]);
+        SZFriendsStatus *decoded = [SZFriendsStatus statusWithData:HexData(c[@"hex"])];
+        PCHECK(decoded && [HexOf([decoded encodedForOwnDevice:YES]) isEqual:c[@"hex"]], @"STATUS vectors, %@: decoding",
+               c[@"name"]);
+    }
+    for (NSDictionary *c in doc[@"decode"]) {
+        SZFriendsStatus *decoded = [SZFriendsStatus statusWithData:HexData(c[@"hex"])];
+        if ([c[@"ok"] boolValue]) {
+            SZFriendsStatus *want = VectorStatus(c[@"fields"]);
+            PCHECK(decoded && [HexOf([decoded encodedForOwnDevice:YES]) isEqual:HexOf([want encodedForOwnDevice:YES])],
+                   @"STATUS vectors: %@", c[@"name"]);
+        } else {
+            PCHECK(decoded == nil, @"STATUS vectors: %@ (must be refused)", c[@"name"]);
+        }
+    }
+}
+
 int SZFriendsRoutePlannerTests(NSString *path) {
     NSDictionary *table = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:path] options:0 error:NULL];
     NSArray *scenarios = table[@"scenarios"];
@@ -176,6 +265,7 @@ int SZFriendsRoutePlannerTests(NSString *path) {
             steps++;
         }
     }
+    StatusVectorTests([path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"status-vectors.json"]);
     printf("route planner: %lu scenarios, %lu steps\n", (unsigned long)scenarios.count, (unsigned long)steps);
     return planFailures;
 }

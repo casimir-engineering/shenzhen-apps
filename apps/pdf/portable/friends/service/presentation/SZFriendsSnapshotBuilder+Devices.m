@@ -76,7 +76,9 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
 - (NSDictionary<NSString *, id> *)routeForDevice:(SZFriendsDeviceFacts *)device {
     NSDictionary *live = device.thisComputer || !device.connected
                              ? nil
-                             : [self routeForLiveMethod:device.routeMethod found:device.foundMethods];
+                             : [self routeForLiveMethod:device.routeMethod
+                                                   found:device.foundMethods
+                                                 carried:[SZFriendsCarried carriedForDevice:device]];
     return live ?: [self routeForKind:SZFriendsRouteKindNone method:SZFriendsRouteMethodNone];
 }
 
@@ -87,13 +89,16 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
 - (NSDictionary<NSString *, id> *)youRouteSpoken:(NSString *_Nullable *_Nonnull)spoken {
     SZFriendsStrings *s = self.strings;
     SZFriendsRouteMethod worst = SZFriendsRouteMethodNone;
+    NSDictionary *worstRoute = nil;
     NSMutableArray<NSString *> *lines = [NSMutableArray array], *said = [NSMutableArray array];
     for (SZFriendsDeviceFacts *device in self.devices.computers) {
         NSDictionary *route = [self routeForDevice:device];
         NSString *label = [route[@"label"] isKindOfClass:NSString.class] ? route[@"label"] : nil;
         if (!label.length) continue;
-        if (worst == SZFriendsRouteMethodNone || SZFriendsRouteIsBetter(worst, device.routeMethod))
+        if (worst == SZFriendsRouteMethodNone || SZFriendsRouteIsBetter(worst, device.routeMethod)) {
             worst = device.routeMethod;
+            worstRoute = route;
+        }
         [lines addObject:[s text:@"you.route.device" values:@{@"device" : device.name, @"route" : label}]];
         [said addObject:[s text:@"you.route.spoken"
                           values:@{@"device" : device.name, @"route" : [s spokenFragment:label]}]];
@@ -109,6 +114,10 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     }
     NSMutableDictionary *result = [route mutableCopy];
     result[@"label"] = [lines componentsJoinedByString:@"\n"];
+    // What carries data with that computer, drawn on the row as a friend's.
+    for (NSString *key in @[ @"carried", @"vpn" ]) {
+        if (worstRoute[key] != nil) result[key] = worstRoute[key];
+    }
     return result;
 }
 

@@ -66,6 +66,16 @@ a transfer moves. The receiver keeps the newest by `seq` per session and drops i
 | 10 | `battery`: percent u8 (255 unknown) | 1 | own devices |
 | 11 | `vpn_interfaces`: interface names joined by commas | ≤ 64 | own devices |
 
+**Byte layout** (both helpers, checked against the same bytes in `friends/fixtures/routes/status-vectors.json`):
+inner fields in ascending tag order, `tag:u8 len:u16be value`; integers big-endian (`seq` u32, `flags` u32, `nat` class
+u8 then step i16, each `measured` entry route u8 (wire class 1 to 5), sent u32, received u32, round trip u16, where a
+round trip of 0 means not measured). The keyed hashes are HMAC-SHA-256 keyed by h exactly as the session holds it (64
+bytes), over the ASCII label with no terminator or length followed by the value, first 8 bytes: `wifi` the SSID's
+bytes; `lan` the IPv4 network address (address AND mask, 4 bytes) ‖ prefix length (u8) ‖ default gateway (4 bytes,
+0.0.0.0 when none); `lan6` the first 8 bytes of the interface's first global IPv6 address. A STATUS with a duplicate
+inner tag or a known tag of the wrong length is refused whole (the PING itself still counts); unknown inner tags are
+skipped.
+
 `flags`: bit 0 Wi-Fi up (associated to a network), 1 Ethernet up, 2 Internet reachable (the system says the
 default network is validated, or the Friends host is checked in), 3 Bluetooth on, 4 Bluetooth advertising, 5 can
 scan and dial over Bluetooth now (a phone in the background whose scans are held clears it), 6 metered, 7 on

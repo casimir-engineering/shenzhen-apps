@@ -26,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable SZFriendsRouteView *)routeViewForConversation:(NSString *)conversationID;
 // One of the person's own devices, by its identity key in hex (64 digits, either case).
 - (nullable SZFriendsRouteView *)routeViewForOwnDevice:(NSString *)deviceKeyHex;
+// The same, by the identity key's 32 bytes.
+- (nullable SZFriendsRouteView *)routeViewForDevice:(NSData *)deviceKey;
 @end
 
 NS_ASSUME_NONNULL_END

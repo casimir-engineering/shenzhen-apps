@@ -137,10 +137,14 @@ static NSString *SZFPrefixFittingBytes(NSString *text, NSUInteger maxBytes) {
         NSDictionary *route = SZFDict(row, @"route");
         NSColor *routeColor = SZFriendsRouteColor(appearance, SZFStr(route, @"kind"));
         NSTextField *routeLabel = SZFriendsLabel(SZFStr(route, @"label") ?: @"", appearance.secondaryFont, routeColor);
-        SZFriendsFlippedView *routeIcon = [[SZFriendsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 11, 11)];
+        // The route's icon before its words, or one per method carrying data now (ADR 0027), 2 pt apart.
+        NSUInteger carried = SZFriendsCarriedGlyphs(route).count;
+        CGFloat iconWidth = SZFriendsCarriedIconsWidth(MAX(carried, 1), 11, 2);
+        SZFriendsFlippedView *routeIcon = [[SZFriendsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, iconWidth, 11)];
         NSString *glyph = SZFriendsRouteGlyph(route);
         routeIcon.drawContents = ^(SZFriendsFlippedView *view) {
-            SZFriendsDrawRouteIcon(glyph, view.bounds, routeColor);
+            if (carried) SZFriendsDrawCarriedIcons(route, NSZeroPoint, 11, 2);
+            else SZFriendsDrawRouteIcon(glyph, view.bounds, routeColor);
         };
         routeLabel.hidden = routeLabel.stringValue.length == 0;
         routeIcon.hidden = routeLabel.hidden || glyph == nil;
@@ -268,8 +272,8 @@ static NSString *SZFPrefixFittingBytes(NSString *text, NSUInteger maxBytes) {
         CGFloat bottom = SZFriendsPlace(_names[i], textX, y, textWidth);
         bottom = SZFriendsPlace(_details[i], textX, bottom + 1, textWidth);
         if (!_routeLabels[i].hidden) {
-            CGFloat icon = _routeIcons[i].hidden ? 0 : 15;
-            _routeIcons[i].frame = NSMakeRect(textX, bottom + 3, 11, 11);
+            CGFloat iconWidth = NSWidth(_routeIcons[i].frame), icon = _routeIcons[i].hidden ? 0 : iconWidth + 4;
+            _routeIcons[i].frame = NSMakeRect(textX, bottom + 3, iconWidth, 11);
             bottom = SZFriendsPlace(_routeLabels[i], textX + icon, bottom + 1, textWidth - icon);
         }
         if (trailing) {

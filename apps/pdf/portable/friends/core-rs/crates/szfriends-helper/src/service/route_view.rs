@@ -21,7 +21,6 @@ pub(crate) struct RouteView {
 impl State {
     /// `conversation_or_device`: a friend's conversation id, an own device's pair key (`dev-` and its key in hex) or
     /// the device key in hex.
-    #[allow(dead_code)]
     pub(crate) fn route_view(&self, conversation_or_device: &str) -> RouteView {
         let key = match conversation_or_device {
             key if super::routes::own_device(key).is_some() => key.to_owned(),
@@ -35,5 +34,10 @@ impl State {
         let input = self.planner_input(&key, &context, Work::Idle, std::time::Instant::now());
         let plan = evaluate(&input);
         RouteView { carried: plan.carried, vpn: plan.vpn.filter(|v| v.ours || v.theirs) }
+    }
+
+    /// Another of the person's own devices, by its key.
+    pub(crate) fn route_view_for_device(&self, device: &[u8; 32]) -> RouteView {
+        self.route_view(&super::routes::own_key(device))
     }
 }

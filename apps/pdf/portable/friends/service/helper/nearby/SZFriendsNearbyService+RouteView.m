@@ -28,7 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
     if (![found isKindOfClass:[SZFriendsRoutePlan class]]) return nil;
     SZFriendsRoutePlan *plan = found;
     return [[SZFriendsRouteView alloc] initWithCarried:plan.carried
-                                                hasVPN:plan.vpnReported
+                                                hasVPN:plan.vpnReported && (plan.vpnOurs || plan.vpnTheirs)
                                                vpnOurs:plan.vpnOurs
                                              vpnTheirs:plan.vpnTheirs];
 }
@@ -39,6 +39,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (nullable SZFriendsRouteView *)routeViewForOwnDevice:(NSString *)deviceKeyHex {
     return [self routeViewForName:[@"dev-" stringByAppendingString:deviceKeyHex.lowercaseString]];
+}
+
+- (nullable SZFriendsRouteView *)routeViewForDevice:(NSData *)deviceKey {
+    if (deviceKey.length != 32) return nil;
+    NSMutableString *hex = [NSMutableString stringWithCapacity:64];
+    const uint8_t *bytes = deviceKey.bytes;
+    for (NSUInteger i = 0; i < 32; i++) [hex appendFormat:@"%02x", bytes[i]];
+    return [self routeViewForOwnDevice:hex];
 }
 
 @end

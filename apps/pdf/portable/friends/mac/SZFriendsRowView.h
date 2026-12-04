@@ -102,7 +102,8 @@ NSArray<NSString *> *SZFriendsFoundMethods(NSDictionary *_Nullable found);
 // Draws the methods' icons and `label` from the left of `line`; returns the width used.
 CGFloat SZFriendsDrawFound(NSArray<NSString *> *methods, NSString *label, NSRect line,
                            SZFriendsAppearance *appearance);
-// What a list row draws under the time: the route's icon, then each found method it does not already show. Offline
+// What a list row draws under the time: the route's icon (or, with `carried`, one per method carrying data now, ADR
+// 0027), then each found method it does not already show. Offline
 // or still connecting while something sees the person, the found icons alone (a crossed circle beside them would
 // contradict them). `routeFirst` says whether the first icon is the route's own (drawn in its colour); `tip` gets
 // the route's words and, when found adds icons, the found words.
@@ -110,10 +111,11 @@ NSArray<NSString *> *SZFriendsListRouteIcons(NSDictionary *_Nullable route, NSAr
                                              NSString *_Nullable foundLabel, BOOL *routeFirst,
                                              NSString *_Nullable *_Nullable tip);
 // Where `count` such icons go, ending at `right` (empty for none); and drawing them there, the first in `routeKind`'s
-// colour when it is the route's own (nil: all found methods, in the nearby colour). Returns the width drawn.
+// colour when it is the route's own (nil: all found methods, in the nearby colour), or the route's carried ones each
+// in its route's colour with the VPN shield. Returns the width drawn.
 NSRect SZFriendsListRouteIconsRect(NSUInteger count, CGFloat right, CGFloat top);
-CGFloat SZFriendsDrawListRouteIcons(NSArray<NSString *> *icons, NSString *_Nullable routeKind, NSRect rect,
-                                    SZFriendsAppearance *appearance);
+CGFloat SZFriendsDrawListRouteIcons(NSArray<NSString *> *icons, NSString *_Nullable routeKind,
+                                    NSDictionary *_Nullable route, NSRect rect, SZFriendsAppearance *appearance);
 
 extern const CGFloat SZFriendsRowHeight;
 

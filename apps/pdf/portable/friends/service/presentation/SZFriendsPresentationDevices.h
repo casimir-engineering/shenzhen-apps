@@ -21,6 +21,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) NSDate *lastSeenAt; // the last session with it; nil: never reached from here
 // Every discovery method that sees it nearby right now (SZFriendsRouteMethod numbers), for its route's words.
 @property(nonatomic, copy, nullable) NSArray<NSNumber *> *foundMethods;
+// What carries data with it now and through which VPN, as a friend's (SZFriendsPersonFacts.carried).
+@property(nonatomic, copy, nullable) NSArray<NSNumber *> *carried;
+@property(nonatomic) BOOL hasVPN;
+@property(nonatomic) BOOL vpnOurs;
+@property(nonatomic) BOOL vpnTheirs;
 @end
 
 // A file one of the person's other computers holds and this one does not have yet.

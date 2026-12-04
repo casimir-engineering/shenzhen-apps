@@ -13,6 +13,7 @@
 #import "service/store/SZFriendsStoreDevices.h"
 #import "service/store/SZFriendsStoreSync.h"
 #import "service/sync/SZFriendsSync.h"
+#import "service/helper/nearby/SZFriendsRouteView.h"
 
 static const NSUInteger SZFriendsComputerNameMax = 64;
 // After start, a turn to draw new secrets that was waiting is looked at again this much later: past the first snapshot.
@@ -276,6 +277,12 @@ NSString *SZFriendsDeviceIDForKey(NSData *deviceKey) {
         if (facts.connected) {
             if (found == nil) found = [self foundMethodsByConversation];
             facts.foundMethods = found[[@"dev-" stringByAppendingString:SZFriendsLinkHex(device.deviceKey)]];
+            // What carries data with it now and through which VPN (+RouteView).
+            SZFriendsRouteView *view = [self routeViewForDevice:device.deviceKey];
+            facts.carried = view.carried;
+            facts.hasVPN = view.hasVPN;
+            facts.vpnOurs = view.vpnOurs;
+            facts.vpnTheirs = view.vpnTheirs;
         }
         facts.lastSeenAt = device.lastSeenAt;
         [computers addObject:facts];

@@ -171,6 +171,21 @@ NSString *_Nullable SZFriendsRouteGlyph(NSDictionary *_Nullable route);
 // a dashed circle read as a loading spinner). The kinds "local" and "online" draw lan and internet; others nothing.
 // gtk/szfriends_gtk_glyphs.c strokes the same paths.
 void SZFriendsDrawRouteIcon(NSString *_Nullable glyph, NSRect rect, NSColor *color);
+// ADR 0027 § 4: the same with the VPN shield when `shield`: a small filled shield at the lower right, in `color`,
+// knocked out of the icon so it reads over the globe.
+void SZFriendsDrawRouteIconVPN(NSString *_Nullable glyph, NSRect rect, NSColor *color, BOOL shield);
+// A live route's `carried` (PROTOCOL.md § Shared objects, Route, carried and VPN): the methods carrying data now that
+// this view draws, in order, each once; empty without them or on a route that is not up (views then draw the route's
+// one icon as before).
+NSArray<NSString *> *SZFriendsCarriedGlyphs(NSDictionary *_Nullable route);
+// The route's `vpn` says ours or theirs; the shield goes on the first Internet or relay icon of `carried`
+// (NSNotFound for none).
+BOOL SZFriendsRouteThroughVPN(NSDictionary *_Nullable route);
+NSInteger SZFriendsCarriedShieldIndex(NSArray<NSString *> *carried, NSDictionary *_Nullable route);
+// The carried icons side by side from `origin` (the top left), `side` square and `gap` apart, each in its route's
+// colour (SZFriendsTransferRouteColor), the shield on its icon; returns the width drawn.
+CGFloat SZFriendsCarriedIconsWidth(NSUInteger count, CGFloat side, CGFloat gap);
+CGFloat SZFriendsDrawCarriedIcons(NSDictionary *_Nullable route, NSPoint origin, CGFloat side, CGFloat gap);
 // Where the second figure's head of SZFriendsDrawPeopleIcon lies for an icon drawn in `iconRect` (stroke included),
 // so a badge can keep clear of it: covered, the two-people icon reads as one person.
 NSRect SZFriendsPeopleIconSecondHeadRect(NSRect iconRect);

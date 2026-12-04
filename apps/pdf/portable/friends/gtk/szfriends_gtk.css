@@ -26,6 +26,13 @@
 @define-color szfriends_local_route #2e8540;
 @define-color szfriends_online_route #2a6fc0;
 @define-color szfriends_offline_route #7a808a;
+/* Each route carrying data now (PROTOCOL.md Route, carried), as transfers draw it (szfriends_gtk_transfer_progress.c):
+ * the same in light and dark, never grey or red, which say "not working". */
+@define-color szfriends_route_lan #22a35a;
+@define-color szfriends_route_p2p_wifi #0ea5b0;
+@define-color szfriends_route_internet #8b5cf6;
+@define-color szfriends_route_bluetooth #f59e0b;
+@define-color szfriends_route_relay #3983f7;
 
 /* The dark incoming bubble sits on libadwaita's dark popover (#36363a), lighter than it so its edge shows: AppKit's
  * #34343b drew at 1.0:1 there (conversation probe, wave 6b), this one at about 1.3:1. */
@@ -36,6 +43,13 @@
   @define-color szfriends_online_route #6aa8f0;
   @define-color szfriends_offline_route #9a9aa3;
 }
+
+/* The icons of the routes carrying data now (szfriends_gtk_carried_glyphs), on rows and the conversation header. */
+.szfriends-carried-lan { color: @szfriends_route_lan; }
+.szfriends-carried-p2p_wifi { color: @szfriends_route_p2p_wifi; }
+.szfriends-carried-internet { color: @szfriends_route_internet; }
+.szfriends-carried-bluetooth { color: @szfriends_route_bluetooth; }
+.szfriends-carried-relay { color: @szfriends_route_relay; }
 
 /* The dropdown and its pages: one background, as the AppKit dropdown has. */
 .szfriends-dropdown,

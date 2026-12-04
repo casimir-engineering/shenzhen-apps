@@ -94,6 +94,8 @@ NSDictionary<NSString *, NSString *> *SZFriendsEnglishCatalogDevices(void);  // 
                                               seed:(NSString *)seed
                                        displayName:(NSString *)displayName;
 - (NSDictionary<NSString *, id> *)routeForKind:(SZFriendsRouteKind)kind method:(SZFriendsRouteMethod)method;
+// PROTOCOL.md's name for a route method ("lan", "internet"...), NSNull for None.
+- (id)routeMethodName:(SZFriendsRouteMethod)method;
 - (nullable NSString *)spokenRouteForKind:(SZFriendsRouteKind)kind method:(SZFriendsRouteMethod)method;
 // The back arrow toward the list. `thisRowWaits`: the view's own row waits too, so the count is "more".
 - (NSDictionary<NSString *, id> *)backToFriendsWithCount:(NSInteger)count thisRowWaits:(BOOL)thisRowWaits;
@@ -140,6 +142,19 @@ typedef NS_ENUM(NSInteger, SZFriendsShownRoute) {
     SZFriendsShownRouteUnreachable, // no session; the last online attempt failed, relay included
 };
 
+@class SZFriendsDeviceFacts;
+
+// What carries data now and through which VPN (ADR 0027 rule 7), for a route's icons and words.
+@interface SZFriendsCarried : NSObject
+@property(nonatomic, copy) NSArray<NSNumber *> *methods; // SZFriendsRouteMethod numbers, the session's first
+@property(nonatomic) BOOL hasVPN;
+@property(nonatomic) BOOL ours;
+@property(nonatomic) BOOL theirs;
+@property(nonatomic, copy, nullable) NSString *first; // the friend whose VPN; nil for one of the person's devices
++ (instancetype)carriedForPerson:(SZFriendsPersonFacts *)person first:(NSString *)first;
++ (instancetype)carriedForDevice:(SZFriendsDeviceFacts *)device;
+@end
+
 @interface SZFriendsSnapshotBuilder (SZFriendsRoutes)
 - (SZFriendsShownRoute)shownRouteForPerson:(SZFriendsPersonFacts *)person;
 // PROTOCOL.md type.route for this person, and its label (nil for none) and spoken form.
@@ -155,7 +170,8 @@ typedef NS_ENUM(NSInteger, SZFriendsShownRoute) {
 - (nullable NSDictionary<NSString *, id> *)routeForLiveMethod:(SZFriendsRouteMethod)method;
 // The same, its words naming every other way it is seen nearby right now too (`found`: SZFriendsRouteMethod numbers).
 - (nullable NSDictionary<NSString *, id> *)routeForLiveMethod:(SZFriendsRouteMethod)method
-                                                        found:(nullable NSArray<NSNumber *> *)found;
+                                                        found:(nullable NSArray<NSNumber *> *)found
+                                                      carried:(nullable SZFriendsCarried *)carried;
 // The catalog key of something outgoing that is still waiting to go (`family` "message.status", "preview.status" or
 // "transfer.status"): ".connecting" while an online attempt runs, ".queued_online" when friends are reached online
 // too, ".queued" otherwise.

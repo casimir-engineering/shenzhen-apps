@@ -9,6 +9,7 @@
 #import "service/sync/SZFriendsSync.h"
 
 #import "service/helper/nearby/SZFriendsNearbyCopies.h"
+#import "service/helper/nearby/SZFriendsRouteView.h"
 #import "service/helper/nearby/SZFriendsNearbyDevices.h"
 #import "service/transfer/SZFriendsDirectWiFiBoost.h"
 #import "service/store/SZFriendsTransferThumbnails.h"
@@ -312,6 +313,12 @@ NSDictionary<NSString *, id> *SZFriendsHelperReceivedSnapshot(SZFriendsHelperSer
     if (live != SZFriendsRouteMethodNone) {
         facts.routeKind = SZFriendsRouteKindLocal;
         facts.routeMethod = live;
+        // What carries data now and through which VPN, for the icons and their words.
+        SZFriendsRouteView *view = [_services.nearby routeViewForConversation:record.conversationID];
+        facts.carried = view.carried;
+        facts.hasVPN = view.hasVPN;
+        facts.vpnOurs = view.vpnOurs;
+        facts.vpnTheirs = view.vpnTheirs;
     } else {
         // A request from a mention knows the key but has never met a static key: nothing to show either.
         BOOL neverConnected = record.identityKey == nil || record.staticKey == nil;

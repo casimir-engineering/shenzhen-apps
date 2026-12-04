@@ -19,6 +19,7 @@ typedef struct {
      * children, and teardown still has to close what sits inside them. */
     GtkWidget *content, *title, *search_bar, *search_entry, *results, *stack, *request_card, *composer;
     GtkWidget *title_label, *subtitle_label, *route_line, *route_glyph; /* inside `title` */
+    GtkWidget *route_more[SZFRIENDS_GTK_CARRIED_MAX - 1]; /* after route_glyph: the other routes carrying data now */
     SZFriendsGtkConversationSnapshot *snapshot;
     guint subscription, search_request, restyle_source;
     char *last_query;
@@ -91,11 +92,19 @@ static void apply_header(SZFriendsGtkConversationPage *view, SZFriendsGtkPage *p
         if (header->details_available) gtk_box_append(GTK_BOX(name_line), chevron_new());
         gtk_box_append(GTK_BOX(box), name_line);
         /* The route line: the route's icon before the words, as rows show it, the two centred together. */
-        view->route_line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        /* With routes carrying data now (PROTOCOL.md Route, carried), one icon each, 2 px apart, where the route's
+         * icon stands; the words 4 px after the last. */
+        view->route_line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         gtk_widget_set_halign(view->route_line, GTK_ALIGN_CENTER);
         gtk_widget_set_name(view->route_line, "szfriends.header-route");
         view->route_glyph = szfriends_gtk_glyph_new(SZFRIENDS_GTK_GLYPH_NONE, 11);
         gtk_box_append(GTK_BOX(view->route_line), view->route_glyph);
+        for (gsize i = 0; i < G_N_ELEMENTS(view->route_more); i++) {
+            view->route_more[i] = szfriends_gtk_glyph_new(SZFRIENDS_GTK_GLYPH_NONE, 11);
+            gtk_widget_set_margin_start(view->route_more[i], 2);
+            gtk_widget_set_visible(view->route_more[i], FALSE);
+            gtk_box_append(GTK_BOX(view->route_line), view->route_more[i]);
+        }
         gtk_box_append(GTK_BOX(view->route_line), view->subtitle_label);
         gtk_box_append(GTK_BOX(box), view->route_line);
         view->title = box;
@@ -112,6 +121,9 @@ static void apply_header(SZFriendsGtkConversationPage *view, SZFriendsGtkPage *p
     gtk_label_set_text(GTK_LABEL(subtitle), header->subtitle ? header->subtitle : "");
     gboolean has_line = header->subtitle && *header->subtitle;
     gtk_widget_set_visible(view->route_line, has_line);
+    SZFriendsGtkCarried carried[SZFRIENDS_GTK_CARRIED_MAX];
+    int shield = -1;
+    guint n_carried = szfriends_gtk_carried_glyphs(&header->route, carried, &shield);
     SZFriendsGtkGlyphKind glyph = szfriends_gtk_route_glyph(header->route.kind, header->route.method);
     szfriends_gtk_glyph_set_kind(view->route_glyph, glyph);
     gtk_widget_set_visible(view->route_glyph, glyph != SZFRIENDS_GTK_GLYPH_NONE);
@@ -120,7 +132,20 @@ static void apply_header(SZFriendsGtkConversationPage *view, SZFriendsGtkPage *p
         gtk_widget_remove_css_class(view->route_glyph, szfriends_gtk_route_class((SZFriendsGtkRouteKind)kind));
     }
     gtk_widget_add_css_class(subtitle, szfriends_gtk_route_class(header->route.kind));
-    gtk_widget_add_css_class(view->route_glyph, szfriends_gtk_route_class(header->route.kind));
+    /* The first carried icon is the route's own glyph in that route's colour; the words keep the kind's colour. */
+    if (n_carried) szfriends_gtk_glyph_show_carried(view->route_glyph, &carried[0], shield == 0, TRUE);
+    else {
+        szfriends_gtk_glyph_show_carried(view->route_glyph, NULL, FALSE, FALSE);
+        gtk_widget_add_css_class(view->route_glyph, szfriends_gtk_route_class(header->route.kind));
+    }
+    gboolean drawn = glyph != SZFRIENDS_GTK_GLYPH_NONE || n_carried > 0;
+    gtk_widget_set_visible(view->route_glyph, drawn);
+    for (guint i = 0; i < G_N_ELEMENTS(view->route_more); i++) {
+        gboolean show = i + 1 < n_carried;
+        if (show) szfriends_gtk_glyph_show_carried(view->route_more[i], &carried[i + 1], shield == (int)i + 1, TRUE);
+        gtk_widget_set_visible(view->route_more[i], show);
+    }
+    gtk_widget_set_margin_start(subtitle, drawn ? 4 : 0);
     gtk_widget_set_tooltip_text(view->route_line, header->route.label);
     gtk_accessible_update_property(GTK_ACCESSIBLE(view->title), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    header->accessibility_label, -1);

@@ -69,6 +69,10 @@ impl State {
         if let Some(route) = self.live_route(&person.conversation_id) {
             facts.route_kind = RouteKind::Local;
             facts.route_method = Self::view_route(route);
+            // What carries data now and through which VPN (route_view.rs), for the icons and their words.
+            let view = self.route_view(&person.conversation_id);
+            facts.carried = view.carried.into_iter().map(Self::view_route).collect();
+            facts.vpn = view.vpn;
         } else if matches!(person.relation, Relation::OutgoingRequest | Relation::IncomingRequest)
             && person.identity_key.is_none()
         {

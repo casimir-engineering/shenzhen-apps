@@ -109,6 +109,10 @@ static id RouteMethodName(SZFriendsRouteMethod method) {
     return [NSNull null];
 }
 
+- (id)routeMethodName:(SZFriendsRouteMethod)method {
+    return RouteMethodName(method);
+}
+
 - (NSDictionary<NSString *, id> *)routeForKind:(SZFriendsRouteKind)kind method:(SZFriendsRouteMethod)method {
     // A method only describes a working route; offline and none carry none.
     BOOL live = kind == SZFriendsRouteKindLocal || kind == SZFriendsRouteKindOnline;

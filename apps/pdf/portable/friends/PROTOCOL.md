@@ -856,6 +856,23 @@ The new computer's side of joining a person's existing profile, with the helper 
   `internet`, a server for `relay`), by `kind` when `method` is `null` or unknown to them (`local` the waves, `online`
   the globe), the globe in the offline colour for `connecting`, a hollow dot crossed out for `offline` and nothing for
   `none` or a kind they do not know, with `label` as its tooltip; both views draw the same shapes.
+- **Route, carried and VPN** ([ADR 0027](docs/adr/0027-route-planner.md) § 4). Two optional keys that older views
+  ignore, sent only on a live route (`local` or `online`):
+  - `carried`: the methods carrying data now, the session's first, then its lanes' (§ Fast transfers, Lanes), each
+    once (`["internet", "bluetooth"]`); absent or empty when nothing says. Views draw one icon per method, in that
+    order and in the route's colour (the colours of § Fast transfers, Progress by route: the network green, direct
+    Wi-Fi teal, Internet purple, Bluetooth amber, the relay blue; never grey or red, which say "not working"), on the
+    right of a friend's row, of the You row and of a row of Your computers, then the found methods (§ Views, `nearby`)
+    not already shown, as before; in the conversation header they stand where the route's icon stood, before
+    `subtitle`. Without `carried`, views draw the route's one icon as before.
+  - `vpn`: `null`, or `{"ours": bool, "theirs": bool}` when an Internet or relay route in `carried` goes through this
+    device's VPN (`ours`) or the other side's (`theirs`). Views draw a small filled shield at the lower right of that
+    route's icon, knocked out of the icon so it reads over the globe, when either is true; the route's `label`, which
+    is the icon's tooltip and is read aloud with the row and header, already says it: "Online, direct, through your
+    VPN", "Online, direct, through Mei’s VPN", "Online, direct, through your VPN and Mei’s", "Online, through the
+    Friends relay and your VPN"; and with lanes or ways nearby too, "Online, direct, through your VPN, and nearby over
+    Bluetooth". The person's own computers and phones say "this computer’s VPN" (a phone, "this device’s VPN") and
+    "its VPN", the row naming the device: "Online, direct, through its VPN".
 - **Route order.** Helpers dial and keep routes in one order: `lan`, `p2p_wifi`, `internet`, `bluetooth`, `relay`.
   Direct Wi-Fi (`p2p_wifi`, and the Wi-Fi Direct boost of § Fast transfers) follows the owner's rule
   ([ADR 0022](docs/adr/0022-direct-wifi-only-off-wifi.md)): only when **neither** device is on a Wi-Fi network, or the
@@ -1217,7 +1234,7 @@ this computer shows."), and `friends_id` is that ID, ASCII, for a view that offe
 | `detail` | string | The line under the name: `system` and `last_connected` joined, "macOS 15.7 · Now" |
 | `this_computer` | bool | The row of the computer showing it |
 | `state` | enum | `connected` (this computer, or a session with it is live), `not_connected`, `never_connected`; views may draw a dot by it |
-| `route` | route, optional | How another computer is connected now (§ Shared objects, Route): the live session's route, as a friend's conversation header shows it ("Nearby, on your network"), so views draw its icon and `label` with the row; kind `none` on this computer's row and on one not connected. Older helpers send none |
+| `route` | route, optional | How another computer is connected now (§ Shared objects, Route): the live session's route, as a friend's conversation header shows it ("Nearby, on your network"), so views draw its icon and `label` with the row; kind `none` on this computer's row and on one not connected. Older helpers send none. It carries `carried` and `vpn` as a friend's does (§ Shared objects, Route, carried and VPN), drawn on the row's right |
 | `accessibility_label` | string | The row read aloud: "Raph’s Mac mini, macOS 15.7, connected now" |
 | `rename` | object or null | This computer's row only: a field (`label` "Rename", `placeholder`, `button_label`, `max_bytes` 64) that sends `rename_device` |
 | `remove` | action or null | `revoke_device` with its `device_id` and `confirm`; null on this computer's row, which leaves the profile only through Reset Friends |
@@ -1255,7 +1272,7 @@ other row `person`), the person's own avatar, title "You", the last item as its 
 files" while it is empty, a `route`, and `drop_label` "Send to all your computers". The row shows while the
 profile has two or more computers, or once You holds anything. Its `route` is the worst route among the person's other
 computers connected now, in the route order (§ Shared objects, Route order: a computer through the relay makes it the
-relay, then Bluetooth, Internet, direct Wi-Fi, the network), drawn like a friend's; its `label`, the tooltip, names
+relay, then Bluetooth, Internet, direct Wi-Fi, the network), drawn like a friend's, with that computer's `carried` and `vpn`; its `label`, the tooltip, names
 each connected computer and its route, one per line in Your computers' order ("Raph’s Mac mini · Nearby, on your
 network", "Raph’s iPhone · Online, through the Friends relay"), and `accessibility_label` ends with the same read
 aloud. While none is connected the route is kind `offline`, the crossed-out icon, and its `label` says why: "No other
@@ -1902,6 +1919,11 @@ path: string when kind=image
 kind: enum(local,online,connecting,offline,none)
 method: enum(lan,p2p_wifi,bluetooth,internet,relay)|null
 label: string|null
+carried?: array              # ADR 0027: the methods carrying data now, the session's first, then its lanes'
+carried[]: enum(lan,p2p_wifi,bluetooth,internet,relay)
+vpn?: object|null            # an Internet or relay route in `carried` through this side's VPN or the other side's
+vpn.ours: bool
+vpn.theirs: bool
 ```
 
 ```schema type.action
@@ -2888,6 +2910,7 @@ follows. Every path in the code that exists only for a protocol 1 peer carries t
 | Bluetooth dial between a Mac and an Android phone | The Mac dials at once; the phone dials with 27-byte packets | The phone asks for full-size packets and the 2M PHY before the channel opens; the Mac waits 8 s for a phone whose last session here set bit 8 | A Mac dials a protocol 1 phone at once (its own dial is faster than that phone's); a protocol 2 phone and a protocol 1 Mac may both dial, and the race keeps one session |
 | Copies between one person's computers (ADR 0023) | A computer pulls files up to 25 MB, and You files of any size, by itself | Nothing copies until the person presses Download here on that computer | Serves every pull the protocol 1 computer makes, as before; pulls nothing from it until Download here. No bit: a copy is always the receiver's request |
 | Lanes for pulls (ADR 0025) | No lane with an own device; Get again only on the session (so too the protocol 2 releases up to 26.11.29-1) | The puller dials a lane when the pull is slow; WANT BLOCKS on a lane is served there | Its CLOSE `lane refused` leaves an own-device copy on the sync session; it serves an AGAIN WANT BLOCKS on a lane as the session's, which the pull counts as the session's; no stop HAVE goes to a lane that never came up |
+| Network status for the route planner (ADR 0027) | No STATUS; PING carries no field | Field 57 of PING, STATUS: Wi-Fi and LAN as hashes keyed by the session, Internet, VPN kind, NAT class, Bluetooth, power and measured rates (byte layout in ADR 0027 § 1, vectors in `fixtures/routes/status-vectors.json`); sent at session start, on every change and once a second while a file moves | A released helper skips the field as an unknown tag; its peer plans from what it sees (sightings, live routes, measurements) and today's defaults for the rest, and shows no VPN for that side |
 
 ## Changing this protocol
 

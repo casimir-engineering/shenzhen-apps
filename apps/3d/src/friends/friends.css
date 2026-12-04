@@ -338,6 +338,13 @@
 .szf-route.offline {
   color: var(--muted);
 }
+/* What carries data now, each icon in its route's colour, a little apart (header, details). */
+.szf-route-carried {
+  gap: 2px;
+}
+.szf-route .szf-glyph {
+  flex-shrink: 0;
+}
 /* A list row's ways to reach the friend, under the time: tight, right-aligned. */
 .szf-row-routes {
   gap: 1px;

@@ -5,6 +5,8 @@
 
 #import "mac/SZFriendsRowView.h"
 
+#import "mac/SZFriendsTransferProgress.h"
+
 static const CGFloat SZFFoundIconSide = 11;
 static const CGFloat SZFFoundIconGap = 3;
 
@@ -56,12 +58,16 @@ NSArray<NSString *> *SZFriendsListRouteIcons(NSDictionary *route, NSArray<NSStri
     }
     NSString *glyph = SZFriendsRouteGlyph(route);
     if (!glyph || !routeLabel.length) return @[];
-    NSMutableArray<NSString *> *icons = [NSMutableArray arrayWithObject:glyph];
+    // What carries data now (ADR 0027), each in its route's colour, else the route's own icon; then the found
+    // methods not already shown.
+    NSArray<NSString *> *carried = SZFriendsCarriedGlyphs(route);
+    NSMutableArray<NSString *> *icons = carried.count ? [carried mutableCopy] : [NSMutableArray arrayWithObject:glyph];
+    NSUInteger shown = icons.count;
     if (live)
         for (NSString *method in seen)
-            if (![method isEqualToString:glyph]) [icons addObject:method];
+            if (![icons containsObject:method]) [icons addObject:method];
     if (routeFirst) *routeFirst = YES;
-    if (tip) *tip = icons.count > 1 ? [NSString stringWithFormat:@"%@ · %@", routeLabel, foundLabel] : routeLabel;
+    if (tip) *tip = icons.count > shown ? [NSString stringWithFormat:@"%@ · %@", routeLabel, foundLabel] : routeLabel;
     return icons;
 }
 
@@ -71,10 +77,19 @@ NSRect SZFriendsListRouteIconsRect(NSUInteger count, CGFloat right, CGFloat top)
     return NSMakeRect(right - width, top, width, 13);
 }
 
-CGFloat SZFriendsDrawListRouteIcons(NSArray<NSString *> *icons, NSString *routeKind, NSRect rect,
+CGFloat SZFriendsDrawListRouteIcons(NSArray<NSString *> *icons, NSString *routeKind, NSDictionary *route, NSRect rect,
                                     SZFriendsAppearance *appearance) {
-    for (NSUInteger i = 0; i < icons.count; i++)
-        SZFriendsDrawRouteIcon(icons[i], NSMakeRect(NSMinX(rect) + 14 * i, NSMinY(rect), 13, 13),
-                               SZFriendsRouteColor(appearance, i == 0 && routeKind ? routeKind : @"local"));
+    NSArray<NSString *> *carried = routeKind ? SZFriendsCarriedGlyphs(route) : @[];
+    NSInteger shield = SZFriendsCarriedShieldIndex(carried, route);
+    for (NSUInteger i = 0; i < icons.count; i++) {
+        NSRect icon = NSMakeRect(NSMinX(rect) + 14 * i, NSMinY(rect), 13, 13);
+        if (i < carried.count)
+            SZFriendsDrawRouteIconVPN(icons[i], icon, SZFriendsTransferRouteColor(icons[i]), (NSInteger)i == shield);
+        else if (carried.count) // seen nearby, carrying nothing: not in a route's colour, which says it carries
+            SZFriendsDrawRouteIcon(icons[i], icon, appearance.secondaryTextColor);
+        else
+            SZFriendsDrawRouteIcon(icons[i], icon,
+                                   SZFriendsRouteColor(appearance, i == 0 && routeKind ? routeKind : @"local"));
+    }
     return NSWidth(rect);
 }
