@@ -59,7 +59,10 @@ with `szfriends-helper` in stages, and since stage 1a that helper runs on macOS 
   knows it was removed. Links (`links` while online is set up): Add from a mention or a friend link, whose request
   carries the link's invite and is accepted at once by its maker (`service/friend_links.rs`), download links made and
   served (`service/links.rs`), and download links received through a guest connection of their own to the host, as
-  the link page opens them (`service/link_open/`, `service/link_receive.rs`). Search answers `unavailable`.
+  the link page opens them (`service/link_open/`, `service/link_receive.rs`). Search, Try again, a friend's new key
+  and the new-ID notice (`service/review.rs`); pictures (`service/pictures.rs`: animals everywhere, photos through
+  ImageIO on macOS) and file previews (`service/thumbnails.rs`: a friend's preview kept everywhere, ours drawn by
+  QuickLook on macOS).
   `tests/service.rs` runs two services end to end, `tests/nearby.rs` and `tests/bluetooth.rs` two services finding and
   asking each other, `tests/devices.rs` a computer joining another's profile and syncing with it (a friend and their
   messages included), `tests/online.rs` two services through the local host (two computers of one profile too, and

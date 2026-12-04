@@ -58,6 +58,10 @@ impl State {
             session.expecting.insert(wire, entry.entry_id.clone());
             self.changed();
         }
+        // Each preview after its offer (thumbnails.rs).
+        if carrying {
+            self.send_thumbnails(id, &conversation);
+        }
     }
 
     pub(super) fn frame_for_entry(&mut self, id: u64, entry: &OutboxEntry, person: &Person) -> Option<(String, Frame)> {
@@ -123,6 +127,10 @@ impl State {
     pub(in crate::service) fn acknowledged(&mut self, id: u64, conversation: &str, wire: String, verified: bool) {
         use szfriends_core::store::TransferState::{Offered, Sending};
         let Some(session) = self.sessions.map.get_mut(&id) else { return };
+        // A preview's ACK after its offer's (they share the id, and come in the order their frames went).
+        if !verified && !session.expecting.contains_key(&wire) && session.thumbnails_sent.remove(&wire) {
+            return self.thumbnail_acknowledged(conversation, &wire);
+        }
         let Some(token) = session.expecting.remove(&wire) else {
             // The ACK of a file received by blocks, on a later session than the one that carried its last block; or
             // one their device sends again on a new session for a file of ours it holds, however it came (VERIFIED).

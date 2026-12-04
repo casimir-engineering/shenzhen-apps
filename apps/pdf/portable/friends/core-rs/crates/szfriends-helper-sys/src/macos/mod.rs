@@ -9,6 +9,8 @@
 //! - [`events`]: sleep and wake (IOKit) and network path changes (`nw_path_monitor`).
 //! - [`nearby`]: Bonjour and AWDL (Network.framework), the CoreBluetooth radio, their streams and this Mac's STATUS
 //!   facts (nearby.m, bluetooth.m, status.m).
+//! - [`media`]: file previews (QuickLook) and pictures (ImageIO) (media.m).
+//! - [`notify`]: system notifications (UserNotifications) for a bundled helper (notify.m).
 //! - [`user_temp_dir`], [`home_directory`]: `confstr(_CS_DARWIN_USER_TEMP_DIR)` and the user's home from the password
 //!   database.
 
@@ -16,7 +18,9 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 
+pub mod media;
 pub mod nearby;
+pub mod notify;
 
 mod ffi {
     use std::ffi::{c_char, c_int, c_void};

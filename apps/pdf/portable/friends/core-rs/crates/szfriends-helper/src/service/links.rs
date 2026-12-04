@@ -135,7 +135,8 @@ impl State {
         if let Some(online) = &self.online {
             online.register_links();
         }
-        let message = SnapshotBuilder::new(audience, None).download_link_made_message(record.expires_at);
+        let message = SnapshotBuilder::new(audience, szfriends_core::presentation::AnimalSet::bundled().cloned())
+            .download_link_made_message(record.expires_at);
         let id = szfriends_online::b64::encode_url(&record.link_id);
         reply.ok(json!({ "url": link_url(origin, &record), "link_id": id, "message": message }));
         self.changed();

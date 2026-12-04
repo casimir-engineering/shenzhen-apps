@@ -1,9 +1,12 @@
 //! System notifications (ADR 0017, PROTOCOL.md § Notifications): the service decides, a [`Notifier`] posts. On
-//! Windows and Linux the helper process posts (toasts, org.freedesktop.Notifications); on phones the Tauri plugin's
+//! Windows, Linux and macOS the helper process posts (toasts, org.freedesktop.Notifications, the notification centre
+//! under the helper's bundle); on phones the Tauri plugin's
 //! native code does, through its own `Notifier`; in a test home every request goes to the JSON-lines [`FileSink`].
 
 #[cfg(target_os = "linux")]
 pub mod freedesktop;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod prefs;
 pub mod toast;
 #[cfg(windows)]
@@ -176,8 +179,8 @@ impl Response {
     }
 }
 
-/// The notifier this desktop posts with: the test home's sink, Windows toasts, freedesktop notifications on Linux;
-/// None elsewhere (a phone's host installs its own, `Service::install_notifier`).
+/// The notifier this desktop posts with: the test home's sink, Windows toasts, freedesktop notifications on Linux, the
+/// notification centre on macOS (for a bundled helper); None elsewhere (a phone's host installs its own, `Service::install_notifier`).
 pub fn platform_notifier(state_dir: &Path, test_home: bool, responder: Responder) -> Option<Arc<dyn Notifier>> {
     if test_home {
         return Some(Arc::new(FileSink::new(state_dir)));
@@ -187,6 +190,8 @@ pub fn platform_notifier(state_dir: &Path, test_home: bool, responder: Responder
     return Some(Arc::new(freedesktop::FreedesktopNotifier::start(state_dir, responder)));
     #[cfg(windows)]
     return Some(Arc::new(windows::ToastNotifier::new(state_dir)));
+    #[cfg(target_os = "macos")]
+    return macos::CenterNotifier::start(responder).map(|n| Arc::new(n) as Arc<dyn Notifier>);
     #[allow(unreachable_code)]
     None
 }

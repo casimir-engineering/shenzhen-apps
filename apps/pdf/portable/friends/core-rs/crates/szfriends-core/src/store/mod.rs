@@ -16,6 +16,7 @@ pub mod devices;
 pub mod disk;
 mod friend_links;
 pub mod links;
+pub mod media;
 mod migrate;
 mod outbox;
 mod people;
@@ -56,6 +57,7 @@ pub use links::{
     link_file_hashes, link_tombstone_hash, DownloadLinkRecord, EndReason, LinkTombstone, SourceStamp,
     DOWNLOAD_LINKS_MAX,
 };
+pub use media::{ThumbnailRecord, ThumbnailSource};
 pub use outbox::{OutboxEntry, OutboxEvent, OutboxKind, OutboxState, OUTBOX_EXPIRY_SECONDS};
 pub use people::{Direction, Item, ItemKind, Person, Relation};
 pub use receive::DURABLE_BATCH_BYTES;

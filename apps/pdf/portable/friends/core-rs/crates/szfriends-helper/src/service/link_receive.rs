@@ -96,7 +96,8 @@ impl State {
             match filed {
                 Some(filed) => {
                     if let Some((reply, audience)) = receipt.reply.take() {
-                        let builder = SnapshotBuilder::new(audience, None);
+                        let builder =
+                            SnapshotBuilder::new(audience, szfriends_core::presentation::AnimalSet::bundled().cloned());
                         let sender = Some(metadata.sender_name.as_str()).filter(|s| !s.is_empty());
                         let message = builder.link_receiving_message(&filed.2, sender);
                         reply.ok(json!({ "conversation_id": filed.1, "message": message }));

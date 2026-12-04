@@ -132,7 +132,16 @@ pub(super) fn apply_event(
     if matches!(next, TransferState::Declined | TransferState::Cancelled | TransferState::Failed)
         && matches!(record.state, TransferState::Queued | TransferState::Offered | TransferState::WaitingForYou)
     {
+        let name: Option<String> = conn
+            .query_row("SELECT png_name FROM transfer_thumbnails WHERE transfer_id = ?1", [transfer_id], |r| r.get(0))
+            .optional()?;
         conn.execute("DELETE FROM transfer_thumbnails WHERE transfer_id = ?1", [transfer_id])?;
+        // Unlinked at once rather than after the commit (`SZFriendsThumbnailRowsAfterTransferEvent`): a rolled-back
+        // row names a missing file, shown as no picture; a picture of a declined document never outlives the decline.
+        let directory = conn.path().and_then(|db| std::path::Path::new(db).parent().map(|d| d.join("thumbnails")));
+        if let (Some(directory), Some(name)) = (directory, name.filter(|n| super::media::is_thumbnail_name(n))) {
+            let _ = std::fs::remove_file(directory.join(name));
+        }
     }
     Ok(next)
 }

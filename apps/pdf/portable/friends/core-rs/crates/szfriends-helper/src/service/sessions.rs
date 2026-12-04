@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use szfriends_core::session::{monotonic_now, transfer_liveness, ChunkReceiver, Event, SecureChannel};
+use szfriends_core::store::sync_records::Picture as StoredPicture;
 use szfriends_core::store::{
     unix_now, Direction, Item, ItemKind, OutboxEntry, OutboxEvent, OutboxKind, Person, Relation,
 };
@@ -33,6 +34,8 @@ pub struct Session {
     /// Outbox entries written on this session and not yet acknowledged.
     pub in_flight: HashSet<String>,
     pub profile_sent: bool,
+    /// Our previews sent on this session whose ACK has not come (thumbnails.rs): their ACKs share the offer's id.
+    pub thumbnails_sent: HashSet<String>,
     finished: bool,
     pub meta: LinkMeta,
 }
@@ -209,6 +212,7 @@ impl State {
             expecting: HashMap::new(),
             in_flight: HashSet::new(),
             profile_sent: false,
+            thumbnails_sent: HashSet::new(),
             finished: false,
             meta,
         };
@@ -402,7 +406,39 @@ impl State {
         if !profile.friends_id.is_empty() && profile.friends_id.len() <= 64 {
             frame = frame.with(tag::FRIENDS_ID, profile.friends_id.into_bytes());
         }
+        // The picture: an animal by set and index, or our own photo, which the pipeline made small enough for one
+        // frame when it was chosen; anything larger on disk is not ours to send (`profileFields`).
+        let picture = self.own_picture();
+        let animal = |v: i64| u16::try_from(v).ok().map(u16::to_be_bytes);
+        match picture.kind {
+            StoredPicture::ANIMAL => {
+                if let (Some(set), Some(index)) = (animal(picture.set), animal(picture.index)) {
+                    frame = frame.with(tag::PICTURE_SET, set).with(tag::PICTURE_INDEX, index);
+                }
+            }
+            StoredPicture::IMAGE => {
+                let jpeg = picture.path.as_deref().and_then(|p| std::fs::read(p).ok());
+                if let Some(jpeg) =
+                    jpeg.filter(|j| !j.is_empty() && j.len() <= szfriends_core::wire::consts::FRAME_PICTURE_MAX)
+                {
+                    frame = frame.with(tag::DATA, jpeg);
+                }
+            }
+            _ => {}
+        }
         frame.fields
+    }
+
+    /// Our name or picture changed: every live session with a friend or a request hears it again (`profileChanged`).
+    pub fn profile_changed(&mut self) {
+        let ids: Vec<u64> = self.sessions.map.keys().copied().collect();
+        for id in ids {
+            if let Some(session) = self.sessions.map.get_mut(&id) {
+                session.profile_sent = false;
+            }
+            self.send_profile(id);
+        }
+        self.changed();
     }
 
     /// Our name to friends and requests in either direction, once per session; removed and blocked people never.

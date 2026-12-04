@@ -68,6 +68,43 @@ impl AnimalSet {
     pub fn color_at(&self, index: i64) -> Option<&str> {
         usize::try_from(index).ok().and_then(|i| self.colors.get(i)).map(String::as_str)
     }
+
+    /// The set every app ships (`avatars/animals/manifest.json`, built in), as the Mac helper reads its bundle's copy.
+    pub fn bundled() -> Option<&'static AnimalSet> {
+        static BUNDLED: std::sync::OnceLock<Option<AnimalSet>> = std::sync::OnceLock::new();
+        BUNDLED.get_or_init(|| Self::from_manifest(BUNDLED_MANIFEST).ok()).as_ref()
+    }
+
+    pub fn count(&self) -> usize {
+        self.colors.len()
+    }
+
+    /// Whether an animal of this set may be chosen (`containsIndex:`): set 1 up to this version, an index it holds.
+    pub fn offers(&self, set: i64, index: i64) -> bool {
+        (1..=self.version).contains(&set) && self.color_at(index).is_some()
+    }
+
+    /// A first start's picture (`randomDefaultPicture`): an animal of this set picked by `random`.
+    pub fn default_picture(&self, random: u32) -> Picture {
+        if self.colors.is_empty() {
+            return Picture::Placeholder;
+        }
+        Picture::animal(self.version, i64::from(random % self.colors.len() as u32))
+    }
+}
+
+const BUNDLED_MANIFEST: &str = include_str!("../../../../../avatars/animals/manifest.json");
+
+impl Picture {
+    /// A stored picture (`SZFriendsPicture`'s columns) as the views draw it.
+    pub fn from_stored(stored: &crate::store::sync_records::Picture) -> Self {
+        use crate::store::sync_records::Picture as Stored;
+        match stored.kind {
+            Stored::ANIMAL => Self::animal(stored.set, stored.index),
+            Stored::IMAGE => stored.path.clone().map_or(Self::Placeholder, |path| Self::Image { path }),
+            _ => Self::Placeholder,
+        }
+    }
 }
 
 fn is_color(text: &str) -> bool {
