@@ -49,6 +49,11 @@ pub const CAPABILITY_PROTOCOL_2: u32 = 1 << 8;
 /// exactly the pieces asked, and drops pieces a HAVE names. A pull asks a holder that sets it for 256 KiB slices; one
 /// without it is asked for whole blocks (WANT BLOCKS) as before. Set with fast transfers.
 pub const CAPABILITY_PIECE_ASKS: u32 = 1 << 9;
+/// Bit 10: Friends protocol 3 (ADR 0028 § 4): this side takes QUIC (ALPN `szf/1`) on the UDP port its DNS-SD entry
+/// advertises (`q=`), and on a direct Wi-Fi lane on the same port number as its TCP listener. A peer is dialled over
+/// QUIC only after it said so (this bit, or `q=` in its entry); a helper without it (protocol 1 or 2) is dialled over
+/// TCP exactly as before, and ignores the bit as unknown.
+pub const CAPABILITY_PROTOCOL_3: u32 = 1 << 10;
 
 /// Every Noise message, handshake or transport, including the 16-byte tag.
 pub const NOISE_MESSAGE_MAX: usize = 65_535;

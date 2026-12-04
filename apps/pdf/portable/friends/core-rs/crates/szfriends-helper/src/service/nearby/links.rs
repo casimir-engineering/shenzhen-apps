@@ -86,6 +86,8 @@ pub struct LinkMeta {
     /// Its TCP socket, while the link runs, and the kernel's counters last read (`tcp_health.rs`).
     pub tcp_fd: Option<i32>,
     pub tcp_counters: Option<super::super::tcp_health::Counters>,
+    /// The IP transport under it ("TCP", "QUIC"), for the log; `None` on Bluetooth and data channels.
+    pub transport: Option<&'static str>,
 }
 
 impl LinkMeta {

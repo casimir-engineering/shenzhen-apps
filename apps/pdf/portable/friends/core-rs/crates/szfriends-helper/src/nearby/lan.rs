@@ -10,6 +10,9 @@
 //! Where the platform listens and connects itself (iOS, for peer-to-peer
 //! Wi-Fi), each entry is its own platform listener: a rotated entry is withdrawn from the air at once and closed after
 //! the same overlap, and dials go through the platform.
+//!
+//! Friends protocol 3 (ADR 0028 § 2): each listener of ours has a QUIC sibling whose port the entry carries as
+//! `q=<port>`, and an entry with `q=` is dialled over QUIC first, TCP 300 ms later (`quic.rs`).
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -68,7 +71,10 @@ pub struct LanAdapter {
     slots: Vec<Tag>,
     public_on: bool,
     own_names: VecDeque<String>,
-    endpoints: HashMap<String, Vec<SocketAddr>>,
+    /// Each sighted entry's addresses, and its QUIC port when it advertised one.
+    endpoints: HashMap<String, (Vec<SocketAddr>, Option<u16>)>,
+    /// Whether our listeners take QUIC and our dials use it (Friends protocol 3).
+    quic: bool,
 }
 
 impl std::fmt::Debug for LanAdapter {
@@ -103,7 +109,14 @@ impl LanAdapter {
             public_on: false,
             own_names: VecDeque::new(),
             endpoints: HashMap::new(),
+            quic: super::quic::enabled(false),
         }
+    }
+
+    /// Whether to listen for and dial over QUIC (a test home may play a helper without it).
+    pub fn with_quic(mut self, quic: bool) -> Self {
+        self.quic = quic;
+        self
     }
 
     /// Decides the binding again before each new hidden listener and each set-up.
@@ -185,6 +198,7 @@ impl LanAdapter {
         let fields = txt::fields(self.tag.as_ref(), &self.slots, false);
         if let Some(hidden) = &self.hidden {
             let port = hidden.listener.as_ref().map_or(0, Listener::port);
+            let fields = with_quic(fields, hidden.listener.as_ref());
             if let Err(error) = self.backend.register(&hidden.name.clone(), port, &fields) {
                 self.fail(&format!("registration: {error}"));
             }
@@ -196,6 +210,7 @@ impl LanAdapter {
         };
         let name = self.fresh_name();
         let port = listener.as_ref().map_or(0, Listener::port);
+        let fields = with_quic(fields, listener.as_ref());
         self.hidden = Some(Entry { listener, name: name.clone(), key });
         if let Err(error) = self.backend.register(&name, port, &fields) {
             self.fail(&format!("registration: {error}"));
@@ -213,7 +228,7 @@ impl LanAdapter {
                     Err(error) => return self.fail(&format!("public listener: {error}")),
                 };
                 let name = self.fresh_name();
-                let fields = txt::fields(None, &[], true);
+                let fields = with_quic(txt::fields(None, &[], true), listener.as_ref());
                 if let Err(error) = self.backend.register(&name, listener.as_ref().map_or(0, Listener::port), &fields) {
                     self.fail(&format!("public registration: {error}"));
                 }
@@ -234,7 +249,7 @@ impl LanAdapter {
             return Ok(None);
         }
         let id = if public { "public" } else { "hidden" };
-        Listener::start(&self.binding, public, id, self.sink.clone()).map(Some)
+        Listener::start(&self.binding, public, id, self.sink.clone(), self.quic).map(Some)
     }
 
     fn set_up(&mut self) {
@@ -345,7 +360,7 @@ impl Adapter for LanAdapter {
                 let fields = txt.iter().map(|(k, v)| (k.as_str(), v.as_slice()));
                 let Some(parsed) = txt::parse(fields) else { return Vec::new() };
                 let endpoint = endpoint_id(&name);
-                self.endpoints.insert(endpoint.clone(), addresses);
+                self.endpoints.insert(endpoint.clone(), (addresses, parsed.quic_port));
                 vec![Event::Sighted(Sighting {
                     method: Method::Network,
                     route: RouteMethod::Lan,
@@ -363,7 +378,7 @@ impl Adapter for LanAdapter {
                 let fields = txt.iter().map(|(k, v)| (k.as_str(), v.as_slice()));
                 let Some(parsed) = txt::parse(fields) else { return Vec::new() };
                 let endpoint = endpoint_id(&name);
-                self.endpoints.insert(endpoint.clone(), Vec::new());
+                self.endpoints.insert(endpoint.clone(), (Vec::new(), None));
                 vec![Event::Sighted(Sighting {
                     method: Method::Network,
                     route: if peer_to_peer { RouteMethod::PeerToPeerWifi } else { RouteMethod::Lan },
@@ -385,21 +400,19 @@ impl Adapter for LanAdapter {
     }
 
     fn dial(&mut self, endpoint: &str, dial: u64) -> bool {
-        let Some(addresses) = self.endpoints.get(endpoint).cloned() else { return false };
+        let Some((addresses, quic_port)) = self.endpoints.get(endpoint).cloned() else { return false };
         if self.backend.owns_connections() {
             let name = endpoint.strip_prefix("n:").unwrap_or(endpoint);
             return self.backend.dial(name, dial);
         }
+        // Their QUIC sibling, at the same addresses, when they advertised one and we speak it too.
+        let quic = match quic_port.filter(|_| self.quic) {
+            Some(port) => addresses.iter().map(|a| SocketAddr::new(a.ip(), port)).collect(),
+            None => Vec::new(),
+        };
         let sink = self.sink.clone();
         let spawned = std::thread::Builder::new().name("szfriends-dial".into()).spawn(move || {
-            let stream = super::connect_first(&addresses, CONNECT_TIMEOUT)
-                .inspect_err(|error| {
-                    // Which kind of failure, never the address: a VPN that takes the local network shows as timeouts.
-                    let v6 = addresses.iter().filter(|a| a.is_ipv6()).count();
-                    crate::log!("lan dial #{dial}: {} address(es), {v6} IPv6, none answered: {error}", addresses.len());
-                })
-                .ok()
-                .map(Into::into);
+            let stream = super::quic::connect(addresses, quic, CONNECT_TIMEOUT, &format!("lan dial #{dial}"));
             sink(Event::Dialed { dial, stream });
         });
         spawned.is_ok()
@@ -445,6 +458,14 @@ impl Adapter for LanAdapter {
             self.set_up();
         }
     }
+}
+
+/// An entry's fields with its listener's QUIC port (`q=`), where it has one. Released parsers skip the key.
+fn with_quic(mut fields: Vec<(String, String)>, listener: Option<&Listener>) -> Vec<(String, String)> {
+    if let Some(port) = listener.and_then(Listener::quic_port) {
+        fields.push((txt::QUIC_KEY.to_owned(), port.to_string()));
+    }
+    fields
 }
 
 #[cfg(test)]

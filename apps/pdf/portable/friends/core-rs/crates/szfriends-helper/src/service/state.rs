@@ -42,6 +42,11 @@ impl State {
         if fast_transfers && lanes && boost.available() {
             session_capabilities |= szfriends_core::wire::consts::CAPABILITY_DIRECT_WIFI_BOOST;
         }
+        // ADR 0028 § 4: Friends protocol 3, where this helper takes QUIC beside TCP (none in a test home playing a
+        // released helper).
+        if fast_transfers && crate::nearby::quic::enabled(test_home) {
+            session_capabilities |= szfriends_core::wire::consts::CAPABILITY_PROTOCOL_3;
+        }
         if switched_off(ENV_TEST_AES_LANES) {
             session_capabilities &= !szfriends_core::wire::consts::CAPABILITY_AES_LANES;
         }

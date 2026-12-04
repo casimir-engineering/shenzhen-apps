@@ -7,7 +7,8 @@
 //! data ahead of a message. A friend
 //! reached online gets the same two threads over the data channel's stream. The writer seals the session's transport
 //! messages itself (`LinkWrite`), so the service's thread only orders them, and over TCP gathers the writes waiting
-//! into one.
+//! into one. Over QUIC (Friends protocol 3, `link_quic.rs`) the same two threads run over the session's QUIC stream,
+//! gathering as over TCP.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -168,6 +169,13 @@ impl Link {
             }
             #[cfg(feature = "online")]
             LinkStream::Online(stream) => Ok(Self::start_online(id, stream, events, wrap, pace)),
+            #[cfg(feature = "quic")]
+            LinkStream::Quic(stream) => {
+                let written = fast.then(|| Arc::new(WriteRate::default()));
+                let mut link = Self::start_quic(id, stream, events, wrap, pace, written.clone());
+                link.written = written;
+                Ok(link)
+            }
         }
     }
 
@@ -407,3 +415,7 @@ impl Link {
         }
     }
 }
+
+#[cfg(feature = "quic")]
+#[path = "link_quic.rs"]
+mod quic;

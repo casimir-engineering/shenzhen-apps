@@ -220,16 +220,18 @@ impl State {
         let meta = &s.meta;
         let side = if s.channel.is_initiator() { "we dialed" } else { "they dialed" };
         // FRIENDS-PROTOCOL-1: remove after 2027-06-30. A peer without bit 8 is logged as Friends protocol 1.
-        let protocol = if s.channel.remote_capabilities() & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_2 != 0 {
-            2
-        } else {
-            1
+        let protocol = match s.channel.remote_capabilities() {
+            bits if bits & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_3 != 0 => 3,
+            bits if bits & szfriends_core::wire::consts::CAPABILITY_PROTOCOL_2 != 0 => 2,
+            _ => 1,
         };
         let aes = if s.channel.aes_session() { ", AES session" } else { "" };
         let head = self.head_of(id);
         let (kind, of) = if head != id { ("lane", format!("lane of #{head}, ")) } else { ("session", String::new()) };
+        // Which IP transport carries it (Friends protocol 3: QUIC beside TCP on LAN and direct Wi-Fi).
+        let over = meta.transport.map(|t| format!(" over {t}")).unwrap_or_default();
         let line = format!(
-            "{kind} up #{id} ({}, {}, {side}) {who}: {of}Friends protocol {protocol}{aes}",
+            "{kind} up #{id} ({}, {}{over}, {side}) {who}: {of}Friends protocol {protocol}{aes}",
             purpose_name(meta.purpose, who.starts_with("own device")),
             meta.race_route(&s.channel)
         );

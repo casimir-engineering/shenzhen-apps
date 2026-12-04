@@ -1,7 +1,7 @@
 //! What a session runs over: a TCP connection the core opened or accepted itself, or a byte stream the platform owns
 //! (a Bluetooth L2CAP channel, a phone's own network connection), whose bytes cross into the core through channels,
-//! or a data channel online opened to a friend. Either way the session sees an ordered byte stream (ADR 0001: the
-//! same Noise sessions on every route).
+//! or a data channel online opened to a friend, or one QUIC stream on LAN and direct Wi-Fi (ADR 0028 § 2). Either way
+//! the session sees an ordered byte stream (ADR 0001: the same Noise sessions on every route).
 
 use std::net::TcpStream;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -59,6 +59,9 @@ pub enum LinkStream {
     /// A data channel the online driver opened.
     #[cfg(feature = "online")]
     Online(szfriends_online::transport::ChannelStream),
+    /// One bidirectional QUIC stream (Friends protocol 3, ADR 0028).
+    #[cfg(feature = "quic")]
+    Quic(szfriends_quic::QuicStream),
 }
 
 impl LinkStream {
@@ -67,6 +70,17 @@ impl LinkStream {
         match self {
             #[cfg(unix)]
             Self::Tcp(stream) => Some(std::os::fd::AsRawFd::as_raw_fd(stream)),
+            _ => None,
+        }
+    }
+
+    /// The IP transport carrying the session, for the log ("LAN over QUIC"); `None` for a platform's stream or a data
+    /// channel, which their route already names.
+    pub fn transport(&self) -> Option<&'static str> {
+        match self {
+            Self::Tcp(_) => Some("TCP"),
+            #[cfg(feature = "quic")]
+            Self::Quic(_) => Some("QUIC"),
             _ => None,
         }
     }

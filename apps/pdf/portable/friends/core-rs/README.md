@@ -82,6 +82,16 @@ with `szfriends-helper` in stages, and since stage 1a that helper runs on macOS 
   birthday prober; the transport over `szfriends-datachannel-sys` under the helper's candidate, description and
   fingerprint rules; download links served to the link page in a browser. Mirrors `service/online/` and
   `service/links/`. `resources/` holds copies of `../service/host/resources/` (a test checks they are the same).
+- `szfriends-quic` (ADR 0028, stage 2a): Friends sessions over QUIC. quinn with rustls on ring only (TLS 1.3,
+  AES-128-GCM or ChaCha20-Poly1305, X25519, Ed25519), quinn's BBR, ALPN `szf/1`, one self-signed certificate per helper
+  run and no WebPKI: on a LAN any certificate is taken (the Noise session above authenticates the peer), online a
+  fingerprint can be pinned. quinn's tokio runs on one thread of its own inside the crate; the rest of the core sees a
+  listener on one UDP socket, a blocking dial, and each session's one bidirectional stream as two blocking halves
+  (`LinkStream::Quic`). The helper's `quic` feature (on in the desktop helper and in the Tauri plugin's phone builds)
+  puts a QUIC listener beside each nearby TCP listener, advertises it as `q=<port>` in the DNS-SD entry, dials an entry
+  with `q=` over QUIC first and over TCP 300 ms later, sets handshake bit 10 (Friends protocol 3), and does the same on
+  a direct Wi-Fi boost lane between protocol 3 helpers (`nearby/quic.rs`). Off on Windows until the installer's
+  firewall rule covers UDP; a test home plays a helper without it with `SZFRIENDS_TEST_QUIC=0`.
 - `szfriends-vectors`: the test-only loader for `../fixtures/vectors/`.
 - `szfriends-interop`: test-only. A Rust peer (the core on loopback TCP) and the Objective-C peer
   (`tools/objc-session-peer`, the helper's own session, store and transfer code) driven by the same JSON commands, a

@@ -17,7 +17,7 @@ path = "src/main.rs"
 [features]
 # What the desktop helper ships with: online everywhere, and Bluetooth through BlueZ on Linux (the feature compiles
 # nothing elsewhere).
-default = ["online", "bluetooth"]
+default = ["online", "bluetooth", "quic"]
 # Friends over the Internet: the host connection and the data-channel stack (szfriends-online). Phone apps leave it
 # out until it fits their size budget (ADR 0015 § 12); without it the service is nearby only.
 online = ["dep:szfriends-online"]
@@ -28,6 +28,10 @@ testing = ["szfriends-helper-sys/testing"]
 # the system's bluetoothd over the system bus. Its hardware tests run only where there is a radio
 # (tests/bluez_hardware.rs). Phones and the Tauri plugin leave it out.
 bluetooth = ["dep:bluer", "dep:tokio", "dep:futures", "dep:dbus"]
+# Friends protocol 3 on LAN and direct Wi-Fi (ADR 0028 § 2): QUIC beside TCP, advertised as `q=` in the DNS-SD entry
+# and dialled first when a peer advertises it. On in the desktop helper and the phone builds; without it the helper is
+# a protocol 2 helper on TCP alone.
+quic = ["dep:szfriends-quic"]
 
 [dependencies]
 szfriends-core.workspace = true
@@ -41,6 +45,7 @@ zeroize.workspace = true
 hex.workspace = true
 szfriends-helper-sys = { path = "../szfriends-helper-sys" }
 szfriends-online = { path = "../szfriends-online", optional = true }
+szfriends-quic = { path = "../szfriends-quic", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "fs", "process", "net", "event"] }
