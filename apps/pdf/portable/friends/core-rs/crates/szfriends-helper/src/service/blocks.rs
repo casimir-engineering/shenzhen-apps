@@ -421,7 +421,7 @@ impl State {
                         break;
                     };
                     if let Some(s) = self.sessions.map.get_mut(&lane) {
-                        super::meter::count(&self.meter, &part, s.meta.race_route(&s.channel));
+                        super::meter::count(&self.meter, &part, s.meta.race_route(&s.channel), lane, true);
                         s.channel.send_frame(&part, now);
                     }
                     if let (true, Some(key)) = (last, key) {

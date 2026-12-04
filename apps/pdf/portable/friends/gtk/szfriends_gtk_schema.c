@@ -48,7 +48,8 @@ static const SZFriendsGtkField route_vpn_fields[] = {BOOL(T, ours), BOOL(T, thei
 TYPE(static, route_vpn, NULL, SZFriendsGtkRouteVpn);
 #define T SZFriendsGtkRoute
 static const SZFriendsGtkField route_fields[] = {ENUM(T, kind, route_kinds), ENUM(T, method, route_methods),
-                                                 STRN(T, label), STRS(T, carried), OBJN(T, vpn, route_vpn)};
+                                                 STRN(T, label), STRS(T, carried), OBJN(T, vpn, route_vpn),
+                                                 STRS(T, moving), STRN(T, moving_label)};
 #undef T
 TYPE(static, route, "type.route", SZFriendsGtkRoute);
 #define T SZFriendsGtkConfirmOption

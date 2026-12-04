@@ -15,10 +15,14 @@ export type Route = {
   method:
     "lan" | "p2p_wifi" | "bluetooth" | "internet" | "relay" | string | null;
   label: string | null;
-  /** the methods carrying data now, the session's first, then its lanes' (ADR 0027); absent from older helpers */
+  /** the methods connected now, the session's first, then its lanes' (ADR 0027); absent from older helpers */
   carried?: string[];
   /** an Internet or relay route in `carried` through this side's VPN (`ours`) or the other side's (`theirs`) */
   vpn?: { ours: boolean; theirs: boolean } | null;
+  /** the methods that moved file bytes in the last moments: the only icons drawn in their colours; absent while idle */
+  moving?: string[];
+  /** what moves now in words ("Sending over Bluetooth"), the icons' tooltip while `moving` has any */
+  moving_label?: string | null;
 };
 /** How a person nearby was found right now (client capability nearby.found): each method that sees them, in the
  * order lan, p2p_wifi, bluetooth, and the words for them ("Local network and Bluetooth"). */

@@ -11,13 +11,20 @@ use szfriends_core::wire::{tag, Frame, FrameType, RouteMethod};
 
 use super::{hex, State};
 
-/// Counts a PART's or a CHUNK's file bytes for its transfer on `route`; any other frame counts nothing.
-pub(crate) fn count(meter: &RefCell<RouteMeter>, frame: &Frame, route: RouteMethod) {
+/// Counts a PART's or a CHUNK's file bytes for its transfer on `route`, and the session `session` as moving them
+/// (`sent`: going out); any other frame counts nothing.
+pub(crate) fn count(meter: &RefCell<RouteMeter>, frame: &Frame, route: RouteMethod, session: u64, sent: bool) {
     if !matches!(frame.frame_type, FrameType::Part | FrameType::Chunk) {
         return;
     }
     let (Some(id), Some(data)) = (frame.get(tag::ID), frame.get(tag::DATA)) else { return };
-    meter.borrow_mut().carried(&hex(id), route, data.len() as u64, monotonic_now().as_secs_f64());
+    if data.is_empty() {
+        return;
+    }
+    let now = monotonic_now().as_secs_f64();
+    let mut meter = meter.borrow_mut();
+    meter.carried(&hex(id), route, data.len() as u64, now);
+    meter.session_carried(session, route, sent, now);
 }
 
 impl State {

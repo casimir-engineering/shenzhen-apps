@@ -3,6 +3,7 @@
 #import "service/helper/nearby/SZFriendsRouteView.h"
 
 #import "service/helper/nearby/SZFriendsNearbyInternal.h"
+#import "service/transfer/SZFriendsRouteMeter.h"
 #import "service/transfer/SZFriendsRoutePlanner.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -25,12 +26,24 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (nullable SZFriendsRouteView *)routeViewForName:(NSString *)name {
     id found = [self routesPlanForName:name];
-    if (![found isKindOfClass:[SZFriendsRoutePlan class]]) return nil;
-    SZFriendsRoutePlan *plan = found;
-    return [[SZFriendsRouteView alloc] initWithCarried:plan.carried
-                                                hasVPN:plan.vpnReported && (plan.vpnOurs || plan.vpnTheirs)
-                                               vpnOurs:plan.vpnOurs
-                                             vpnTheirs:plan.vpnTheirs];
+    SZFriendsRoutePlan *plan = [found isKindOfClass:[SZFriendsRoutePlan class]] ? found : nil;
+    // Every session with them, lanes included (a lane counts as its first session's), for what moves now.
+    NSMutableArray<NSNumber *> *sessions = [NSMutableArray array];
+    for (SZFriendsPeerLink *link in self.links) {
+        NSString *linkName = [self routesNameOfLink:link];
+        if (linkName == nil && link.laneHead != nil) linkName = [self routesNameOfLink:link.laneHead];
+        if ([linkName isEqualToString:name]) [sessions addObject:@(link.traceID)];
+    }
+    SZFriendsRouteMoving *moving = [self.routeMeter movingOf:sessions now:NSProcessInfo.processInfo.systemUptime];
+    if (plan == nil && moving.routes.count == 0) return nil;
+    SZFriendsRouteView *view = [[SZFriendsRouteView alloc] initWithCarried:plan.carried ?: @[]
+                                                                    hasVPN:plan.vpnReported && (plan.vpnOurs || plan.vpnTheirs)
+                                                                   vpnOurs:plan.vpnOurs
+                                                                 vpnTheirs:plan.vpnTheirs];
+    view.moving = moving.routes;
+    view.movingSending = moving.sending;
+    view.movingReceiving = moving.receiving;
+    return view;
 }
 
 - (nullable SZFriendsRouteView *)routeViewForConversation:(NSString *)conversationID {

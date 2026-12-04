@@ -151,6 +151,11 @@ typedef NS_ENUM(NSInteger, SZFriendsShownRoute) {
 @property(nonatomic) BOOL ours;
 @property(nonatomic) BOOL theirs;
 @property(nonatomic, copy, nullable) NSString *first; // the friend whose VPN; nil for one of the person's devices
+// The routes that moved file bytes in the last moments (the helper's route meter), and which way: the only icons drawn
+// in their colours, the rest grey.
+@property(nonatomic, copy) NSArray<NSNumber *> *moving;
+@property(nonatomic) BOOL sending;
+@property(nonatomic) BOOL receiving;
 + (instancetype)carriedForPerson:(SZFriendsPersonFacts *)person first:(NSString *)first;
 + (instancetype)carriedForDevice:(SZFriendsDeviceFacts *)device;
 @end
@@ -172,6 +177,10 @@ typedef NS_ENUM(NSInteger, SZFriendsShownRoute) {
 - (nullable NSDictionary<NSString *, id> *)routeForLiveMethod:(SZFriendsRouteMethod)method
                                                         found:(nullable NSArray<NSNumber *> *)found
                                                       carried:(nullable SZFriendsCarried *)carried;
+// What moves now in words, for the coloured icons' tooltip ("Sending over Bluetooth"); nil while nothing moves.
+- (nullable NSString *)movingLabelForCarried:(nullable SZFriendsCarried *)carried;
+// A route's words read aloud with what moves on it now after them ("nearby, over Bluetooth, sending over Bluetooth").
+- (NSString *)spoken:(NSString *)spoken withMoving:(nullable SZFriendsCarried *)carried;
 // The catalog key of something outgoing that is still waiting to go (`family` "message.status", "preview.status" or
 // "transfer.status"): ".connecting" while an online attempt runs, ".queued_online" when friends are reached online
 // too, ".queued" otherwise.

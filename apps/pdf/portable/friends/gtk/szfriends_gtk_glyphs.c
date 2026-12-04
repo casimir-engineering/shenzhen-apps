@@ -76,7 +76,38 @@ guint szfriends_gtk_found_glyphs(const SZFriendsGtkFound *found, SZFriendsGtkGly
 
 const char *const szfriends_gtk_carried_classes[] = {"szfriends-carried-lan", "szfriends-carried-p2p_wifi",
                                                      "szfriends-carried-bluetooth", "szfriends-carried-internet",
-                                                     "szfriends-carried-relay", NULL};
+                                                     "szfriends-carried-relay", "szfriends-carried-idle", NULL};
+
+static const char *const route_method_names[] = {"lan", "p2p_wifi", "bluetooth", "internet", "relay"};
+
+/* Whether `route` moved file bytes over `name` ("lan", ...) in the last moments (PROTOCOL.md Route, moving). */
+static gboolean route_moving(const SZFriendsGtkRoute *route, const char *name) {
+    if (!route || (route->kind != SZFRIENDS_GTK_ROUTE_LOCAL && route->kind != SZFRIENDS_GTK_ROUTE_ONLINE)) return FALSE;
+    for (char **m = route->moving; m && *m; m++)
+        if (!g_strcmp0(*m, name)) return TRUE;
+    return FALSE;
+}
+
+const char *szfriends_gtk_route_icon_class(const SZFriendsGtkRoute *route) {
+    if (!route) return szfriends_gtk_route_class(SZFRIENDS_GTK_ROUTE_NONE);
+    if (route->kind != SZFRIENDS_GTK_ROUTE_LOCAL && route->kind != SZFRIENDS_GTK_ROUTE_ONLINE)
+        return szfriends_gtk_route_class(route->kind);
+    guint method = (guint)route->method;
+    static const SZFriendsGtkRouteMethod order[] = {SZFRIENDS_GTK_METHOD_LAN, SZFRIENDS_GTK_METHOD_P2P_WIFI,
+                                                    SZFRIENDS_GTK_METHOD_BLUETOOTH, SZFRIENDS_GTK_METHOD_INTERNET,
+                                                    SZFRIENDS_GTK_METHOD_RELAY};
+    for (gsize i = 0; i < G_N_ELEMENTS(order); i++)
+        if (method == (guint)order[i] && route_moving(route, route_method_names[i])) return szfriends_gtk_carried_classes[i];
+    return "szfriends-carried-idle";
+}
+
+const char *szfriends_gtk_route_tip(const SZFriendsGtkRoute *route) {
+    if (!route) return NULL;
+    gboolean moving = FALSE;
+    for (gsize i = 0; i < G_N_ELEMENTS(route_method_names); i++) moving |= route_moving(route, route_method_names[i]);
+    if (moving && route->moving_label && *route->moving_label) return route->moving_label;
+    return route->label;
+}
 
 guint szfriends_gtk_carried_glyphs(const SZFriendsGtkRoute *route, SZFriendsGtkCarried out[SZFRIENDS_GTK_CARRIED_MAX],
                                    int *shield) {
@@ -99,7 +130,9 @@ guint szfriends_gtk_carried_glyphs(const SZFriendsGtkRoute *route, SZFriendsGtkC
             (methods[i].glyph == SZFRIENDS_GTK_GLYPH_ROUTE_INTERNET || methods[i].glyph == SZFRIENDS_GTK_GLYPH_ROUTE_RELAY))
             *shield = (int)count;
         out[count].glyph = methods[i].glyph;
-        out[count].css_class = szfriends_gtk_carried_classes[i];
+        /* In its route's colour only while it moves data; grey while it is connected and idle. */
+        out[count].css_class = route_moving(route, methods[i].name) ? szfriends_gtk_carried_classes[i]
+                                                                     : "szfriends-carried-idle";
         count++;
     }
     return count;
@@ -424,18 +457,18 @@ gboolean szfriends_gtk_route_icons_set(GtkWidget *icons, const SZFriendsGtkRoute
     if (drawn) {
         szfriends_gtk_glyphs_show_carried(glyphs, n_glyphs, carried, n_carried, shield);
     } else if (n_glyphs) {
-        /* Without `carried`, the route's one icon in its kind's colour. */
+        /* Without `carried`, the route's one icon: grey while up and idle, the offline colour while not up. */
         SZFriendsGtkGlyphKind kind = route ? szfriends_gtk_route_glyph(route->kind, route->method)
                                            : SZFRIENDS_GTK_GLYPH_NONE;
         szfriends_gtk_glyphs_show_carried(glyphs, n_glyphs, NULL, 0, -1);
         szfriends_gtk_glyph_show_carried(glyphs[0], NULL, FALSE, FALSE);
         szfriends_gtk_glyph_set_kind(glyphs[0], kind);
-        if (route) gtk_widget_add_css_class(glyphs[0], szfriends_gtk_route_class(route->kind));
+        if (route) gtk_widget_add_css_class(glyphs[0], szfriends_gtk_route_icon_class(route));
         drawn = kind != SZFRIENDS_GTK_GLYPH_NONE;
         gtk_widget_set_visible(glyphs[0], drawn);
     }
-    const char *label = drawn && route && route->label && *route->label ? route->label : NULL;
-    gtk_widget_set_tooltip_text(icons, label);
+    const char *tip = drawn ? szfriends_gtk_route_tip(route) : NULL;
+    gtk_widget_set_tooltip_text(icons, tip && *tip ? tip : NULL);
     gtk_widget_set_visible(icons, drawn);
     return drawn;
 }

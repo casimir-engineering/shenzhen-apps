@@ -23,7 +23,7 @@ CGFloat SZFriendsDrawFound(NSArray<NSString *> *methods, NSString *label, NSRect
                            SZFriendsAppearance *appearance) {
     if ((!label.length && !methods.count) || NSWidth(line) <= 0) return 0;
     CGFloat x = NSMinX(line), right = NSMaxX(line);
-    NSColor *iconColor = SZFriendsRouteColor(appearance, @"local");
+    NSColor *iconColor = appearance.secondaryTextColor; // seen nearby, moving nothing: never a route's colour
     for (NSString *method in methods) {
         if (x + SZFFoundIconSide > right) break;
         NSRect icon = NSMakeRect(x, floor(NSMidY(line) - SZFFoundIconSide / 2), SZFFoundIconSide, SZFFoundIconSide);
@@ -58,8 +58,9 @@ NSArray<NSString *> *SZFriendsListRouteIcons(NSDictionary *route, NSArray<NSStri
     }
     NSString *glyph = SZFriendsRouteGlyph(route);
     if (!glyph || !routeLabel.length) return @[];
-    // What carries data now (ADR 0027), each in its route's colour, else the route's own icon; then the found
-    // methods not already shown.
+    // What it is connected by now (ADR 0027), else the route's own icon; then the found methods not already shown.
+    // Only the ones moving data are drawn in their colours (SZFriendsDrawListRouteIcons); the tooltip then says what
+    // moves.
     NSArray<NSString *> *carried = SZFriendsCarriedGlyphs(route);
     NSMutableArray<NSString *> *icons = carried.count ? [carried mutableCopy] : [NSMutableArray arrayWithObject:glyph];
     NSUInteger shown = icons.count;
@@ -67,7 +68,8 @@ NSArray<NSString *> *SZFriendsListRouteIcons(NSDictionary *route, NSArray<NSStri
         for (NSString *method in seen)
             if (![icons containsObject:method]) [icons addObject:method];
     if (routeFirst) *routeFirst = YES;
-    if (tip) *tip = icons.count > shown ? [NSString stringWithFormat:@"%@ · %@", routeLabel, foundLabel] : routeLabel;
+    NSString *routeTip = SZFriendsRouteTip(route) ?: routeLabel;
+    if (tip) *tip = icons.count > shown ? [NSString stringWithFormat:@"%@ · %@", routeTip, foundLabel] : routeTip;
     return icons;
 }
 
@@ -83,13 +85,10 @@ CGFloat SZFriendsDrawListRouteIcons(NSArray<NSString *> *icons, NSString *routeK
     NSInteger shield = SZFriendsCarriedShieldIndex(carried, route);
     for (NSUInteger i = 0; i < icons.count; i++) {
         NSRect icon = NSMakeRect(NSMinX(rect) + 14 * i, NSMinY(rect), 13, 13);
-        if (i < carried.count)
-            SZFriendsDrawRouteIconVPN(icons[i], icon, SZFriendsTransferRouteColor(icons[i]), (NSInteger)i == shield);
-        else if (carried.count) // seen nearby, carrying nothing: not in a route's colour, which says it carries
-            SZFriendsDrawRouteIcon(icons[i], icon, appearance.secondaryTextColor);
-        else
-            SZFriendsDrawRouteIcon(icons[i], icon,
-                                   SZFriendsRouteColor(appearance, i == 0 && routeKind ? routeKind : @"local"));
+        // In its route's colour only while that route moves data; grey while it is up or seen and idle; the offline
+        // colour for a route that is not up.
+        NSColor *color = routeKind ? SZFriendsRouteIconColor(appearance, route, icons[i]) : appearance.secondaryTextColor;
+        SZFriendsDrawRouteIconVPN(icons[i], icon, color, i < carried.count && (NSInteger)i == shield);
     }
     return NSWidth(rect);
 }

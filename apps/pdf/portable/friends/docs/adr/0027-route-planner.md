@@ -119,6 +119,12 @@ and at once on any input event: a STATUS received or sent, a sighting gained or 
 an online attempt ending, a network change, the scheduler asking for a lane. Evaluation is pure: inputs in, plan
 out, no I/O; both helpers implement the same function and run the same fixtures.
 
+A phone gets no network events from its system the way a desktop does, so its own STATUS, read every second, is
+how it learns its network moved (Wi-Fi, cable, cellular, its addresses or its VPN changed). It then does what a
+desktop does on a network event: the Friends host connection is pinged and replaced if no pong comes within 3 s,
+the online driver gathers again, and the LAN's discovery starts over on the new network. The Internet route is
+back within seconds of turning Wi-Fi off, not after the host connection's 40 s ping timeout.
+
 **Inputs.** Local and peer STATUS (the peer's may be absent: a released helper; every rule then falls back to
 today's behaviour for the facts it lacks), fresh sightings per route (LAN, direct Wi-Fi, Bluetooth), the live
 session's route and its lanes with measured rate and round trip, each route's try state (trying, last try ended at,
@@ -126,7 +132,9 @@ failures since the inputs last changed), whether the Friends host is reachable, 
 
 **Rules,** in order. Ranks are the owner's: LAN, direct Wi-Fi, Internet direct, Bluetooth, relay.
 
-1. **Feasible routes.** LAN: a LAN sighting, and neither side's VPN keeps the app off the LAN (`vpn` flag bit 1).
+1. **Feasible routes.** LAN: a LAN sighting, and neither side's VPN keeps the app off the LAN (`vpn` flag bit 1);
+   never when either side says it is on cellular with neither Wi-Fi nor a cable (bits 7 without 0 and 1): a LAN
+   sighting of such a device is a stale record of a network it left (a Bonjour record outlives the phone's Wi-Fi).
    Direct Wi-Fi: ADR 0022 (both flags bit 10) and a sighting. Internet direct: both sides reach the Internet
    (absent means yes) and the host is reachable; a VPN never makes it infeasible. Bluetooth: a Bluetooth sighting
    (or the peer advertising while we can scan), and both radios on. Relay: both reach the Internet. A route a VPN
@@ -209,9 +217,10 @@ implementations follow.
 
 ### 4. The views
 
-PROTOCOL.md § Shared objects, Route gains two optional keys that older views ignore:
+PROTOCOL.md § Shared objects, Route gains optional keys that older views ignore:
 
-- `carried`: the methods carrying data now, the session's first, then its lanes' (`["internet", "bluetooth"]`);
+- `carried`: the methods the session and its lanes are up on now, the session's first, then its lanes'
+  (`["internet", "bluetooth"]`);
   views draw one icon per method on the right of a friend's row, of the You row and of each row of Your computers,
   and in the conversation header after the subtitle, in that order, then the found methods not carrying (a7bb20d2),
   each icon once. Icons are on the right only, never before the words. The You conversation's header carries the
@@ -220,7 +229,11 @@ PROTOCOL.md § Shared objects, Route gains two optional keys that older views ig
 - `vpn`: `null`, or `{ "ours": bool, "theirs": bool }` for an Internet or relay route; views draw a small shield on
   that route's icon, and the route's `label` and the row's accessibility label say it in words written for the
   reader: "Online, direct, through your VPN", "… through Mei’s VPN", "… through your VPN and Mei’s"; for the person's
-  own devices the device's name ("… through the phone’s VPN").
+  own devices the device's name ("… through the phone’s VPN"). The shield takes its icon's colour.
+- `moving`, `moving_label`: an icon is drawn in its route's colour only while its method is in `moving` (file bytes
+  moved on it in the last 1.5 s, from the helper's route meter); otherwise it is grey, so with nothing being sent
+  every icon is grey. `moving_label` ("Sending over Bluetooth") is the tooltip while something moves and is read
+  aloud after the route's words. Both are sent only while something moves.
 
 ## Alternatives considered
 

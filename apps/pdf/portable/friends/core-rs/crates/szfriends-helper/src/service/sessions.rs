@@ -284,7 +284,7 @@ impl State {
             }
             let Some(event) = s.channel.poll_event() else { break };
             if let Event::Frame(frame) = &event {
-                super::meter::count(&self.meter, frame, s.meta.race_route(&s.channel));
+                super::meter::count(&self.meter, frame, s.meta.race_route(&s.channel), id, false);
                 // The pieces a HAVE names crossed this session's link: a Bluetooth link paces itself by them.
                 s.link.acknowledged(super::radio_pace::have_bytes(frame));
             }

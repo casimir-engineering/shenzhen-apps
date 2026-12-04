@@ -319,6 +319,9 @@ NSDictionary<NSString *, id> *SZFriendsHelperReceivedSnapshot(SZFriendsHelperSer
         facts.hasVPN = view.hasVPN;
         facts.vpnOurs = view.vpnOurs;
         facts.vpnTheirs = view.vpnTheirs;
+        facts.moving = view.moving;
+        facts.movingSending = view.movingSending;
+        facts.movingReceiving = view.movingReceiving;
     } else {
         // A request from a mention knows the key but has never met a static key: nothing to show either.
         BOOL neverConnected = record.identityKey == nil || record.staticKey == nil;

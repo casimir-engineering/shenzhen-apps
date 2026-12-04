@@ -91,6 +91,9 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     SZFriendsRouteMethod worst = SZFriendsRouteMethodNone;
     NSDictionary *worstRoute = nil;
     NSMutableArray<NSString *> *lines = [NSMutableArray array], *said = [NSMutableArray array];
+    // What moves with any of them now, each computer named: "Mac mini · Sending over Bluetooth".
+    NSMutableArray<NSNumber *> *moving = [NSMutableArray array];
+    NSMutableArray<NSString *> *movingLines = [NSMutableArray array];
     for (SZFriendsDeviceFacts *device in self.devices.computers) {
         NSDictionary *route = [self routeForDevice:device];
         NSString *label = [route[@"label"] isKindOfClass:NSString.class] ? route[@"label"] : nil;
@@ -100,8 +103,14 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
             worstRoute = route;
         }
         [lines addObject:[s text:@"you.route.device" values:@{@"device" : device.name, @"route" : label}]];
-        [said addObject:[s text:@"you.route.spoken"
-                          values:@{@"device" : device.name, @"route" : [s spokenFragment:label]}]];
+        NSString *routeSpoken = [self spoken:[s spokenFragment:label] withMoving:[SZFriendsCarried carriedForDevice:device]];
+        [said addObject:[s text:@"you.route.spoken" values:@{@"device" : device.name, @"route" : routeSpoken}]];
+        NSString *words = [route[@"moving_label"] isKindOfClass:NSString.class] ? route[@"moving_label"] : nil;
+        if (words != nil) {
+            [movingLines addObject:[s text:@"you.route.device" values:@{@"device" : device.name, @"route" : words}]];
+            for (NSNumber *method in device.moving)
+                if (![moving containsObject:method]) [moving addObject:method];
+        }
     }
     *spoken = said.count ? [said componentsJoinedByString:@"; "] : nil;
     NSDictionary *route = [self routeForLiveMethod:worst];
@@ -117,6 +126,25 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     // What carries data with that computer, drawn on the row as a friend's.
     for (NSString *key in @[ @"carried", @"vpn" ]) {
         if (worstRoute[key] != nil) result[key] = worstRoute[key];
+    }
+    // And what moves with any of them, among the icons and in their colours.
+    if (movingLines.count) {
+        NSMutableArray *carried = [result[@"carried"] isKindOfClass:NSArray.class] ? [result[@"carried"] mutableCopy]
+                                                                                    : [NSMutableArray array];
+        if (carried.count == 0) [carried addObject:[self routeMethodName:worst]];
+        NSMutableArray *names = [NSMutableArray array];
+        for (NSNumber *method in @[ @(SZFriendsRouteMethodLAN), @(SZFriendsRouteMethodPeerToPeerWiFi),
+                                    @(SZFriendsRouteMethodInternet), @(SZFriendsRouteMethodBluetooth),
+                                    @(SZFriendsRouteMethodRelay) ]) {
+            if (![moving containsObject:method]) continue;
+            id name = [self routeMethodName:(SZFriendsRouteMethod)method.integerValue];
+            if (![carried containsObject:name]) [carried addObject:name];
+            [names addObject:name];
+        }
+        result[@"carried"] = carried;
+        if (result[@"vpn"] == nil) result[@"vpn"] = [NSNull null];
+        result[@"moving"] = names;
+        result[@"moving_label"] = [movingLines componentsJoinedByString:@"\n"];
     }
     return result;
 }

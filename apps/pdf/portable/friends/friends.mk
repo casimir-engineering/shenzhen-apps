@@ -25,8 +25,9 @@ FRIENDS_INCLUDES := -Ifriends
 # routes: no nearby dial to them and no relay, so a test measures the peer-to-peer route alone. The production objects depend
 # on it through FRIENDS_TEST_FLAGS_STAMP (rewritten only when the flags change), so switching rebuilds them, and a
 # helper built with any of it says so in its log at every start (SZFriendsHelperMain.m).
-# -DSZFRIENDS_TEST_BLUETOOTH_ONLY=1 reaches its own devices only over Bluetooth (no other nearby dial, nothing
-# online), so a test measures Bluetooth alone; the phones' core reads SZFRIENDS_TEST_BLUETOOTH_ONLY when compiled.
+# -DSZFRIENDS_TEST_BLUETOOTH_ONLY=1 dials its own devices and friends only over Bluetooth (no other nearby dial,
+# nothing online for its own devices), so a test measures Bluetooth alone; the phones' core reads
+# SZFRIENDS_TEST_BLUETOOTH_ONLY when compiled and then does not check in with the Friends host at all.
 # -DSZFRIENDS_TEST_SILENT_NOTIFICATIONS=1 posts notifications without sound, for a test build on someone's own Mac; the
 # phones' app reads SZFRIENDS_TEST_SILENT_NOTIFICATIONS when compiled (tauri/src/phone/notify.rs).
 FRIENDS_TEST_BUILD_FLAGS ?=
