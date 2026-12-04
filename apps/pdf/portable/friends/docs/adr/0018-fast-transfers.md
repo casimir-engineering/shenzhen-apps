@@ -446,12 +446,20 @@ Each with its cost and benefit; the journal keeps the full list, including those
    longer waits on the disk (§ 3), which matters more as radios get faster. Amended 2026-11-29 for the Rust helper: an
    Android phone's stack takes 170 to 236 KB/s into an L2CAP channel while its radio carries 43 to 98, so its messages
    waited seconds behind file data; its Bluetooth links are now paced to the radio by the receiver's piece HAVEs
-   (`service/radio_pace.rs`), with 4 KiB parts and an 8 KiB write budget, and the Mac and the Rust helper acknowledge
+   (`service/radio_pace.rs`), with 4 KiB parts and an 8 KiB write budget (16 KiB since 2026-12-04, below), and the Mac and the Rust helper acknowledge
    pieces of copies and pulls over Bluetooth as they do a transfer's (to a peer that sets Pieces, bit 3). CoreBluetooth holds back on its own, so the Mac keeps 16 KiB. The pace
    holds only writes that carry PARTs (only those are acknowledged); a radio that stalls keeps its last rate and the
    stack takes no more than a quarter second of it and two pieces, and a delivery that falls while the stack still
    holds data is a slower radio, not an empty stack (simulated: an 8 s stall leaves 48 KB queued instead of 1.1 MB, and
-   a step from 90 to 10 KB/s 49 KB instead of 634 KB).
+   a step from 90 to 10 KB/s 49 KB instead of 634 KB). Amended 2026-12-04: that pace learned its rate from what the
+   HAVEs said arrived while it held the stack to it, so sparse HAVEs read as a slower radio and the rate fell to
+   12 KB/s on a 90 KB/s link. It now paces like BBR: the stack may hold the delivery rate times the round trip plus a
+   piece and a quarter second (at least 24 KiB), the rate is the best of the last 4 s and the round trip the least of
+   the last 12 s, every 10 s it holds the stack to one piece for a round trip to measure it again, and unacknowledged
+   bytes are forgotten after 2 s without a HAVE (simulated: steady 90 KB/s delivers 89.8 with 43 KB queued; a stall
+   keeps 78 KB queued; a step to 20 KB/s 51 KB). Each write on the phone is a platform call that returns once the
+   socket has it, and with one part in flight every part waited some 60 ms for the last one's call and the service's
+   pass (65 to 75 KB/s): Bluetooth's write budget is now 16 KiB, three parts.
 9. **Better loss recovery on Internet paths (adopted, WP3, measured first).** Data channels may hold 8 MiB buffered
    instead of 1 MiB, so one is no longer capped near 1 MiB per round trip (26 MB/s at 40 ms, 7 MB/s at 150 ms), with
    usrsctp's buffers raised to match and its H-TCP module chosen instead of the RFC 4960 default where the NAT

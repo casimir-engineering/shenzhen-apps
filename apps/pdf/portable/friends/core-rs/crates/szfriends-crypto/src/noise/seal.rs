@@ -45,9 +45,9 @@ impl SealJob {
         self.plaintexts.len()
     }
 
-    /// What [`SealJob::framed_len`] counts, of the messages whose plaintext `keep` picks.
-    pub fn framed_len_where(&self, keep: impl Fn(&[u8]) -> bool) -> usize {
-        self.plaintexts.iter().filter(|p| keep(p)).map(|p| p.len() + NOISE_TAG_LEN + 2).sum()
+    /// `count` of each message's plaintext, summed.
+    pub fn sum_of(&self, count: impl Fn(&[u8]) -> usize) -> usize {
+        self.plaintexts.iter().map(|p| count(p)).sum()
     }
 
     fn cipher_for(&self, nonce: u64) -> &dyn Cipher {

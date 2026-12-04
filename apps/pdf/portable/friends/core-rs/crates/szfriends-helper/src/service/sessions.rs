@@ -132,10 +132,12 @@ pub fn is_request_answer(entry: &OutboxEntry) -> bool {
     payload.get("transfer_id").is_none() && matches!(payload["frame"].as_str(), Some("accept" | "decline" | "cancel"))
 }
 
-/// A quarter of a Bluetooth link's in-flight budget: 8 KiB handed to the link and not yet written, so a message
-/// queued now waits behind at most one 4 KiB part there (`lanes.rs`; a second, with its framing, does not fit) and
-/// what the link's pace lets the stack hold (`radio_pace.rs`), a tenth of a second or so at 90 KB/s.
-const BLUETOOTH_WRITE_SIZE: usize = 2 * 1024;
+/// A quarter of a Bluetooth link's in-flight budget: 16 KiB handed to the link and not yet written, so a message
+/// queued now waits behind at most three 4 KiB parts there (`lanes.rs`) and what the link's pace lets the stack hold
+/// (`radio_pace.rs`), a fifth of a second or so at 90 KB/s. With 8 KiB (one part) every part waited for the last
+/// one's write to come back through the phone's platform call and the service's pass, some 60 ms: the link
+/// carried 65–75 KB/s of a radio's 90 (2026-12-04).
+const BLUETOOTH_WRITE_SIZE: usize = 4 * 1024;
 /// One write on a LAN or direct Wi-Fi link until its rate is measured; four of them are its in-flight budget (256 KiB),
 /// which then holds a tenth of a second of the link's writes, 256 KiB to 1 MiB (`write_rate.rs`).
 const FAST_WRITE_SIZE: usize = 64 * 1024;
@@ -157,8 +159,8 @@ impl State {
     ) -> Option<u64> {
         let mut channel = channel;
         let capabilities = self.session_capabilities | self.direct_wifi_capability();
-        // Bluetooth keeps 8 KiB in the link's hands, paced to the radio there, so a HAVE or an ask queued now waits
-        // behind a tenth of a second of file data, not the seconds an Android phone's stack would hold. A LAN or
+        // Bluetooth keeps 16 KiB in the link's hands, paced to the radio there, so a HAVE or an ask queued now waits
+        // behind a fifth of a second of file data, not the seconds an Android phone's stack would hold. A LAN or
         // direct Wi-Fi link keeps a tenth of a second of its measured rate, 256 KiB to 1 MiB (1 MiB is 45 ms at
         // 24 MB/s: a phone's kernel buffer holds only some 10 ms of its Wi-Fi, and with 256 KiB the link went idle
         // whenever the service's thread was late for one pass; at 1 MB/s it kept a message a second behind).
@@ -423,7 +425,6 @@ impl State {
             }
         }
     }
-
 }
 
 /// An answer entry's frame name ("accept", "decline", "cancel", "offer_reply").
