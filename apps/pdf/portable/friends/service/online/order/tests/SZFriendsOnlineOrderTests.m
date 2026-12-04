@@ -176,9 +176,9 @@ static void TestRelayOnlyAsLastResort(void) {
           "Bluetooth works; direct keeps checking");
     CHECK(SZFOrderAdvance(order, clock) == SZFriendsOnlineOrderActionNone && order.phase == SZFriendsOnlinePhaseStandby,
           "the budget ends without the relay");
-    CHECK(order.nextDeadline == 5 + SZFriendsOnlineRetryFirst, "direct is retried while on Bluetooth");
-    CHECK(SZFOrderAdvance(order, clock) ==
-          (SZFriendsOnlineOrderActionCloseDirect | SZFriendsOnlineOrderActionOpenDirect));
+    CHECK(isinf(order.nextDeadline) && [order tryDirectNow] == (SZFriendsOnlineOrderActionCloseDirect |
+                                                                SZFriendsOnlineOrderActionOpenDirect),
+          "direct is retried while on Bluetooth when the planner asks");
     // Bluetooth is lost: the direct try running finishes first (ADR 0020), then the relay is the last resort.
     CHECK([order otherRouteChanged:SZFriendsRouteMethodNone] == SZFriendsOnlineOrderActionNone &&
           order.phase == SZFriendsOnlinePhaseStandby);

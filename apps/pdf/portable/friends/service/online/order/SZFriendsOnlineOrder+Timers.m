@@ -8,8 +8,6 @@
 
 const NSTimeInterval SZFriendsOnlinePlainChecksBudget = 5;
 const NSTimeInterval SZFriendsOnlineHardNATBudget = 12;
-const NSTimeInterval SZFriendsOnlineRetryFirst = 30;
-const NSTimeInterval SZFriendsOnlineRetryMax = 300;
 const double SZFriendsOnlineRetryJitter = 0.2;
 const NSTimeInterval SZFriendsOnlineRetrySignallingLimit = 10;
 const NSTimeInterval SZFriendsOnlineRelayedRetryGap = 1;
@@ -79,9 +77,10 @@ static NSInteger NATPair(SZFriendsNATClass local, SZFriendsNATClass remote) {
     _phaseDeadline = INFINITY;
     // A test build that measures the direct route alone never relays (FRIENDS_TEST_BUILD_FLAGS in friends.mk).
     if ([self otherRouteWorks] || SZFRIENDS_TEST_INTERNET_ONLY) {
-        // "Only in last resort": another route carries the session, so no relay; keep trying direct now and then.
+        // "Only in last resort": another route carries the session, so no relay. Direct is tried again when the
+        // route planner says so (-tryDirectNow, ADR 0027 rule 3), a network changes, or that route goes.
         _phase = SZFriendsOnlinePhaseStandby;
-        if (!_retryRunning) [self schedulePeriodicRetryAfter:SZFriendsOnlineRetryFirst];
+        _retryAt = INFINITY;
         return actions;
     }
     _phase = SZFriendsOnlinePhaseRelay;
@@ -129,8 +128,8 @@ static NSInteger NATPair(SZFriendsNATClass local, SZFriendsNATClass remote) {
 }
 
 // A retry found no direct path in its budget (or its connection failed): close it. While relayed the next one starts
-// a short gap later (ADR 0020); in Standby each waits twice as long as the last; and when the route carrying the
-// session went meanwhile, the relay opens now.
+// a short gap later (ADR 0020); in Standby the route planner asks for the next one (ADR 0027); and when the route
+// carrying the session went meanwhile, the relay opens now.
 - (SZFriendsOnlineOrderActions)retryEnded {
     SZFriendsOnlineOrderActions actions = [self stopProbing];
     if (_directOpen) actions |= SZFriendsOnlineOrderActionCloseDirect;
@@ -141,9 +140,6 @@ static NSInteger NATPair(SZFriendsNATClass local, SZFriendsNATClass remote) {
     _relayAfterRetry = NO;
     if (relayNow) return actions | [self budgetSpent];
     if (_phase == SZFriendsOnlinePhaseRelayed) [self scheduleRelayedRetry];
-    if (_phase == SZFriendsOnlinePhaseStandby) {
-        [self schedulePeriodicRetryAfter:MIN(_retryInterval * 2, SZFriendsOnlineRetryMax)];
-    }
     return actions;
 }
 
@@ -156,17 +152,6 @@ static NSInteger NATPair(SZFriendsNATClass local, SZFriendsNATClass remote) {
     }
     double r = MIN(MAX(_random(), 0.0), 1.0);
     _retryAt = [self now] + SZFriendsOnlineRelayedRetryGap * (1 + SZFriendsOnlineRetryJitter * (2 * r - 1));
-}
-
-// Only the offerer retries (the answerer answers the offerer's new offers); each wait is drawn from +/-20%.
-- (void)schedulePeriodicRetryAfter:(NSTimeInterval)interval {
-    _retryInterval = MAX(interval, SZFriendsOnlineRetryFirst);
-    if (_role != SZFriendsOnlineRoleOfferer) {
-        _retryAt = INFINITY;
-        return;
-    }
-    double r = MIN(MAX(_random(), 0.0), 1.0);
-    _retryAt = [self now] + _retryInterval * (1 + SZFriendsOnlineRetryJitter * (2 * r - 1));
 }
 
 // A retry's descriptions arrived: its plain checks run from now, then its hard-NAT step if a NAT class changed.

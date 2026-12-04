@@ -13,7 +13,7 @@ FRIENDS_SESSION_M_SRCS := $(addprefix $(FRIENDS_SESSION_DIR)/,SZFriendsSessionLi
 	SZFriendsSecureChannel+Transport.m SZFriendsSecureChannel+Code.m \
 	SZFriendsSecureChannel+Liveness.m SZFriendsChunkFlow.m SZFriendsRequestByID.m \
 	SZFriendsReplayCache.m SZFriendsSignaling.m SZFriendsSignalingNoise.m SZFriendsSignalingRecord.m \
-	SZFriendsSignalingLink.m)
+	SZFriendsSignalingLink.m SZFriendsStatus.m)
 FRIENDS_SESSION_HDRS := $(wildcard $(FRIENDS_SESSION_DIR)/*.h) friends/service/identity/SZFriendsIdentity.h \
 	friends/service/discovery/SZFriendsDiscovery.h friends/service/online/SZFriendsOnlineTransport.h
 FRIENDS_SESSION_OBJS := $(patsubst $(FRIENDS_SESSION_DIR)/%.c,$(FRIENDS_SESSION_BUILD)/%.o,$(FRIENDS_SESSION_C_SRCS)) \

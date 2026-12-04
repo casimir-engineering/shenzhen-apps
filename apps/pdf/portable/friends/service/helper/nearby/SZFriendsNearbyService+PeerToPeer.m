@@ -49,6 +49,7 @@ static const double SZFP2PNotAgainFor = 3600;
 
 @interface SZFP2PState : NSObject
 @property(nonatomic) BOOL on, started, tickScheduled;
+@property(nonatomic) BOOL allowedInStatus; // what our STATUS last said of the rule (+Routes)
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, SZFP2PGroup *> *groups; // by head trace id
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *sighted;   // conversation -> last log text
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *notAgainUntil; // conversation -> time
@@ -255,6 +256,10 @@ static NSString *SZFP2PShort(NSString *hex) {
     double now = CFAbsoluteTimeGetCurrent();
     BOOL allowedHere = [self p2pAllowedHere];
     SZFriendsSetDirectWiFiAllowedHere(allowedHere);
+    if (allowedHere != state.allowedInStatus) {
+        state.allowedInStatus = allowedHere;
+        [self routesLocalChanged]; // flag 10 of our STATUS (+Routes)
+    }
     NSMutableSet<NSNumber *> *heads = [NSMutableSet set];
     for (SZFriendsPeerLink *head in self.links.allObjects) {
         if (head.lane || head.closed || head.blocks == nil) continue;

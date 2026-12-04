@@ -25,7 +25,7 @@ static BOOL IsDirectRoute(SZFriendsOnlineRoute route) {
         _directOpen = YES;
         _hardNATPair = -1;
         _phaseDeadline = _retryDeadline = _retryAt = INFINITY;
-        _retryInterval = SZFriendsOnlineRetryFirst;
+        _retryInterval = SZFriendsOnlineRelayedRetryGap;
         _firstDescriptionsAt = NAN;
         _log = [SZFriendsTechniqueLogEntry new];
         _log.purpose = purpose;
@@ -47,8 +47,7 @@ static BOOL IsDirectRoute(SZFriendsOnlineRoute route) {
     NSTimeInterval next = INFINITY;
     if (_phase == SZFriendsOnlinePhasePlainChecks || _phase == SZFriendsOnlinePhaseHardNAT) next = _phaseDeadline;
     if (_retryRunning) next = MIN(next, _retryDeadline);
-    BOOL periodic = _phase == SZFriendsOnlinePhaseRelayed || _phase == SZFriendsOnlinePhaseStandby;
-    if (!_retryRunning && periodic) next = MIN(next, _retryAt);
+    if (!_retryRunning && _phase == SZFriendsOnlinePhaseRelayed) next = MIN(next, _retryAt);
     return next;
 }
 
@@ -70,8 +69,7 @@ static BOOL IsDirectRoute(SZFriendsOnlineRoute route) {
             } else {
                 actions |= [self retryEnded];
             }
-        } else if (!_retryRunning && _retryAt <= now &&
-                   (_phase == SZFriendsOnlinePhaseRelayed || _phase == SZFriendsOnlinePhaseStandby)) {
+        } else if (!_retryRunning && _retryAt <= now && _phase == SZFriendsOnlinePhaseRelayed) {
             actions |= [self openRetry];
         }
     }
@@ -186,7 +184,7 @@ static BOOL IsDirectRoute(SZFriendsOnlineRoute route) {
     _relayOpen = NO;
     if (_carrier == SZFriendsOnlineConnectionRelay) _carrier = 0;
     _phase = SZFriendsOnlinePhaseStandby;
-    if (!_retryRunning) [self schedulePeriodicRetryAfter:SZFriendsOnlineRetryFirst];
+    _retryAt = INFINITY;
     return actions;
 }
 
@@ -230,11 +228,28 @@ static BOOL IsDirectRoute(SZFriendsOnlineRoute route) {
         return actions | SZFriendsOnlineOrderActionOpenDirect;
     }
     default:
-        // Relay, Relayed, Standby: try direct at once. Should it fail, the next periodic retry waits the first
-        // step again (retryEnded doubles this half step to SZFriendsOnlineRetryFirst).
-        _retryInterval = SZFriendsOnlineRetryFirst / 2;
+        // Relay, Relayed, Standby: try direct at once.
         return [self openRetry];
     }
+}
+
+- (SZFriendsOnlineOrderActions)tryDirectNow {
+    if (self.ended || _phase == SZFriendsOnlinePhaseDirect || _retryRunning) return SZFriendsOnlineOrderActionNone;
+    switch (_phase) {
+    case SZFriendsOnlinePhaseSignalling:
+    case SZFriendsOnlinePhasePlainChecks:
+    case SZFriendsOnlinePhaseHardNAT: return SZFriendsOnlineOrderActionNone; // the first try is running
+    default: break;
+    }
+    // The answerer asks the offerer, as after a network change; the offerer opens a new direct connection.
+    if (_role != SZFriendsOnlineRoleOfferer) return SZFriendsOnlineOrderActionSignalNetworkChange;
+    return [self openRetry];
+}
+
+- (BOOL)directTryRunning {
+    if (self.ended || _phase == SZFriendsOnlinePhaseDirect) return NO;
+    return _retryRunning || _phase == SZFriendsOnlinePhaseSignalling || _phase == SZFriendsOnlinePhasePlainChecks ||
+           _phase == SZFriendsOnlinePhaseHardNAT;
 }
 
 - (SZFriendsOnlineOrderActions)localNATClassChanged:(SZFriendsNATClass)local {

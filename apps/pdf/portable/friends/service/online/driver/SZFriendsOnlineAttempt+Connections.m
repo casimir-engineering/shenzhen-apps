@@ -377,6 +377,15 @@ static BOOL InDirectPhase(SZFriendsOnlinePhase phase) {
     [self perform:[_order networkChanged]];
 }
 
+- (void)tryDirectNow {
+    if (_ended) return;
+    [self perform:[_order tryDirectNow]];
+}
+
+- (BOOL)directTryRunning {
+    return !_ended && _order.directTryRunning;
+}
+
 // The classifier measured this network: the order's hard-NAT decision uses the new class, and the friend hears it.
 - (void)localNATClassChanged {
     if (_ended) return;

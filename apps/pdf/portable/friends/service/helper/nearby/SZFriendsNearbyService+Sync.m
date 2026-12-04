@@ -206,6 +206,7 @@ static NSData *_Nullable SZFriendsKeyFromHex(NSString *hex) {
     [exchange start];
     // A group like a friend's (ADR 0018 § 6), so a copy can add a Bluetooth lane beside a slow route (+OwnLanes).
     [self formOwnLaneGroupOnLink:link];
+    [self routesSessionAdopted:link]; // our STATUS, and the plan with the new route (+Routes)
     [self changed];
 }
 

@@ -250,6 +250,11 @@ NSString *SZFriendsOnlineInterfaceAroundTunnel(void) {
     return nil;
 }
 
+NSString *SZFriendsOnlineRouteInterfaceTo(NSString *address) {
+    char name[IFNAMSIZ];
+    return address.length && RouteInterface(address.UTF8String, name) ? @(name) : nil;
+}
+
 NSString *SZFriendsOnlineInterfaceForAddressOn(NSString *address, NSString *interface) {
     struct ifaddrs *list = NULL;
     if (getifaddrs(&list) != 0) return nil;

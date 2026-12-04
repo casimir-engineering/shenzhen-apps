@@ -99,6 +99,16 @@ static BOOL SZFriendsTypeAllowed(SZFriendsFrameType type, SZFriendsHandshakePatt
     return YES;
 }
 
+- (BOOL)queueStatus:(NSData *)status {
+    if (_state != SZFriendsChannelStateEstablished || status.length == 0) return NO;
+    SZFriendsFrame *frame = [SZFriendsFrame frameWithType:SZFriendsFrameTypePing fields:@{@(SZFriendsFieldStatus) : status}];
+    NSData *plaintext = SZFriendsEncodeFrame(frame, NULL);
+    if (plaintext == nil) return NO;
+    [_controlQueue addObject:plaintext];
+    [self pumpWrites];
+    return YES;
+}
+
 - (void)enqueueChannelFrame:(SZFriendsFrame *)frame {
     NSData *plaintext = SZFriendsEncodeFrame(frame, NULL);
     if (plaintext != nil) {
@@ -331,8 +341,11 @@ static NSMutableData *_Nullable SZFriendsCipherBuffer(NSUInteger length) {
         szfriends_cipher_rekey(&_receiveCipher);
         _rekeysReceived++;
         return;
-    case SZFriendsFrameTypePing:
+    case SZFriendsFrameTypePing: {
+        NSData *status = [frame dataForTag:SZFriendsFieldStatus];
+        if (status != nil && self.onStatus) self.onStatus(status);
         return;
+    }
     case SZFriendsFrameTypeClose: {
         uint64_t reason = SZFriendsCloseReasonNormal;
         [frame getUInt64:&reason forTag:SZFriendsFieldReason];

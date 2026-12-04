@@ -47,7 +47,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (SZFriendsOnlineOrderActions)openRetry;
 - (SZFriendsOnlineOrderActions)retryEnded;
 - (void)retryDescriptionsApplied;
-- (void)schedulePeriodicRetryAfter:(NSTimeInterval)interval;
 - (void)scheduleRelayedRetry;
 @end
 

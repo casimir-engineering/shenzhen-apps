@@ -43,6 +43,7 @@
 #import <Foundation/Foundation.h>
 
 #import "service/discovery/SZFriendsDiscovery.h"
+#import "service/online/nat/SZFriendsNAT.h"
 #import "service/session/SZFriendsSession.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -161,6 +162,17 @@ typedef NS_ENUM(NSInteger, SZFriendsOnlineFriendReach) {
 // Something new was queued for this friend, or the person opened their conversation: the failure is old news, and the
 // words follow the attempts again. Backoffs are left as they are.
 - (void)forgetFailureForFriend:(NSData *)identityKey;
+// The route planner wants the Internet tried now (ADR 0027 rule 3): the friend's backoff ends and a direct connection
+// starts at once, in the running attempt (-[SZFriendsOnlineOrder tryDirectNow]) or a new one. Does nothing while a
+// direct try runs or one carries the session.
+- (void)tryDirectNowForFriend:(NSData *)identityKey;
+// This network's NAT class and step (ADR 0011 § NAT class), and the server-reflexive IPv4 address learnt with it (nil
+// when none): what STATUS tells the other side (ADR 0027 § 1).
+@property(nonatomic, readonly) SZFriendsNATClass natClass;
+@property(nonatomic, readonly) int16_t natStep;
+@property(nonatomic, readonly, nullable) NSString *publicIPv4;
+// A direct connection toward this friend is being tried now.
+- (BOOL)directTryRunningForFriend:(NSData *)identityKey;
 // Nearby sessions changed: every attempt asks its delegate again for the route outside it.
 - (void)nearbyRoutesChanged;
 // The default route changed: classes are measured again, backoffs end, and attempts try direct again (ADR 0011 § Leave

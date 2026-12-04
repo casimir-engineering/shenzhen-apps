@@ -72,6 +72,8 @@ static const NSTimeInterval SZFriendsShutdownFlush = 1.0;
 }
 
 - (void)startAtLaunch {
+    // The route planner (+Routes, ADR 0027): its passes wait for a profile, so a home that gets one later plans too.
+    [self startRoutes];
     self.removedFromProfile = self.services.store != nil && [self computeThisComputerRemoved];
     if (![self ready]) return;
     [self rebuildTagMatcher];
@@ -136,6 +138,7 @@ static const NSTimeInterval SZFriendsShutdownFlush = 1.0;
     }
     self.shutDown = YES;
     [self cancelTimers];
+    [self stopRoutes];
     [_wakeMonitor stop];
     [self.coordinator stop];
     // Online attempts end once their sessions have said CLOSE: ending them first would cut the streams under it.
@@ -406,6 +409,7 @@ static const NSTimeInterval SZFriendsShutdownFlush = 1.0;
 - (void)discoveryCoordinatorDidChangeCandidates:(SZFriendsDiscoveryCoordinator *)coordinator {
     (void)coordinator;
     [self scheduleReconsider];
+    [self routesEvaluateSoon:nil]; // a sighting gained or lost (+Routes)
     [self changed];
 }
 
@@ -413,6 +417,7 @@ static const NSTimeInterval SZFriendsShutdownFlush = 1.0;
               didChangeState:(SZFriendsAdapterState)state
                     ofMethod:(SZFriendsDiscoveryMethod)method {
     (void)coordinator, (void)state, (void)method;
+    [self routesLocalChanged]; // Bluetooth on or off goes in our STATUS (+Routes)
     [self changed];
 }
 

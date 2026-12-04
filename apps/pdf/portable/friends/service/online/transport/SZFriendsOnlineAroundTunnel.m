@@ -1,7 +1,7 @@
-// Which way a friend's direct connection takes under a VPN or TUN proxy, per network (ADR 0011 § VPN and tunnels):
-// around it on the physical interface, or through it by the default route. A VPN that forbids going around
-// (includeAllNetworks, a kill switch) drops every packet of a socket kept on the interface, so a connection kept there
-// that never connects sends the next one on that network through the VPN's exit instead.
+// Which way a friend's direct connection takes under a VPN or TUN proxy, per network (ADR 0027 rule 6): around it
+// on the physical interface, unless going around failed twice on this network since the inputs last changed (a VPN
+// that forbids going around, includeAllNetworks or a kill switch, drops every packet of a socket kept there); then
+// through it by the default route until the planner says the inputs changed (SZFriendsOnlineForgetAroundFailures).
 
 #import "service/online/transport/SZFriendsOnlineTransportInternal.h"
 
@@ -12,18 +12,11 @@
 
 // Networks remembered at most; the oldest goes first.
 static const NSUInteger kNetworksMax = 32;
-
-@interface SZFriendsOnlineTunnelChoice : NSObject
-@property(nonatomic) BOOL around;    // the way the next connection takes
-@property(nonatomic) BOOL confirmed; // a connection that way connected
-@property(nonatomic) NSUInteger failures;
-@end
-
-@implementation SZFriendsOnlineTunnelChoice
-@end
+// Failures around a tunnel after which connections go through it (ADR 0027 rule 6).
+static const NSUInteger kAroundFailuresMax = 2;
 
 @implementation SZFriendsOnlineTunnelMemory {
-    NSMutableDictionary<NSString *, SZFriendsOnlineTunnelChoice *> *_choices;
+    NSMutableDictionary<NSString *, NSNumber *> *_aroundFailures;
     NSMutableArray<NSString *> *_order; // oldest first
 }
 
@@ -38,86 +31,66 @@ static const NSUInteger kNetworksMax = 32;
 
 - (instancetype)init {
     if ((self = [super init])) {
-        _choices = [NSMutableDictionary dictionary];
+        _aroundFailures = [NSMutableDictionary dictionary];
         _order = [NSMutableArray array];
     }
     return self;
 }
 
 - (BOOL)goesAroundOnNetwork:(NSString *)network {
+    return [self aroundFailuresOnNetwork:network] < kAroundFailuresMax;
+}
+
+- (NSUInteger)aroundFailuresOnNetwork:(NSString *)network {
     @synchronized(self) {
-        SZFriendsOnlineTunnelChoice *choice = _choices[network];
-        return choice == nil || choice.around;
+        return _aroundFailures[network].unsignedIntegerValue;
     }
 }
 
 - (void)network:(NSString *)network wentAround:(BOOL)around connected:(BOOL)connected {
+    if (!around) return; // through the VPN says nothing about the way around it
     @synchronized(self) {
-        SZFriendsOnlineTunnelChoice *choice = _choices[network];
-        if (choice == nil) {
-            choice = [SZFriendsOnlineTunnelChoice new];
-            choice.around = around;
-            _choices[network] = choice;
+        if (_aroundFailures[network] == nil) {
             [_order addObject:network];
             if (_order.count > kNetworksMax) {
-                [_choices removeObjectForKey:_order.firstObject];
+                [_aroundFailures removeObjectForKey:_order.firstObject];
                 [_order removeObjectAtIndex:0];
             }
         }
-        if (choice.around != around) return; // started before the choice changed: the newer outcome decides
-        if (connected) {
-            choice.confirmed = YES;
-            choice.failures = 0;
-            return;
-        }
-        // A way that connected before is left only after failing twice in a row: a friend behind a hard NAT, or one
-        // who went away, fails a direct connection either way.
-        choice.failures++;
-        if (choice.confirmed && choice.failures < 2) return;
-        choice.around = !around;
-        choice.confirmed = NO;
-        choice.failures = 0;
+        _aroundFailures[network] = @(connected ? 0 : _aroundFailures[network].unsignedIntegerValue + 1);
     }
 }
 
-- (void)peerInsideTunnelOnNetwork:(NSString *)network {
+- (void)forgetFailures {
     @synchronized(self) {
-        SZFriendsOnlineTunnelChoice *choice = _choices[network];
-        if (choice == nil) {
-            choice = [SZFriendsOnlineTunnelChoice new];
-            _choices[network] = choice;
-            [_order addObject:network];
-            if (_order.count > kNetworksMax) {
-                [_choices removeObjectForKey:_order.firstObject];
-                [_order removeObjectAtIndex:0];
-            }
-        }
-        choice.around = NO;
-        choice.confirmed = NO;
-        choice.failures = 0;
+        [_aroundFailures removeAllObjects];
+        [_order removeAllObjects];
     }
 }
 
 @end
 
-BOOL SZFriendsOnlineAddressInsideTunnel(NSString *address, NSString *tunnel) {
-    struct in_addr peer;
-    struct ifaddrs *list = NULL;
-    if (tunnel == nil || inet_pton(AF_INET, address.UTF8String, &peer) != 1 || getifaddrs(&list) != 0) return NO;
-    BOOL inside = NO;
-    for (const struct ifaddrs *entry = list; entry != NULL && !inside; entry = entry->ifa_next) {
-        if (entry->ifa_addr == NULL || entry->ifa_netmask == NULL || entry->ifa_addr->sa_family != AF_INET ||
-            entry->ifa_name == NULL || strcmp(entry->ifa_name, tunnel.UTF8String) != 0) {
-            continue;
-        }
-        uint32_t own = ntohl(((const struct sockaddr_in *)(const void *)entry->ifa_addr)->sin_addr.s_addr);
-        uint32_t mask = ntohl(((const struct sockaddr_in *)(const void *)entry->ifa_netmask)->sin_addr.s_addr);
-        if (mask == 0xffffffffu) mask = 0xffffff00u;
-        uint32_t other = ntohl(peer.s_addr);
-        inside = other != own && (other & mask) == (own & mask);
-    }
-    freeifaddrs(list);
-    return inside;
+// The network the next direct connection to a friend would be kept around a tunnel on, nil when none holds the route
+// or nothing goes around it.
+static NSString *CurrentTunnelNetwork(void) {
+    NSString *around = SZFriendsOnlineInterfaceAroundTunnel();
+    return around ? SZFriendsOnlineTunnelNetwork(around, SZFriendsOnlineReadDefaultRoutes().ipv4) : nil;
+}
+
+NSUInteger SZFriendsOnlineAroundFailuresHere(void) {
+    NSString *network = CurrentTunnelNetwork();
+    return network ? [[SZFriendsOnlineTunnelMemory sharedMemory] aroundFailuresOnNetwork:network] : 0;
+}
+
+void SZFriendsOnlineForgetAroundFailures(void) {
+    [[SZFriendsOnlineTunnelMemory sharedMemory] forgetFailures];
+}
+
+NSString *SZFriendsOnlineCurrentAroundInterface(void) {
+    NSString *around = SZFriendsOnlineInterfaceAroundTunnel();
+    if (around == nil) return nil;
+    NSString *network = SZFriendsOnlineTunnelNetwork(around, SZFriendsOnlineReadDefaultRoutes().ipv4);
+    return network == nil || [[SZFriendsOnlineTunnelMemory sharedMemory] goesAroundOnNetwork:network] ? around : nil;
 }
 
 NSString *SZFriendsOnlineTunnelNetwork(NSString *around, const char *tunnel) {

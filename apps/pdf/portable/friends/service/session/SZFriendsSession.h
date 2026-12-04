@@ -283,6 +283,8 @@ typedef BOOL (^SZFriendsRemoteKeyPolicy)(NSData *_Nullable remoteIdentityKey, SZ
 // Each delivery of bytes from the peer, before the frames in it are read: the peer is moving even while a slow route's
 // frame is still arriving.
 @property(nonatomic, copy, nullable) void (^onBytes)(void);
+// STATUS (ADR 0027 § 1) from a PING that carried one: the raw field, for SZFriendsStatus to read.
+@property(nonatomic, copy, nullable) void (^onStatus)(NSData *status);
 // Every frame -sendFrame: queued, as it is queued: the helper counts the file bytes PARTs and CHUNKs carry by route
 // (PROTOCOL.md § Fast transfers, Progress by route).
 @property(nonatomic, copy, nullable) void (^onFrameQueued)(SZFriendsFrame *frame);
@@ -299,6 +301,9 @@ typedef BOOL (^SZFriendsRemoteKeyPolicy)(NSData *_Nullable remoteIdentityKey, SZ
 // CLOSE), a type the pattern does not allow (NN carries only REQUEST_BY_ID from the initiator and RECEIVED from the
 // responder; XX and IK never carry them), or a channel that is closing.
 - (BOOL)sendFrame:(SZFriendsFrame *)frame;
+// Sends a PING carrying STATUS (SZFriendsStatus's encoding, at most SZFriendsStatusMax bytes) with the control
+// frames, once established. Every released helper reads it as a plain PING (ADR 0027 § 1).
+- (BOOL)sendStatus:(NSData *)status;
 // Sends CLOSE after the queued control frames (so in-flight ACKs still go out), drops queued CHUNKs, then closes
 // the stream.
 - (void)close;

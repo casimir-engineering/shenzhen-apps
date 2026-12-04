@@ -25,8 +25,8 @@
 //                ends, never backing off (ADR 0020: the relay is the last resort); the first one to connect replaces
 //                the relay, and ADR 0001 resumes transfers from the verified offset on the new session.
 //   Standby      the budget ran out while another route carries the session (Bluetooth, or another attempt's relay):
-//                no relay of our own; direct is retried periodically (SZFriendsOnlineRetryFirst, doubling to
-//                SZFriendsOnlineRetryMax), since Internet ranks before Bluetooth. When that route goes, direct is
+//                no relay of our own and no timer: the route planner asks for a direct try (-tryDirectNow, ADR 0027
+//                rule 3) when one is due, since Internet ranks before Bluetooth. When that route goes, direct is
 //                tried once more, and the relay opens only when that try fails.
 //   Direct       a direct path carries the stream.
 //   Ended        see endReason.
@@ -45,8 +45,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 extern const NSTimeInterval SZFriendsOnlinePlainChecksBudget;     // 5 s from both descriptions
 extern const NSTimeInterval SZFriendsOnlineHardNATBudget;         // 12 s more, with exactly one hard side
-extern const NSTimeInterval SZFriendsOnlineRetryFirst;            // 30 s in Standby
-extern const NSTimeInterval SZFriendsOnlineRetryMax;              // 300 s: doubling stops here
 extern const double SZFriendsOnlineRetryJitter;                   // 0.2: each wait is drawn from +/-20%
 extern const NSTimeInterval SZFriendsOnlineRetrySignallingLimit;  // 10 s for a retry's descriptions to arrive
 extern const NSTimeInterval SZFriendsOnlineRelayedRetryGap;       // 1 s between direct tries while relayed (ADR 0020)
@@ -182,6 +180,12 @@ typedef NS_OPTIONS(NSUInteger, SZFriendsOnlineOrderActions) {
 // The default route changed (the path monitor), or the classifier measured this network's NAT again.
 - (SZFriendsOnlineOrderActions)networkChanged;
 - (SZFriendsOnlineOrderActions)localNATClassChanged:(SZFriendsNATClass)local;
+// The route planner wants the Internet tried now (ADR 0027 rule 3): a new direct connection when none is running
+// (the offerer), or the offerer asked for one as after a network change (the answerer). Nothing while a direct try
+// runs or a direct path carries the stream.
+- (SZFriendsOnlineOrderActions)tryDirectNow;
+// A direct connection is being tried now (the first one, or a retry).
+@property(nonatomic, readonly) BOOL directTryRunning;
 // The prober ended without a probe handover connection: no hit within its budget, or (refused) the budget allowed
 // no run toward this peer now.
 - (SZFriendsOnlineOrderActions)probingEndedRefused:(BOOL)refused;

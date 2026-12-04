@@ -25,6 +25,9 @@ static const NSUInteger kReplayCacheCapacity = 4096;
     NSMutableArray<SZFriendsOnlineAttempt *> *_attempts;
     // Friends an attempt failed for with the relay asked for, and since when (wall clock): kept through retries.
     NSMutableDictionary<NSData *, NSDate *> *_failedEverywhere;
+    // Friends whose last attempt nobody answered: their backoff is presence, not route choice, and stays even when the
+    // route planner asks for a direct try (ADR 0027 § What goes).
+    NSMutableSet<NSData *> *_unanswered;
     SZFriendsReplayCache *_replayCache;
     int _networkToken;
     BOOL _watchingNetwork;
@@ -44,6 +47,7 @@ static const NSUInteger kReplayCacheCapacity = 4096;
         _lookingUp = [NSMutableSet set];
         _lastLookup = [NSMutableDictionary dictionary];
         _failedEverywhere = [NSMutableDictionary dictionary];
+        _unanswered = [NSMutableSet set];
         _networkToken = NOTIFY_TOKEN_INVALID;
         [SZFriendsOnlineDriverTestHooks registerDriver:self];
     }
@@ -278,6 +282,36 @@ static const NSUInteger kReplayCacheCapacity = 4096;
     return best;
 }
 
+- (void)tryDirectNowForFriend:(NSData *)identityKey {
+    if (!self.available || identityKey.length != 32) return;
+    if (![_unanswered containsObject:identityKey]) [_backoffUntil removeObjectForKey:identityKey];
+    for (SZFriendsOnlineAttempt *attempt in _attempts.copy) {
+        if (![attempt.peer isEqualToData:identityKey] || attempt.ended) continue;
+        [attempt tryDirectNow];
+        return;
+    }
+    [self reachFriend:identityKey];
+}
+
+- (SZFriendsNATClass)natClass {
+    return _context ? _context.natClass : SZFriendsNATClassUnknown;
+}
+
+- (int16_t)natStep {
+    return _context ? _context.natStep : 0;
+}
+
+- (NSString *)publicIPv4 {
+    return _context.mappedIPv4;
+}
+
+- (BOOL)directTryRunningForFriend:(NSData *)identityKey {
+    for (SZFriendsOnlineAttempt *attempt in _attempts) {
+        if ([attempt.peer isEqualToData:identityKey] && attempt.directTryRunning) return YES;
+    }
+    return NO;
+}
+
 - (void)nearbyRoutesChanged {
     for (SZFriendsOnlineAttempt *attempt in _attempts.copy) {
         if (!attempt.ended) [attempt nearbyRouteChanged:[self otherRouteForFriend:attempt.peer except:attempt]];
@@ -385,6 +419,11 @@ static const NSUInteger kReplayCacheCapacity = 4096;
     BOOL nobody = attempt.role == SZFriendsOnlineRoleOfferer && !attempt.answered;
     if (!_stopped && !attempt.connected && (nobody || reason == SZFriendsOnlineEndUnreachable)) {
         [self noteFailureForFriend:attempt.peer];
+    }
+    if (nobody) {
+        [_unanswered addObject:attempt.peer];
+    } else {
+        [_unanswered removeObject:attempt.peer];
     }
     // Failed everywhere only when the friend answered and the relay was asked for too: the words then say they are not
     // reachable, rather than not connected. A later attempt ending any other way changes nothing: only a stream, the

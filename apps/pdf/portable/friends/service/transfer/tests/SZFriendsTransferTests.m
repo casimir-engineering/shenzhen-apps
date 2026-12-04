@@ -1,7 +1,8 @@
 // The transfer area's suite: the scheduler's scenario table (friends/fixtures/scheduler/scenarios.json, ADR 0018 § 7,
-// the same expectations the Rust scheduler meets) through the simulator, and the lane group's rules.
+// the same expectations the Rust scheduler meets) through the simulator, the lane group's rules, and the route
+// planner's scenarios (friends/fixtures/routes/planner.json, ADR 0027).
 //
-// Usage: SZFriendsTransferTests <scenarios.json>
+// Usage: SZFriendsTransferTests <scenarios.json> <planner.json>
 
 #import <Foundation/Foundation.h>
 
@@ -10,6 +11,7 @@
 
 static int failures = 0;
 int SZFriendsDirectWiFiBoostTests(void); // SZFriendsDirectWiFiBoostTests.m
+int SZFriendsRoutePlannerTests(NSString *path); // SZFriendsRoutePlannerTests.m (ADR 0027)
 #define CHECK(condition, ...)                                                                                         \
     do {                                                                                                              \
         if (!(condition)) {                                                                                           \
@@ -290,8 +292,8 @@ static void TestPulls(void) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        if (argc < 2) {
-            fprintf(stderr, "usage: %s <scenarios.json>\n", argv[0]);
+        if (argc < 3) {
+            fprintf(stderr, "usage: %s <scenarios.json> <planner.json>\n", argv[0]);
             return 2;
         }
         TestLaneGroup();
@@ -299,6 +301,7 @@ int main(int argc, const char *argv[]) {
         failures += SZFriendsDirectWiFiBoostTests(); // ADR 0019
         TestPulls();
         TestScenarios(@(argv[1]));
+        failures += SZFriendsRoutePlannerTests(@(argv[2]));
         if (failures) {
             fprintf(stderr, "SZFriendsTransferTests: %d check(s) failed\n", failures);
             return 1;
