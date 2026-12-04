@@ -11,6 +11,7 @@ import {
   usePanel,
 } from "./parts";
 import { useView } from "./store";
+import { carriedMethods, RowRouteIcons } from "./glyphs";
 import type { AnimalList } from "./bridge";
 
 export function ProfilePage({ onBack }: { onBack(): void }) {
@@ -410,6 +411,9 @@ function DeviceRowView({ row }: { row: DeviceRow }) {
         <strong>{row.name}</strong>
         <small>{row.detail}</small>
       </span>
+      {carriedMethods(row.route).length > 0 && (
+        <RowRouteIcons route={row.route} found={null} />
+      )}
       {row.rename &&
         (name === null ? (
           <button

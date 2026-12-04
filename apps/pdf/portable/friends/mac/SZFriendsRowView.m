@@ -391,7 +391,8 @@ static CGFloat SZFPill(NSString *text, CGFloat right, CGFloat y, NSFont *font, N
                                                  appearance.backgroundColor));
         } else if (!NSIsEmptyRect(_routeRect)) {
             NSString *kind = _routeFirst ? SZFStr(_route, @"kind") : nil; // SZFriendsRowFound.m draws them
-            rightWidth = MAX(rightWidth, SZFriendsDrawListRouteIcons(_listRouteIcons, kind, _routeRect, appearance));
+            CGFloat icons = SZFriendsDrawListRouteIcons(_listRouteIcons, kind, _route, _routeRect, appearance);
+            rightWidth = MAX(rightWidth, icons);
         }
     } else if (_statusLabel.length) {
         NSFont *font = appearance.secondaryFont;

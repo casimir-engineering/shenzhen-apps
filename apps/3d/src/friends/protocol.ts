@@ -15,6 +15,10 @@ export type Route = {
   method:
     "lan" | "p2p_wifi" | "bluetooth" | "internet" | "relay" | string | null;
   label: string | null;
+  /** the methods carrying data now, the session's first, then its lanes' (ADR 0027); absent from older helpers */
+  carried?: string[];
+  /** an Internet or relay route in `carried` through this side's VPN (`ours`) or the other side's (`theirs`) */
+  vpn?: { ours: boolean; theirs: boolean } | null;
 };
 /** How a person nearby was found right now (client capability nearby.found): each method that sees them, in the
  * order lan, p2p_wifi, bluetooth, and the words for them ("Local network and Bluetooth"). */
@@ -330,6 +334,8 @@ export type DeviceRow = {
   detail: string;
   this_computer: boolean;
   state: string;
+  /** how another computer is connected now; kind none on this computer's row (PROTOCOL.md § Devices) */
+  route?: Route;
   accessibility_label: string;
   rename: {
     label: string;

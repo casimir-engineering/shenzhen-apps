@@ -57,13 +57,16 @@ const CGFloat SZFriendsHeaderHeight = 48;
 @property(nonatomic, readonly) NSRect routeIconRect; // as last drawn; NSZeroRect without one
 @end
 
-// The route icon before the route line, as rows show it: 11 pt, 4 pt from the words.
-static const CGFloat SZFHeaderRouteIcon = 11, SZFHeaderRouteGap = 4;
+// The route icon before the route line, as rows show it: 11 pt, 4 pt from the words. With `carried` (ADR 0027), one
+// per method carrying data now, 2 pt apart, in the routes' colours.
+static const CGFloat SZFHeaderRouteIcon = 11, SZFHeaderRouteGap = 4, SZFHeaderCarriedGap = 2;
 
 @implementation SZFriendsHeaderTitleButton
 
 - (CGFloat)routeIconWidth {
-    return self.subtitle.length && SZFriendsRouteGlyph(self.route) ? SZFHeaderRouteIcon + SZFHeaderRouteGap : 0;
+    if (!self.subtitle.length || !SZFriendsRouteGlyph(self.route)) return 0;
+    NSUInteger carried = SZFriendsCarriedGlyphs(self.route).count;
+    return SZFriendsCarriedIconsWidth(MAX(carried, 1), SZFHeaderRouteIcon, SZFHeaderCarriedGap) + SZFHeaderRouteGap;
 }
 
 - (CGFloat)fittingWidth {
@@ -127,8 +130,11 @@ static const CGFloat SZFHeaderRouteIcon = 11, SZFHeaderRouteGap = 4;
     CGFloat lineX = floor((NSWidth(self.bounds) - lineWidth) / 2);
     if (icon > 0) {
         _routeIconRect = NSMakeRect(lineX, y + titleHeight + floor((subtitleHeight - SZFHeaderRouteIcon) / 2),
-                                    SZFHeaderRouteIcon, SZFHeaderRouteIcon);
-        SZFriendsDrawRouteIcon(SZFriendsRouteGlyph(self.route), _routeIconRect, subtitleColor);
+                                    icon - SZFHeaderRouteGap, SZFHeaderRouteIcon);
+        if (SZFriendsCarriedGlyphs(self.route).count)
+            SZFriendsDrawCarriedIcons(self.route, _routeIconRect.origin, SZFHeaderRouteIcon, SZFHeaderCarriedGap);
+        else
+            SZFriendsDrawRouteIcon(SZFriendsRouteGlyph(self.route), _routeIconRect, subtitleColor);
     }
     NSMutableParagraphStyle *line = [paragraph mutableCopy];
     line.alignment = icon > 0 ? NSTextAlignmentLeft : NSTextAlignmentCenter;

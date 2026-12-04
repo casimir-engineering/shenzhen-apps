@@ -28,6 +28,12 @@ struct _SZFriendsGtkRow {
     GtkWidget *lead, *bar, *dot, *avatar, *title, *check, *subtitle;
     GtkWidget *time_box, *time, *pill, *route, *actions, *accessory, *status, *drop_pill;
     GtkWidget *route_box, *route_found[3];         /* under the time: the route's icon, then found methods' */
+    /* Before the route's icon in that box: one per route carrying data now (PROTOCOL.md Route, carried), drawn in
+     * its place while the helper says them. */
+    GtkWidget *route_carried[SZFRIENDS_GTK_CARRIED_MAX];
+    SZFriendsGtkCarried carried[SZFRIENDS_GTK_CARRIED_MAX];
+    guint n_carried;
+    int carried_shield; /* the carried icon wearing the VPN shield, -1 for none */
     SZFriendsGtkGlyphKind list_found[3];           /* a list row's found methods, as glyphs */
     guint n_list_found;
     GtkWidget *found, *found_icons, *found_label; /* how someone nearby was found, before the subtitle (Nearby) */

@@ -41,11 +41,33 @@ SZFriendsGtkGlyphKind szfriends_gtk_route_glyph(SZFriendsGtkRouteKind kind, SZFr
  * helper's order) into `kinds`; none without the helper's words for them. Returns how many. */
 guint szfriends_gtk_found_glyphs(const SZFriendsGtkFound *found, SZFriendsGtkGlyphKind kinds[3]);
 
+/* PROTOCOL.md route `carried` (ADR 0027): the glyph of each method carrying data now, the session's first, each once,
+ * those this view draws (up to five), and the CSS class drawing it in that route's colour ("szfriends-carried-lan":
+ * the transfer palette, never grey or red). Only for a live route (local, online); none otherwise or without
+ * `carried`. `shield` is the index of the icon that wears the VPN shield (the first Internet or relay one while `vpn`
+ * says ours or theirs), -1 for none. Returns how many. */
+#define SZFRIENDS_GTK_CARRIED_MAX 5
+typedef struct {
+    SZFriendsGtkGlyphKind glyph;
+    const char *css_class; /* static */
+} SZFriendsGtkCarried;
+guint szfriends_gtk_carried_glyphs(const SZFriendsGtkRoute *route, SZFriendsGtkCarried out[SZFRIENDS_GTK_CARRIED_MAX],
+                                   int *shield);
+/* Every class szfriends_gtk_carried_glyphs hands out, NULL-terminated: to take them off a reused glyph. */
+extern const char *const szfriends_gtk_carried_classes[];
+
 /* A `size` px square drawing `kind`; NONE draws nothing. */
 GtkWidget *szfriends_gtk_glyph_new(SZFriendsGtkGlyphKind kind, int size);
 void szfriends_gtk_glyph_set_kind(GtkWidget *glyph, SZFriendsGtkGlyphKind kind);
 SZFriendsGtkGlyphKind szfriends_gtk_glyph_get_kind(GtkWidget *glyph);
 void szfriends_gtk_glyph_set_size(GtkWidget *glyph, int size);
+/* A route icon going through a VPN: a small filled shield at its lower right, knocked out of the icon, in its colour. */
+void szfriends_gtk_glyph_set_shield(GtkWidget *glyph, gboolean shield);
+gboolean szfriends_gtk_glyph_get_shield(GtkWidget *glyph);
+/* Shows `carried` (szfriends_gtk_carried_glyphs) on `glyph`: its kind, its route's colour class (each other carried
+ * class off) and the shield; `on` FALSE takes the colour class and the shield off again. */
+void szfriends_gtk_glyph_show_carried(GtkWidget *glyph, const SZFriendsGtkCarried *carried, gboolean shield,
+                                      gboolean on);
 
 G_END_DECLS
 

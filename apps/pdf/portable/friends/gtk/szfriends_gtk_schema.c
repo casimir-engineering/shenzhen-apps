@@ -42,9 +42,13 @@ static const SZFriendsGtkField avatar_fields[] = {ENUM(T, kind, avatar_kinds), S
                                                   INT(T, set), INT(T, index), STR(T, path)};
 #undef T
 TYPE(static, avatar, "type.avatar", SZFriendsGtkAvatar);
+#define T SZFriendsGtkRouteVpn
+static const SZFriendsGtkField route_vpn_fields[] = {BOOL(T, ours), BOOL(T, theirs)};
+#undef T
+TYPE(static, route_vpn, NULL, SZFriendsGtkRouteVpn);
 #define T SZFriendsGtkRoute
 static const SZFriendsGtkField route_fields[] = {ENUM(T, kind, route_kinds), ENUM(T, method, route_methods),
-                                                 STRN(T, label)};
+                                                 STRN(T, label), STRS(T, carried), OBJN(T, vpn, route_vpn)};
 #undef T
 TYPE(static, route, "type.route", SZFriendsGtkRoute);
 #define T SZFriendsGtkConfirmOption

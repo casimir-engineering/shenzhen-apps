@@ -11,7 +11,8 @@ struct _SZFriendsGtkGlyph {
     GtkWidget parent;
     SZFriendsGtkGlyphKind kind;
     int size;
-    GdkRGBA drawn; /* the colour the last snapshot stroked with */
+    gboolean shield; /* a VPN shield at the lower right, knocked out of the icon */
+    GdkRGBA drawn;   /* the colour the last snapshot stroked with */
 };
 
 G_DEFINE_FINAL_TYPE(SZFriendsGtkGlyph, szfriends_gtk_glyph, GTK_TYPE_WIDGET)
@@ -71,6 +72,58 @@ guint szfriends_gtk_found_glyphs(const SZFriendsGtkFound *found, SZFriendsGtkGly
         kinds[count++] = szfriends_gtk_route_glyph(SZFRIENDS_GTK_ROUTE_LOCAL, method);
     }
     return count;
+}
+
+const char *const szfriends_gtk_carried_classes[] = {"szfriends-carried-lan", "szfriends-carried-p2p_wifi",
+                                                     "szfriends-carried-bluetooth", "szfriends-carried-internet",
+                                                     "szfriends-carried-relay", NULL};
+
+guint szfriends_gtk_carried_glyphs(const SZFriendsGtkRoute *route, SZFriendsGtkCarried out[SZFRIENDS_GTK_CARRIED_MAX],
+                                   int *shield) {
+    static const struct { const char *name; SZFriendsGtkGlyphKind glyph; } methods[] = {
+        {"lan", SZFRIENDS_GTK_GLYPH_ROUTE_LAN}, {"p2p_wifi", SZFRIENDS_GTK_GLYPH_ROUTE_P2P_WIFI},
+        {"bluetooth", SZFRIENDS_GTK_GLYPH_ROUTE_BLUETOOTH}, {"internet", SZFRIENDS_GTK_GLYPH_ROUTE_INTERNET},
+        {"relay", SZFRIENDS_GTK_GLYPH_ROUTE_RELAY}};
+    guint count = 0;
+    *shield = -1;
+    if (!route || (route->kind != SZFRIENDS_GTK_ROUTE_LOCAL && route->kind != SZFRIENDS_GTK_ROUTE_ONLINE)) return 0;
+    gboolean vpn = route->vpn && (route->vpn->ours || route->vpn->theirs);
+    for (char **m = route->carried; m && *m && count < SZFRIENDS_GTK_CARRIED_MAX; m++) {
+        gsize i = 0;
+        while (i < G_N_ELEMENTS(methods) && g_strcmp0(*m, methods[i].name)) i++;
+        if (i == G_N_ELEMENTS(methods)) continue; /* a method this view has no icon for */
+        gboolean again = FALSE;
+        for (guint j = 0; j < count; j++) again |= out[j].glyph == methods[i].glyph;
+        if (again) continue;
+        if (vpn && *shield < 0 &&
+            (methods[i].glyph == SZFRIENDS_GTK_GLYPH_ROUTE_INTERNET || methods[i].glyph == SZFRIENDS_GTK_GLYPH_ROUTE_RELAY))
+            *shield = (int)count;
+        out[count].glyph = methods[i].glyph;
+        out[count].css_class = szfriends_gtk_carried_classes[i];
+        count++;
+    }
+    return count;
+}
+
+/* The VPN shield in the 12-unit route box, y down: the filled shield, and the larger outline knocked out of the icon
+ * under it so it reads over the globe (mac/SZFriendsIcons.m and the phone draw the same two paths). */
+static void shield_path(GskPathBuilder *builder, gboolean knock_out) {
+    if (knock_out) {
+        gsk_path_builder_move_to(builder, 9.3f, 5.25f);
+        gsk_path_builder_line_to(builder, 12.5f, 6.35f);
+        gsk_path_builder_line_to(builder, 12.5f, 8.9f);
+        gsk_path_builder_cubic_to(builder, 12.5f, 10.8f, 11.1f, 12.1f, 9.3f, 12.85f);
+        gsk_path_builder_cubic_to(builder, 7.5f, 12.1f, 6.1f, 10.8f, 6.1f, 8.9f);
+        gsk_path_builder_line_to(builder, 6.1f, 6.35f);
+    } else {
+        gsk_path_builder_move_to(builder, 9.3f, 6.2f);
+        gsk_path_builder_line_to(builder, 11.6f, 7);
+        gsk_path_builder_line_to(builder, 11.6f, 8.9f);
+        gsk_path_builder_cubic_to(builder, 11.6f, 10.3f, 10.6f, 11.3f, 9.3f, 11.9f);
+        gsk_path_builder_cubic_to(builder, 8, 11.3f, 7, 10.3f, 7, 8.9f);
+        gsk_path_builder_line_to(builder, 7, 7);
+    }
+    gsk_path_builder_close(builder);
 }
 
 /* The stroked outline of `kind` in its unit box; `width` is the stroke and `dots` up to two filled circles (x, y, r;
@@ -208,6 +261,16 @@ static void glyph_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
         gtk_snapshot_save(snapshot);
         gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT((w - units * scale) / 2, (h - units * scale) / 2));
         gtk_snapshot_scale(snapshot, scale, scale);
+        gboolean shield = glyph->shield && units == 12;
+        if (shield) {
+            /* Everything but the knock-out: the icon's strokes stop short of the shield, whatever is behind. */
+            GskPathBuilder *clip = gsk_path_builder_new();
+            gsk_path_builder_add_rect(clip, &GRAPHENE_RECT_INIT(-2, -2, units + 4, units + 4));
+            shield_path(clip, TRUE);
+            GskPath *clip_path = gsk_path_builder_free_to_path(clip);
+            gtk_snapshot_push_fill(snapshot, clip_path, GSK_FILL_RULE_EVEN_ODD);
+            gsk_path_unref(clip_path);
+        }
         GskStroke *stroke = gsk_stroke_new(width);
         gsk_stroke_set_line_cap(stroke, GSK_LINE_CAP_ROUND);
         gsk_stroke_set_line_join(stroke, GSK_LINE_JOIN_ROUND);
@@ -217,6 +280,14 @@ static void glyph_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
             GskPathBuilder *fill = gsk_path_builder_new();
             for (int i = 0; i < 2; i++)
                 if (dots[i][2] > 0) circle(fill, dots[i][0], dots[i][1], dots[i][2]);
+            GskPath *filled = gsk_path_builder_free_to_path(fill);
+            gtk_snapshot_append_fill(snapshot, filled, GSK_FILL_RULE_WINDING, &color);
+            gsk_path_unref(filled);
+        }
+        if (shield) {
+            gtk_snapshot_pop(snapshot);
+            GskPathBuilder *fill = gsk_path_builder_new();
+            shield_path(fill, FALSE);
             GskPath *filled = gsk_path_builder_free_to_path(fill);
             gtk_snapshot_append_fill(snapshot, filled, GSK_FILL_RULE_WINDING, &color);
             gsk_path_unref(filled);
@@ -280,4 +351,26 @@ void szfriends_gtk_glyph_set_size(GtkWidget *widget, int size) {
     if (size <= 0 || SZFRIENDS_GTK_GLYPH(widget)->size == size) return;
     SZFRIENDS_GTK_GLYPH(widget)->size = size;
     gtk_widget_queue_resize(widget);
+}
+
+void szfriends_gtk_glyph_set_shield(GtkWidget *widget, gboolean shield) {
+    g_return_if_fail(SZFRIENDS_GTK_IS_GLYPH(widget));
+    if (SZFRIENDS_GTK_GLYPH(widget)->shield == !!shield) return;
+    SZFRIENDS_GTK_GLYPH(widget)->shield = !!shield;
+    gtk_widget_queue_draw(widget);
+}
+
+gboolean szfriends_gtk_glyph_get_shield(GtkWidget *widget) {
+    return SZFRIENDS_GTK_IS_GLYPH(widget) && SZFRIENDS_GTK_GLYPH(widget)->shield;
+}
+
+void szfriends_gtk_glyph_show_carried(GtkWidget *glyph, const SZFriendsGtkCarried *carried, gboolean shield,
+                                      gboolean on) {
+    for (const char *const *c = szfriends_gtk_carried_classes; *c; c++)
+        if (!on || g_strcmp0(*c, carried->css_class)) gtk_widget_remove_css_class(glyph, *c);
+    if (on) {
+        gtk_widget_add_css_class(glyph, carried->css_class);
+        szfriends_gtk_glyph_set_kind(glyph, carried->glyph);
+    }
+    szfriends_gtk_glyph_set_shield(glyph, on && shield);
 }

@@ -1,6 +1,8 @@
 // The route and action glyphs Friends pages draw: the AppKit views' paths (mac/SZFriendsIcons.m), as the GTK
 // views draw them.
+import { useId } from "react";
 import type { Found, Route } from "./protocol";
+import { ROUTE_COLOR } from "./TransferProgress";
 
 type GlyphName =
   | "people"
@@ -129,16 +131,32 @@ const GLYPHS: Record<
   },
 };
 
+// The VPN shield (PROTOCOL.md § Shared objects, Route, carried and VPN), in the 12-unit route box: a small filled
+// shield at the lower right of the Internet or relay icon, its knock-out (a little larger) cut out of the icon's
+// strokes so it reads over the globe at 11 to 13 px. The same paths as mac/SZFriendsIcons.m and GTK's glyphs.
+const SHIELD =
+  "M9.3 6.2L11.6 7V8.9C11.6 10.3 10.6 11.3 9.3 11.9C8 11.3 7 10.3 7 8.9V7Z";
+const SHIELD_KNOCKOUT =
+  "M9.3 5.25L12.5 6.35V8.9C12.5 10.8 11.1 12.1 9.3 12.85C7.5 12.1 6.1 10.8 6.1 8.9V6.35Z";
+
 export function Glyph({
   name,
   size = 16,
   className,
+  color,
+  shield = false,
 }: {
   name: GlyphName;
   size?: number;
   className?: string;
+  /** the route's colour; currentColor otherwise */
+  color?: string;
+  /** the VPN shield at the lower right (route glyphs only) */
+  shield?: boolean;
 }) {
   const glyph = GLYPHS[name];
+  const mask = `szf-shield-${useId().replace(/:/g, "")}`;
+  const ink = "currentColor";
   return (
     <svg
       className={className ? `szf-glyph ${className}` : "szf-glyph"}
@@ -147,19 +165,30 @@ export function Glyph({
       viewBox={`0 0 ${glyph.box} ${glyph.box}`}
       aria-hidden="true"
       focusable="false"
+      style={color ? { color } : undefined}
+      data-shield={shield ? "" : undefined}
     >
-      <path
-        d={glyph.d}
-        fill={glyph.fill ? "currentColor" : "none"}
-        fillRule={glyph.fill ? "evenodd" : undefined}
-        stroke={glyph.fill ? "none" : "currentColor"}
-        strokeWidth={glyph.width}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {glyph.dots?.map(([cx, cy, r]) => (
-        <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill="currentColor" />
-      ))}
+      {shield && (
+        <mask id={mask} maskUnits="userSpaceOnUse" x="-1" y="-1" width={glyph.box + 2} height={glyph.box + 2}>
+          <rect x="-1" y="-1" width={glyph.box + 2} height={glyph.box + 2} fill="white" />
+          <path d={SHIELD_KNOCKOUT} fill="black" />
+        </mask>
+      )}
+      <g mask={shield ? `url(#${mask})` : undefined}>
+        <path
+          d={glyph.d}
+          fill={glyph.fill ? ink : "none"}
+          fillRule={glyph.fill ? "evenodd" : undefined}
+          stroke={glyph.fill ? "none" : ink}
+          strokeWidth={glyph.width}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {glyph.dots?.map(([cx, cy, r]) => (
+          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill={ink} />
+        ))}
+      </g>
+      {shield && <path className="szf-shield" d={SHIELD} fill={ink} />}
     </svg>
   );
 }
@@ -177,6 +206,50 @@ export function routeGlyph(route: Route | null | undefined): GlyphName | null {
     return route.method as GlyphName;
   return route.kind === "local" ? "lan" : "internet";
 }
+const ROUTE_GLYPHS: GlyphName[] = ["lan", "p2p_wifi", "bluetooth", "internet", "relay"];
+
+/** One route icon as drawn: its glyph, the route's colour when it carries data, the VPN shield. */
+export type RouteMark = { name: GlyphName; color?: string; shield?: boolean };
+
+/**
+ * The methods carrying data now (PROTOCOL.md § Shared objects, Route, carried and VPN), the session's first, each
+ * once; only on a live route, and only those this view draws.
+ */
+export function carriedMethods(route: Route | null | undefined): GlyphName[] {
+  if (!route || (route.kind !== "local" && route.kind !== "online")) return [];
+  const names: GlyphName[] = [];
+  for (const method of route.carried ?? [])
+    if (ROUTE_GLYPHS.includes(method as GlyphName) && !names.includes(method as GlyphName))
+      names.push(method as GlyphName);
+  return names;
+}
+
+/** Each carried method in its route colour, the first Internet or relay one with the shield when a VPN is on it. */
+export function carriedMarks(route: Route | null | undefined): RouteMark[] {
+  let shieldLeft = Boolean(route?.vpn && (route.vpn.ours || route.vpn.theirs));
+  return carriedMethods(route).map((name) => {
+    const shield = shieldLeft && (name === "internet" || name === "relay");
+    if (shield) shieldLeft = false;
+    return { name, color: ROUTE_COLOR[name], shield };
+  });
+}
+
+function Marks({ marks, size }: { marks: RouteMark[]; size: number }) {
+  return (
+    <>
+      {marks.map((mark) => (
+        <Glyph
+          key={mark.name}
+          name={mark.name}
+          size={size}
+          color={mark.color}
+          shield={mark.shield}
+        />
+      ))}
+    </>
+  );
+}
+
 export function RouteIcon({
   route,
   size = 12,
@@ -184,6 +257,20 @@ export function RouteIcon({
   route: Route | null | undefined;
   size?: number;
 }) {
+  // What carries data now, each in its colour, where the route's one icon stood.
+  const carried = carriedMarks(route);
+  if (carried.length)
+    return (
+      <span
+        className="szf-route szf-route-carried"
+        data-methods={carried.map((mark) => mark.name).join(" ")}
+        title={route?.label ?? undefined}
+        role="img"
+        aria-label={route?.label ?? undefined}
+      >
+        <Marks marks={carried} size={size} />
+      </span>
+    );
   const name = routeGlyph(route);
   if (!name) return null;
   return (
@@ -225,26 +312,46 @@ export function FoundLine({ found }: { found: Found | null | undefined }) {
  * What a friend's row in the Friends list draws under the time: the session's route icon, then each other way the
  * friend is seen nearby (`found`). Offline or still connecting while something sees them, the found icons alone:
  * a crossed circle beside them would contradict them. The tooltip gives the route's words and the found words.
+ * When the route says what carries data now (`carried`), those icons come first, each in its route's colour (the
+ * VPN shield on the Internet or relay one), then the found ways not already shown.
  */
 export function rowRouteIcons(
   route: Route | null | undefined,
   found: Found | null | undefined,
-): { names: GlyphName[]; dim: boolean; title: string | null } {
+): { names: GlyphName[]; marks: RouteMark[]; dim: boolean; title: string | null } {
   const seen = found?.label ? foundGlyphs(found) : [];
+  const shown = (marks: RouteMark[], dim: boolean, title: string | null) => ({
+    names: marks.map((mark) => mark.name),
+    marks,
+    dim,
+    title,
+  });
+  const carried = carriedMarks(route);
+  if (carried.length) {
+    const extra = seen.filter((name) => !carried.some((mark) => mark.name === name));
+    const words = [route?.label, extra.length ? found!.label : null].filter(
+      (part): part is string => Boolean(part),
+    );
+    return shown(
+      [...carried, ...extra.map((name) => ({ name }))],
+      false,
+      words.length ? words.join(" · ") : null,
+    );
+  }
   const live = route?.kind === "local" || route?.kind === "online";
   if (!live && seen.length)
-    return { names: seen, dim: false, title: found!.label };
+    return shown(seen.map((name) => ({ name })), false, found!.label);
   const primary = routeGlyph(route);
-  if (!primary) return { names: [], dim: false, title: null };
+  if (!primary) return shown([], false, null);
   const extra = live ? seen.filter((name) => name !== primary) : [];
   const words = [route?.label, extra.length ? found!.label : null].filter(
     (part): part is string => Boolean(part),
   );
-  return {
-    names: [primary, ...extra],
-    dim: !live,
-    title: words.length ? words.join(" · ") : null,
-  };
+  return shown(
+    [primary, ...extra].map((name) => ({ name })),
+    !live,
+    words.length ? words.join(" · ") : null,
+  );
 }
 export function RowRouteIcons({
   route,
@@ -253,7 +360,7 @@ export function RowRouteIcons({
   route: Route | null | undefined;
   found: Found | null | undefined;
 }) {
-  const { names, dim, title } = rowRouteIcons(route, found);
+  const { names, marks, dim, title } = rowRouteIcons(route, found);
   if (!names.length) return null;
   return (
     <span
@@ -263,9 +370,7 @@ export function RowRouteIcons({
       role="img"
       aria-label={title ?? undefined}
     >
-      {names.map((name) => (
-        <Glyph key={name} name={name} size={12} />
-      ))}
+      <Marks marks={marks} size={12} />
     </span>
   );
 }

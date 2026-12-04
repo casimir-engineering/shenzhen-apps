@@ -53,18 +53,32 @@ void szfriends_gtk_row_refresh(SZFriendsGtkRow *row) {
     gboolean seen = row->n_list_found && !look.waiting_pill && look.right == SZFRIENDS_GTK_ROW_RIGHT_TIME;
     gboolean found_only = seen && !live;
     gboolean route_shown = look.route_icon && !found_only;
+    /* The routes carrying data now, when the helper says them: one icon each in that route's colour, the one going
+     * through a VPN with its shield, in place of the route's one icon. */
+    gboolean carrying = route_shown && live && row->n_carried > 0;
+    for (guint i = 0; i < G_N_ELEMENTS(row->route_carried); i++) {
+        gboolean show = carrying && i < row->n_carried;
+        if (show) szfriends_gtk_glyph_show_carried(row->route_carried[i], &row->carried[i],
+                                                   (int)i == row->carried_shield, TRUE);
+        gtk_widget_set_visible(row->route_carried[i], show);
+    }
     guint extras = 0;
     for (guint i = 0; i < G_N_ELEMENTS(row->route_found); i++) {
-        gboolean show = i < row->n_list_found &&
-                        (found_only || (seen && route_shown && live && row->list_found[i] != route_glyph));
+        gboolean shown_already = !carrying && row->list_found[i] == route_glyph;
+        for (guint j = 0; carrying && j < row->n_carried; j++)
+            if (row->carried[j].glyph == row->list_found[i]) shown_already = TRUE;
+        gboolean show = i < row->n_list_found && (found_only || (seen && route_shown && live && !shown_already));
         if (show) szfriends_gtk_glyph_set_kind(row->route_found[i], row->list_found[i]);
+        /* Beside routes carrying data, a way it is only seen nearby is not in a route's colour, which says it carries. */
+        if (carrying) gtk_widget_add_css_class(row->route_found[i], "szfriends-found-quiet");
+        else gtk_widget_remove_css_class(row->route_found[i], "szfriends-found-quiet");
         gtk_widget_set_visible(row->route_found[i], show);
         extras += show;
     }
     gboolean any = route_shown || extras;
     /* The icon line keeps its height without an icon, so the time stays on the title's line in every row. */
     gtk_widget_set_visible(row->route_box, !look.waiting_pill);
-    gtk_widget_set_visible(row->route, route_shown || !any);
+    gtk_widget_set_visible(row->route, (route_shown && !carrying) || !any);
     gtk_widget_set_opacity(row->route_box, any ? 1 : 0);
     char *tip = found_only ? g_strdup(row->found_words)
                 : route_shown && extras ? g_strdup_printf("%s · %s", row->route_label, row->found_words)
@@ -157,6 +171,7 @@ void szfriends_gtk_row_set_list_row(GtkWidget *widget, const SZFriendsGtkListRow
     gtk_label_set_text(GTK_LABEL(row->time), list_row->time_label);
     gtk_label_set_text(GTK_LABEL(row->pill), list_row->waiting ? list_row->waiting->label : "");
     replace(&row->route_label, list_row->route.label);
+    row->n_carried = szfriends_gtk_carried_glyphs(&list_row->route, row->carried, &row->carried_shield);
     gtk_widget_set_tooltip_text(row->check, list_row->id_confirmed ? list_row->id_confirmed_label : NULL);
     szfriends_gtk_row_actions_apply(row->actions, list_row->actions, list_row->n_actions);
     szfriends_gtk_row_actions_set_inactive(row->actions, row->dimmed);
@@ -186,6 +201,7 @@ void szfriends_gtk_row_set_nearby_person(GtkWidget *widget, const SZFriendsGtkNe
     replace(&row->drop_label, NULL);
     replace(&row->drop_refusal, NULL);
     memset(&row->facts, 0, sizeof row->facts);
+    row->n_carried = 0;
     /* No marker column in Nearby: the avatar starts 8 px in, as AppKit draws it. */
     gtk_widget_set_size_request(row->lead, 8, -1);
     gtk_widget_set_visible(row->bar, FALSE);
@@ -327,6 +343,13 @@ static void build(SZFriendsGtkRow *row) {
     gtk_widget_set_can_target(row->route_box, TRUE); /* for its tooltip; a click still reaches the row */
     row->route = szfriends_gtk_glyph_new(SZFRIENDS_GTK_GLYPH_ROUTE_OFFLINE, 13);
     gtk_widget_add_css_class(row->route, "szfriends-route");
+    for (gsize i = 0; i < G_N_ELEMENTS(row->route_carried); i++) {
+        row->route_carried[i] = szfriends_gtk_glyph_new(SZFRIENDS_GTK_GLYPH_NONE, 13);
+        gtk_widget_add_css_class(row->route_carried[i], "szfriends-carried");
+        gtk_widget_set_visible(row->route_carried[i], FALSE);
+        gtk_box_append(GTK_BOX(row->route_box), row->route_carried[i]);
+    }
+    row->carried_shield = -1;
     gtk_box_append(GTK_BOX(row->route_box), row->route);
     for (gsize i = 0; i < G_N_ELEMENTS(row->route_found); i++) {
         row->route_found[i] = szfriends_gtk_glyph_new(SZFRIENDS_GTK_GLYPH_NONE, 13);
