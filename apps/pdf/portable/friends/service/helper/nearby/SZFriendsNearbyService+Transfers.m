@@ -8,6 +8,10 @@
 // a file) this makes them durable anyway, so the sender's window reopens.
 static const NSTimeInterval SZFriendsProgressFlushDelay = 0.5;
 
+// A new session confirms again the files that arrived from that friend this lately, at most this many.
+static const NSTimeInterval SZFriendsConfirmWindow = 30 * 24 * 3600;
+static const NSUInteger SZFriendsConfirmMax = 64;
+
 // ADR 0018 § 7: PING while this link carries a transfer, and close it when the friend's Mac owes something (PROGRESS,
 // the rest of a file, a HAVE for blocks sent) and nothing at all arrived for the silence limit. Called whenever a
 // flow on the link changes.
@@ -72,6 +76,42 @@ static void SZFriendsUpdateLiveness(SZFriendsPeerLink *link) {
         [link.channel sendFrame:[receiver resumeProgressFrame]];
     }
     SZFriendsUpdateLiveness(link);
+}
+
+// The ACK that says a file arrived goes once, and when the session drops at that moment nothing else tells their
+// device, which then shows the file as still sending for good. So each new session says it again for the files that
+// arrived lately; a sender that already knows ignores it, as a released one does.
+- (void)confirmReceivedOnLink:(SZFriendsPeerLink *)link {
+    NSString *conversationID = link.conversationID;
+    if (!link.live || link.closed || link.superseded || conversationID == nil) return;
+    NSData *device = link.channel.remoteIdentityKey;
+    NSTimeInterval since = [NSDate date].timeIntervalSince1970 - SZFriendsConfirmWindow;
+    uint8_t one = 1;
+    NSData *verified = [NSData dataWithBytes:&one length:1];
+    for (SZFriendsTransferRecord *record in
+         [self.services.transfers recentlyReceivedIncomingTransfersForConversation:conversationID since:since
+                                                                             limit:SZFriendsConfirmMax]) {
+        // To the device that offered it when this run knows which (ADR 0016), else to each of theirs.
+        NSData *from = self.offerDevices[record.transferID];
+        if (from != nil && ![from isEqualToData:device]) continue;
+        NSData *wire = SZFriendsLinkBytesFromHex(record.transferID);
+        if (wire == nil) continue;
+        NSDictionary *fields = @{@(SZFriendsFieldID) : wire, @(SZFriendsFieldVerified) : verified};
+        [link.channel sendFrame:[SZFriendsFrame frameWithType:SZFriendsFrameTypeAck fields:fields]];
+    }
+}
+
+- (void)link:(SZFriendsPeerLink *)link confirmedReceived:(NSString *)transferID {
+    SZFriendsTransferRecord *transfer = [self.services.transfers transferWithID:transferID];
+    if (link.conversationID == nil || !transfer.outgoing ||
+        ![transfer.conversationID isEqualToString:link.conversationID] ||
+        (transfer.state != SZFriendsTransferStateSending && transfer.state != SZFriendsTransferStateOffered)) {
+        return; // already settled, or not ours to settle
+    }
+    if (![self.services.transfers peerVerifiedTransfer:transferID fromConversation:link.conversationID error:NULL]) {
+        return;
+    }
+    [self stopTransfer:transferID]; // whatever link still held it
 }
 
 - (BOOL)refuseUnsolicitedOnLink:(SZFriendsPeerLink *)link transfer:(NSString *)transferID {

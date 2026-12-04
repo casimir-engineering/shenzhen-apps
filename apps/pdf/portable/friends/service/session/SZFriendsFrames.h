@@ -140,6 +140,10 @@ typedef NS_ENUM(uint8_t, SZFriendsFieldTag) {
     // ("Report.md"), while Name stays the archive's ("Report.zip") for a helper that does not know documents.
     SZFriendsFieldDocument = 54,      // UTF-8, the document's name
     SZFriendsFieldDocumentParts = 55, // 12 bytes: u32be comments, pictures and other files the archive holds
+    // ACK of a file this side received: u8 1, it arrived whole and checked. A new session sends it again for files
+    // that arrived lately, since the ACK that said so may have gone with the session before (ADR 0001, Corrections,
+    // Received files confirmed again). A helper that does not know it reads a plain ACK.
+    SZFriendsFieldVerified = 56,
 };
 
 // One decoded frame: its type and raw field values. Typed accessors return nil / NO for an absent or

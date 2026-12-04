@@ -197,6 +197,16 @@ header `friends/service/session/SZFriendsSession.h` holds the numbers.
   an ACK carrying the transfer's id, the same id as its OFFER. Expected ACKs that share an id are matched oldest
   first, and only within the session that sent the frames they acknowledge, so an ACK never settles an item another
   session or another friend sent.
+- **Received files confirmed again** (recorded 2026-12-04). The ACK that says a file arrived goes once, on the
+  session with the device that offered it. When that session drops right after the last block, or the check before
+  saving ends after it closed, nothing else tells the sender: the recipient sends no PROGRESS or WANT for a file it
+  holds, so the sender's card stayed on "still sending" for good. So on every new session with a friend (the one
+  carrying the conversation and those standing by with their other devices), the recipient sends the ACK again for
+  each file from them it received in the last 30 days, at most 64, newest first, with Verified (tag 56, one byte, 1):
+  to the device that offered it when the helper knows which, else on each session. A sender that receives an ACK it
+  was not waiting for, with Verified, for its own offer to that friend still Sending (or Offered, when the answer
+  was lost too) marks it Delivered and drops its snapshot; any other is ignored. Released helpers ignore the
+  unknown tag and the ACK alike (a Rust one settles a file it sent by blocks, as before), so nothing changes for them.
 - **Crossed requests.** When two people send each other a request before either answers, each side takes the
   other's request as the acceptance of its own: both become friends at once, and the request session runs the
   comparison-code exchange as for any first contact.

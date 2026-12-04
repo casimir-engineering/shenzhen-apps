@@ -79,7 +79,8 @@ impl State {
             FrameType::RequestById => return self.received_request_by_id_on(id, &frame),
             FrameType::Ack => {
                 if let (Some(wire), Some(conversation)) = (wire, self.conversation_of(id)) {
-                    self.acknowledged(id, &conversation, wire);
+                    let verified = frame.get(tag::VERIFIED) == Some(&[1][..]);
+                    self.acknowledged(id, &conversation, wire, verified);
                 }
                 return;
             }

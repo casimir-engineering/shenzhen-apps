@@ -18,6 +18,9 @@ use super::{hex, unhex, State};
 const BULK_DEPTH: usize = 4;
 /// When chunks pause, received bytes are made durable anyway this long after the first unreported one.
 const FLUSH_DELAY: Duration = Duration::from_millis(500);
+/// A new session confirms again the files that arrived from that friend this lately, at most this many.
+const CONFIRM_WINDOW: Duration = Duration::from_secs(30 * 24 * 3600);
+const CONFIRM_MAX: i64 = 64;
 
 pub struct Outgoing {
     pub sender: ChunkSender,
@@ -351,6 +354,24 @@ impl State {
             let Some(session) = self.sessions.map.get_mut(&id) else { return };
             session.channel.send_frame(&receiver.resume_progress_frame(), now);
             session.receivers.insert(record.transfer_id.clone(), receiver);
+        }
+        self.confirm_received(id, conversation);
+    }
+
+    /// On a new session: the files this friend sent that arrived here lately, acknowledged again with VERIFIED. The
+    /// ACK that said so goes once, and when the session drops at that moment nothing else tells their device, which
+    /// then shows the file as still sending for good. A sender that already knows ignores it, as a released one does.
+    fn confirm_received(&mut self, id: u64, conversation: &str) {
+        let since = unix_now() - CONFIRM_WINDOW.as_secs_f64();
+        let Ok(received) = self.store.recently_received_incoming(conversation, since, CONFIRM_MAX) else { return };
+        let device = self.sessions.map.get(&id).and_then(|s| s.channel.remote_identity().copied());
+        for record in received {
+            // To the device that offered it when this run knows which (ADR 0016), else to each of theirs.
+            if self.sessions.offer_devices.get(&record.transfer_id).is_some_and(|from| Some(*from) != device) {
+                continue;
+            }
+            let Some(wire) = unhex(&record.transfer_id) else { continue };
+            self.send_on(id, &id_frame(FrameType::Ack, &wire).with(tag::VERIFIED, [1]));
         }
     }
 

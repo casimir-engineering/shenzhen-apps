@@ -313,6 +313,11 @@ typedef NS_ENUM(NSInteger, SZFriendsReceivedSource) {
 - (NSUInteger)pendingIncomingOfferCountForConversation:(NSString *)conversationID;
 // Inbound transfers still Receiving: on every new session the recipient sends PROGRESS for each (ADR 0001).
 - (NSArray<SZFriendsTransferRecord *> *)unfinishedIncomingTransfersForConversation:(NSString *)conversationID;
+// Inbound transfers Received since `since` (Unix seconds), newest first, at most `limit`: a new session confirms them
+// again (ADR 0001, Corrections, Received files confirmed again).
+- (NSArray<SZFriendsTransferRecord *> *)recentlyReceivedIncomingTransfersForConversation:(NSString *)conversationID
+                                                                                   since:(NSTimeInterval)since
+                                                                                   limit:(NSUInteger)limit;
 
 // This person's answers. Accept checks that the file fits (DiskFull leaves the offer waiting) and, when automatic,
 // that the switch is still on and no key change is pending; Stale when the offer is no longer waiting.
@@ -340,7 +345,8 @@ typedef NS_ENUM(NSInteger, SZFriendsReceivedSource) {
                        error:(NSError **)error;
 - (BOOL)peerCancelledTransfer:(NSString *)transferID fromConversation:(NSString *)conversationID
                         error:(NSError **)error;
-// Their Mac verified our file: Delivered, and the outgoing snapshot is deleted.
+// Their Mac verified our file: Delivered, and the outgoing snapshot is deleted. From Offered too, when their device
+// confirms a file it holds on a later session and their answer was lost as well.
 - (BOOL)peerVerifiedTransfer:(NSString *)transferID fromConversation:(NSString *)conversationID
                        error:(NSError **)error;
 - (BOOL)setMeasuredBytesPerSecond:(double)bytesPerSecond forTransfer:(NSString *)transferID

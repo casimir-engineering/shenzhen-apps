@@ -86,6 +86,7 @@ static BOOL SZFriendsIsRequestAnswer(SZFriendsOutboxEntry *entry) {
 
 - (void)startStandbyLink:(SZFriendsPeerLink *)link {
     [self startTransfersOnLink:link];
+    [self confirmReceivedOnLink:link];
     [self deliverPendingOnLink:link];
 }
 
@@ -364,7 +365,14 @@ static BOOL SZFriendsIsRequestAnswer(SZFriendsOutboxEntry *entry) {
 - (void)handleAck:(SZFriendsFrame *)frame onLink:(SZFriendsPeerLink *)link {
     NSData *wire = [frame dataForTag:SZFriendsFieldID];
     NSString *token = wire ? [link takeAckForID:SZFriendsLinkHex(wire)] : nil;
-    if (token == nil) return; // late, or for something this link never sent: nothing to update
+    if (token == nil) {
+        // Late, or for something this link never sent: nothing to update, unless it says a file of ours arrived.
+        NSData *verified = [frame dataForTag:SZFriendsFieldVerified];
+        if (wire != nil && verified.length == 1 && ((const uint8_t *)verified.bytes)[0] == 1) {
+            [self link:link confirmedReceived:SZFriendsLinkHex(wire)];
+        }
+        return;
+    }
     if ([token hasPrefix:@"done:"]) {
         [self link:link transferAcknowledged:[token substringFromIndex:5]];
         return;

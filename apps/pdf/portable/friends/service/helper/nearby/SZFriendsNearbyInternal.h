@@ -459,6 +459,10 @@ void SZFriendsNearbyRecordEvent(SZFriendsStore *store, NSString *eventKind, NSSt
 @interface SZFriendsNearbyService (Transfers)
 // A link was adopted: one receiver per unfinished inbound transfer, each announcing its durable offset.
 - (void)startTransfersOnLink:(SZFriendsPeerLink *)link;
+// A new session: the files this friend sent that arrived here lately are acknowledged again with Verified.
+- (void)confirmReceivedOnLink:(SZFriendsPeerLink *)link;
+// Their device says a file of ours arrived (an ACK with Verified that this link did not wait for).
+- (void)link:(SZFriendsPeerLink *)link confirmedReceived:(NSString *)transferID;
 - (void)link:(SZFriendsPeerLink *)link receivedChunkFrame:(SZFriendsFrame *)frame;
 - (void)link:(SZFriendsPeerLink *)link receivedProgressFrame:(SZFriendsFrame *)frame;
 - (void)link:(SZFriendsPeerLink *)link receivedDoneFrame:(SZFriendsFrame *)frame;

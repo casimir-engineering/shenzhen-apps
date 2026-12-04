@@ -85,6 +85,14 @@ static NSError *SZFriendsTransferError(SZFriendsStoreError code, NSString *why) 
                      binds:@[ conversationID, @(SZFriendsTransferStateReceiving) ]];
 }
 
+- (NSArray<SZFriendsTransferRecord *> *)recentlyReceivedIncomingTransfersForConversation:(NSString *)conversationID
+                                                                                   since:(NSTimeInterval)since
+                                                                                   limit:(NSUInteger)limit {
+    return [self rowsWhere:@"WHERE conversation_id = ? AND outgoing = 0 AND state = ? AND updated_at >= ? "
+                            @"ORDER BY updated_at DESC LIMIT ?"
+                     binds:@[ conversationID, @(SZFriendsTransferStateReceived), @(since), @(limit) ]];
+}
+
 #pragma mark - Outgoing
 
 - (nullable SZFriendsTransferRecord *)stageOutgoingFileAtPath:(NSString *)path
@@ -462,6 +470,11 @@ static BOOL (^SZFriendsFrom(NSString *conversationID, int outgoing))(SZFriendsTr
 
 - (BOOL)peerVerifiedTransfer:(NSString *)transferID fromConversation:(NSString *)conversationID
                        error:(NSError **)error {
+    if ([self transferWithID:transferID].state == SZFriendsTransferStateOffered &&
+        ![self move:transferID event:SZFriendsTransferEventAccepted reason:nil dropFiles:NO
+                check:SZFriendsFrom(conversationID, 1) error:error]) {
+        return NO;
+    }
     return [self move:transferID event:SZFriendsTransferEventVerified reason:nil dropFiles:YES
                 check:SZFriendsFrom(conversationID, 1) error:error];
 }

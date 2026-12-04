@@ -67,6 +67,7 @@ const PROFILE: &[FieldRule] = &[
 const PRESENCE_SECRET: &[FieldRule] = &[ID, rule(tag::SECRET, 32, 32, REQUIRED)];
 const REQUEST: &[FieldRule] = &[ID, rule(tag::SENT_AT, 8, 8, REQUIRED), rule(tag::TEXT, 0, FRAME_TEXT_MAX, 0)];
 const ID_ONLY: &[FieldRule] = &[ID];
+const ACK: &[FieldRule] = &[ID, rule(tag::VERIFIED, 1, 1, BOOLEAN)];
 const ID_AND_REASON: &[FieldRule] = &[ID, rule(tag::REASON, 1, 1, 0)];
 const REQUEST_BY_ID: &[FieldRule] = &[
     rule(tag::FRIENDS_ID, 1, FRIENDS_ID_MAX, REQUIRED),
@@ -183,7 +184,8 @@ pub fn for_type(frame_type: FrameType) -> &'static [FieldRule] {
         Profile => PROFILE,
         PresenceSecret => PRESENCE_SECRET,
         Request => REQUEST,
-        Accept | Ack => ID_ONLY,
+        Accept => ID_ONLY,
+        Ack => ACK,
         Decline | Cancel => ID_AND_REASON,
         RequestById => REQUEST_BY_ID,
         CodeCommit => CODE_COMMIT,

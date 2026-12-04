@@ -33,6 +33,7 @@ static const SZFriendsFieldRule kRequest[] = {
     RULE(SZFriendsFieldText, 0, 32768, 0), // SZFriendsFrameTextMax
 };
 static const SZFriendsFieldRule kIDOnly[] = {ID_RULE};
+static const SZFriendsFieldRule kAck[] = {ID_RULE, RULE(SZFriendsFieldVerified, 1, 1, SZFriendsFieldRuleBoolean)};
 static const SZFriendsFieldRule kIDAndReason[] = {ID_RULE, RULE(SZFriendsFieldReason, 1, 1, 0)};
 static const SZFriendsFieldRule kRequestByID[] = {
     RULE(SZFriendsFieldFriendsID, 1, kFriendsIDMax, REQ),
@@ -168,7 +169,7 @@ BOOL SZFriendsFrameRulesForType(uint8_t type, SZFriendsFieldRules *rules) {
     case SZFriendsFrameTypeCodeNonce:
     case SZFriendsFrameTypeCodeReveal: *rules = RULES(kCodeNonce); return YES;
     case SZFriendsFrameTypeMessage: *rules = RULES(kMessage); return YES;
-    case SZFriendsFrameTypeAck: *rules = RULES(kIDOnly); return YES;
+    case SZFriendsFrameTypeAck: *rules = RULES(kAck); return YES;
     case SZFriendsFrameTypeOffer: *rules = RULES(kOffer); return YES;
     case SZFriendsFrameTypeOfferReply: *rules = RULES(kOfferReply); return YES;
     case SZFriendsFrameTypeCancel: *rules = RULES(kIDAndReason); return YES;

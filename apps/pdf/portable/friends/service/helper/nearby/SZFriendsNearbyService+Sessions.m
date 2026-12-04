@@ -371,6 +371,7 @@
     // Resume and route migration are one mechanism: the new session announces every unfinished download's durable
     // offset and the sender continues from there (ADR 0001 § Resume and route migration).
     [self startTransfersOnLink:link];
+    [self confirmReceivedOnLink:link];
     [self deliverPendingOnLink:link];
     [self startAgainOnLink:link]; // files asked for again (+Again)
     [self onlineRoutesChanged];

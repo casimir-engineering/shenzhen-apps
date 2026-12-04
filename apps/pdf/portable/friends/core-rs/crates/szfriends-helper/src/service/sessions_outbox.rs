@@ -119,17 +119,21 @@ impl State {
         self.send_on(id, &Frame::new(FrameType::Ack).with(tag::ID, wire.to_vec()));
     }
 
-    /// The ACK for something this session sent.
-    pub(in crate::service) fn acknowledged(&mut self, id: u64, conversation: &str, wire: String) {
+    /// The ACK for something this session sent. `verified`: it says a file of ours arrived (VERIFIED).
+    pub(in crate::service) fn acknowledged(&mut self, id: u64, conversation: &str, wire: String, verified: bool) {
+        use szfriends_core::store::TransferState::{Offered, Sending};
         let Some(session) = self.sessions.map.get_mut(&id) else { return };
         let Some(token) = session.expecting.remove(&wire) else {
-            // The ACK of a file received by blocks, on a later session than the one that carried its last block.
-            let by_blocks = self.store.transfer(&wire).ok().flatten().is_some_and(|r| {
-                r.outgoing
-                    && r.state == szfriends_core::store::TransferState::Sending
-                    && r.conversation_id == conversation
-            }) && self.store.sender_tree_path(&wire).exists();
-            if by_blocks {
+            // The ACK of a file received by blocks, on a later session than the one that carried its last block; or
+            // one their device sends again on a new session for a file of ours it holds, however it came (VERIFIED).
+            let record = self.store.transfer(&wire).ok().flatten();
+            let ours = record.filter(|r| r.outgoing && r.conversation_id == conversation);
+            let settles = ours.is_some_and(|r| match r.state {
+                Sending => verified || self.store.sender_tree_path(&wire).exists(),
+                Offered => verified,
+                _ => false,
+            });
+            if settles {
                 self.transfer_acknowledged(id, &wire, conversation);
             }
             return;

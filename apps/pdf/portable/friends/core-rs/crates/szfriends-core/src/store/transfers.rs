@@ -235,6 +235,22 @@ impl Store {
         )
     }
 
+    /// The files this friend sent that arrived here (Received) since `since`, Unix seconds, newest first, at most
+    /// `limit`: what a new session with them confirms again (ADR 0001, Corrections, Received files confirmed again).
+    pub fn recently_received_incoming(
+        &self,
+        conversation_id: &str,
+        since: f64,
+        limit: i64,
+    ) -> Result<Vec<TransferRecord>> {
+        rows(
+            &self.conn,
+            "WHERE conversation_id = ?1 AND outgoing = 0 AND state = ?2 AND updated_at >= ?3 \
+             ORDER BY updated_at DESC LIMIT ?4",
+            &[&conversation_id, &(TransferState::Received as i64), &since, &limit],
+        )
+    }
+
     /// Binds a file to an immutable snapshot in `outgoing/` before offering it, and records the transfer as Queued.
     pub fn stage_outgoing_file(
         &mut self,
@@ -437,6 +453,11 @@ impl Store {
     pub fn peer_verified_transfer(&mut self, transfer_id: &str, conversation_id: &str) -> Result<()> {
         let staged = self.write(|conn| {
             let record = owned(conn, transfer_id, conversation_id, true)?;
+            // Their device confirms a file it holds on a later session, and their answer was lost as well: it was
+            // accepted, then delivered.
+            if record.state == TransferState::Offered {
+                apply_event(conn, transfer_id, TransferEvent::Accepted, None)?;
+            }
             apply_event(conn, transfer_id, TransferEvent::Verified, None)?;
             Ok(record.staged_path)
         })?;
