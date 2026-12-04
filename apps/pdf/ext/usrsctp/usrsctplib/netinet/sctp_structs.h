@@ -329,6 +329,11 @@ struct sctp_bbr {
 	uint64_t ack_epoch_us;     /* start of the current acknowledgement-aggregation epoch */
 	uint64_t ack_epoch_acked;  /* bytes acknowledged since then */
 	uint32_t extra_acked[2];   /* most acknowledged beyond the estimate in one epoch, two windows of 5 rounds */
+	uint64_t lost;             /* bytes marked lost, by fast retransmit or T3 */
+	uint64_t lt_bw;            /* the long-term (policed) delivery rate, the estimate while lt_use_bw */
+	uint64_t lt_last_delivered; /* the long-term sampling interval's start */
+	uint64_t lt_last_lost;
+	uint64_t lt_last_stamp_us;
 	/* What the chunks acknowledged by this SACK say, consumed once per SACK. */
 	uint64_t rs_prior_delivered;
 	uint64_t rs_prior_us;
@@ -359,6 +364,9 @@ struct sctp_bbr {
 	uint8_t  has_seen_rtt;
 	uint8_t  extra_acked_win_rtts;
 	uint8_t  extra_acked_win_idx;
+	uint8_t  lt_rtt_cnt;       /* round trips in the long-term interval, or since the policed rate is in use */
+	uint8_t  lt_is_sampling;
+	uint8_t  lt_use_bw;
 };
 
 struct sctp_nets {

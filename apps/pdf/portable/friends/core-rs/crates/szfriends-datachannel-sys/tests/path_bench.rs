@@ -27,6 +27,10 @@ struct Path {
     bytes_per_second: f64,
     /// Answers (SACKs) held and let go together on this period, as Wi-Fi aggregates frames; zero for none.
     ack_burst: Duration,
+    /// A policer on the data's way, after the bottleneck: a token bucket of this many bytes per second, holding at
+    /// most `police_burst` bytes, that drops what finds it empty; zero for none.
+    police: f64,
+    police_burst: f64,
 }
 
 /// One direction of the shaper: packets leave in order, each after the one-way delay and its turn at the bottleneck.
@@ -35,6 +39,9 @@ struct Lane {
     free_at: Instant,
     /// Each packet's wait in the bottleneck's queue, in milliseconds.
     waits: Vec<f32>,
+    /// The policer's bucket and when it was last filled.
+    tokens: f64,
+    filled_at: Instant,
 }
 
 /// A UDP shaper in front of `target`: what reaches its port goes on to `target` from a socket per source, and what
@@ -98,6 +105,17 @@ impl Shaper {
             }
             lane.waits.push(lane.free_at.saturating_duration_since(now).as_secs_f32() * 1e3);
             lane.free_at = lane.free_at.max(now) + Duration::from_secs_f64(bytes.len() as f64 / path.bytes_per_second);
+            if direction == 0 && path.police > 0.0 {
+                // The policer sees the packet as it leaves the bottleneck.
+                let at = lane.free_at;
+                lane.tokens = (lane.tokens + at.saturating_duration_since(lane.filled_at).as_secs_f64() * path.police)
+                    .min(path.police_burst);
+                lane.filled_at = lane.filled_at.max(at);
+                if lane.tokens < bytes.len() as f64 {
+                    return;
+                }
+                lane.tokens -= bytes.len() as f64;
+            }
             let mut at = lane.free_at + path.one_way;
             if direction == 1 && !path.ack_burst.is_zero() {
                 let (since, period) = ((at - epoch).as_nanos(), path.ack_burst.as_nanos());
@@ -154,7 +172,13 @@ impl Shaper {
 
 impl Lane {
     fn new() -> Self {
-        Self { queue: VecDeque::new(), free_at: Instant::now(), waits: Vec::new() }
+        Self {
+            queue: VecDeque::new(),
+            free_at: Instant::now(),
+            waits: Vec::new(),
+            tokens: f64::INFINITY,
+            filled_at: Instant::now(),
+        }
     }
 }
 
@@ -189,7 +213,12 @@ fn run(path: Path, seconds: f64, cc: u8) -> String {
     // The helpers' settings: the stack's 1 MiB buffers and max burst, only the congestion control chosen.
     // PATH_BENCH_BUFFER_KIB sets both SCTP buffers instead, to tell a buffer limit from the congestion control's.
     let buffer = std::env::var("PATH_BENCH_BUFFER_KIB").ok().and_then(|v| v.parse::<u32>().ok()).map(|k| k * 1024);
-    set_sctp_settings(SctpSettings { receive_buffer: buffer, send_buffer: buffer, congestion_control: Some(cc), max_burst: None });
+    set_sctp_settings(SctpSettings {
+        receive_buffer: buffer,
+        send_buffer: buffer,
+        congestion_control: Some(cc),
+        max_burst: None,
+    });
     let high_water = 1 << 20; // szfriends-online's HIGH_WATER
     let mut offerer = Peer::new("offerer", false);
     let mut answerer = Peer::new("answerer", false);
@@ -209,18 +238,25 @@ fn run(path: Path, seconds: f64, cc: u8) -> String {
     let started = Instant::now();
     let mut received = 0usize;
     let mut at_half = None;
+    // The longest spell in which nothing arrived: a stall.
+    let (mut last_arrival, mut longest_gap) = (Instant::now(), Duration::ZERO);
     while started.elapsed().as_secs_f64() < seconds {
         let channel = offerer.channel.as_ref().expect("open");
         while channel.buffered_amount() <= high_water {
             channel.send(&message).expect("send");
         }
         pump_once(&mut offerer, &mut answerer, &shapers);
+        if !answerer.received.is_empty() {
+            longest_gap = longest_gap.max(last_arrival.elapsed());
+            last_arrival = Instant::now();
+        }
         received += answerer.received.len();
         answerer.received.clear();
         if at_half.is_none() && started.elapsed().as_secs_f64() >= seconds / 2.0 {
             at_half = Some(received);
         }
     }
+    longest_gap = longest_gap.max(last_arrival.elapsed());
     let rate = received as f64 / seconds;
     // The second half alone: the rate once past start-up.
     let steady = (received - at_half.unwrap_or(0)) as f64 / (seconds / 2.0);
@@ -234,14 +270,15 @@ fn run(path: Path, seconds: f64, cc: u8) -> String {
     format!(
         "{{\"path\":\"{}\",\"rtt_ms\":{},\"loss\":{},\"bottleneck_mb_s\":{:.3},\"cc\":\"{name}\",\"seconds\":{seconds},\
 \"mb_s\":{:.3},\"steady_mb_s\":{:.3},\"share\":{:.2},\"queue_ms_mean\":{wait_mean:.1},\"queue_ms_p95\":{wait_p95:.1},\
-\"packets\":{packets}}}",
+\"packets\":{packets},\"longest_gap_s\":{:.1}}}",
         path.name,
         path.one_way.as_millis() * 2,
         path.loss,
         path.bytes_per_second / 1e6,
         rate / 1e6,
         steady / 1e6,
-        rate / path.bytes_per_second
+        rate / path.bytes_per_second,
+        longest_gap.as_secs_f64()
     )
 }
 
@@ -253,13 +290,48 @@ fn data_channel_over_delayed_and_lossy_paths() {
     // LAN-like path: 2 ms at 100 Mbit/s, clean.
     // A Wi-Fi-like one: the LAN with answers let go in 20 ms bursts.
     let mut paths = vec![
-        Path { name: "lan2", one_way: ms(1), loss: 0.0, bytes_per_second: 12.5e6, ack_burst: Duration::ZERO },
-        Path { name: "wifi", one_way: ms(1), loss: 0.0, bytes_per_second: 12.5e6, ack_burst: ms(20) },
+        Path {
+            name: "lan2",
+            one_way: ms(1),
+            loss: 0.0,
+            bytes_per_second: 12.5e6,
+            ack_burst: Duration::ZERO,
+            police: 0.0,
+            police_burst: 0.0,
+        },
+        Path {
+            name: "wifi",
+            one_way: ms(1),
+            loss: 0.0,
+            bytes_per_second: 12.5e6,
+            ack_burst: ms(20),
+            police: 0.0,
+            police_burst: 0.0,
+        },
+        // The owner's phone and Mac through his VPN (Dec 2026): 150 ms, some loss, and a policer that lets a burst of
+        // a megabyte through at the link's rate, then holds the flow to 0.9 MB/s, dropping the rest.
+        Path {
+            name: "vpn-policed",
+            one_way: ms(75),
+            loss: 0.01,
+            bytes_per_second: 12.5e6,
+            ack_burst: Duration::ZERO,
+            police: 0.9e6,
+            police_burst: 1e6,
+        },
     ];
     for (rtt, rtt_name) in [(50, "rtt50"), (150, "rtt150"), (300, "rtt300")] {
         for (loss, loss_name) in [(0.0, ""), (0.01, "-loss1"), (0.03, "-loss3")] {
             let name: &'static str = Box::leak(format!("{rtt_name}{loss_name}").into_boxed_str());
-            paths.push(Path { name, one_way: ms(rtt / 2), loss, bytes_per_second: 1.875e6, ack_burst: Duration::ZERO });
+            paths.push(Path {
+                name,
+                one_way: ms(rtt / 2),
+                loss,
+                bytes_per_second: 1.875e6,
+                ack_burst: Duration::ZERO,
+                police: 0.0,
+                police_burst: 0.0,
+            });
         }
     }
     let wanted = std::env::var("PATH_BENCH_CASES").unwrap_or_default();
