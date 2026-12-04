@@ -217,6 +217,24 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
                                                             who, why]];
         return NO;
     }
+    // An Android phone dials its own lane (as the holder after 3 s of a slow serve, as the puller at once) at a 15 ms
+    // interval; one this Mac dials runs at 30 ms, 20 to 57 KB/s instead of 85 to 98 (+PhoneDials). So the Mac waits
+    // for the phone's, as it does for a session, and dials only if none came.
+    SZFriendsDialPlan *probe = [[SZFriendsDialPlan alloc] init];
+    probe.purpose = SZFriendsLinkPurposeOwnDevice;
+    probe.ownDeviceHex = hex;
+    if ([self bluetoothPeerDialsItself:probe]) {
+        if (head.ownLaneWantedAt <= 0 || now - head.ownLaneWantedAt > 3 * SZFriendsBluetoothDialDeferToPhone) {
+            head.ownLaneWantedAt = now;
+        }
+        if (now - head.ownLaneWantedAt < SZFriendsBluetoothDialDeferToPhone) {
+            [self traceOwnLaneWanted:who
+                                line:[NSString stringWithFormat:@"lane wanted on Bluetooth for %@ (%@): waiting %.0f s "
+                                                                @"for the phone to dial it",
+                                                                who, why, SZFriendsBluetoothDialDeferToPhone]];
+            return NO;
+        }
+    }
     head.ownLaneDialedAt = now;
     uint64_t serial = SZFriendsTakeLaneSerial();
     NSData *token = nil;

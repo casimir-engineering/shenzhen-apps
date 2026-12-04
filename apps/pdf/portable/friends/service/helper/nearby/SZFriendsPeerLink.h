@@ -156,6 +156,8 @@ NSData *_Nullable SZFriendsLinkBytesFromHex(NSString *_Nullable hex); // nil unl
 // it on Bluetooth (monotonic seconds, 0 for never); on such a lane this side dialed, when a pull or a serve last used it.
 @property(nonatomic, strong, nullable) SZFriendsLaneGroup *ownLanes;
 @property(nonatomic) double ownLaneDialedAt;
+// When this side first wanted a Bluetooth lane of it that it leaves to an Android phone to dial (+OwnLanes).
+@property(nonatomic) double ownLaneWantedAt;
 @property(nonatomic) double ownLaneUsedAt;
 // A friend's group: the lanes this side dialed for a pull (+OwnLanes closes them once no copy uses them).
 @property(nonatomic, strong, nullable) NSMutableIndexSet *pullLaneSerials;
