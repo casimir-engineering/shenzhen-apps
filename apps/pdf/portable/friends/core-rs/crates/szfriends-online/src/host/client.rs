@@ -21,6 +21,8 @@ use crate::b64;
 /// The host pings every 25 s; so does the client, and a pong missing for 15 s means the connection is gone.
 const PING_INTERVAL: f64 = 25.0;
 const PONG_TIMEOUT: f64 = 15.0;
+/// After a network change, a connection that does not answer a ping within this is taken as gone with the old network.
+const NETWORK_PROBE_TIMEOUT: f64 = 3.0;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) const RESERVES_PER_CONNECTION: u32 = 20;
 
@@ -192,12 +194,20 @@ impl HostClient {
         self.begin_round();
     }
 
-    /// A network change: reconnect at once if waiting to retry.
+    /// A network change: reconnect at once if waiting to retry; a connection that is up may have left with the old
+    /// network (a socket on a Wi-Fi that went away can stay silent until the next ping), so it is pinged now and
+    /// replaced if no pong comes back soon.
     pub fn network_changed(&mut self) {
-        if self.running && self.retry_at.is_finite() {
+        if !self.running {
+            return;
+        }
+        if self.retry_at.is_finite() {
             self.attempt = 0;
             self.retry_at = f64::INFINITY;
             self.begin_round();
+        } else if let Some(socket) = &self.socket {
+            socket.ping();
+            self.pong_due = self.pong_due.min(self.now() + NETWORK_PROBE_TIMEOUT);
         }
     }
 

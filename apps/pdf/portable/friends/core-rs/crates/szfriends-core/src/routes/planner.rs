@@ -196,6 +196,9 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
     let peer_has = |bit: u32| peer.is_some_and(|p| p.has(bit));
     let peer_lacks = |bit: u32| peer.is_some_and(|p| !p.has(bit));
     let same = same_network(local, peer);
+    // A device that says it is on cellular with neither Wi-Fi nor a cable is on no LAN: a LAN sighting of it is stale.
+    let off_lan = |s: &Status| s.has(flag::CELLULAR) && !s.has(flag::WIFI) && !s.has(flag::ETHERNET);
+    let lan_possible = !off_lan(local) && !peer.is_some_and(off_lan);
     let lan_vpn_block = || {
         let keeps_off = |s: &Status| {
             let vpn = s.vpn();
@@ -215,7 +218,7 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
     let mut feasible = Vec::new();
     for route in ROUTES {
         let (candidate, why) = match route {
-            RouteMethod::Lan => (sighted(route) || same == Some(true), lan_vpn_block()),
+            RouteMethod::Lan => ((sighted(route) || same == Some(true)) && lan_possible, lan_vpn_block()),
             RouteMethod::PeerToPeerWifi => {
                 let allowed = local.has(flag::DIRECT_WIFI) && peer_has(flag::DIRECT_WIFI);
                 (sighted(route), if allowed { lan_vpn_block() } else { Some(Blocked::DirectWifiRule) })

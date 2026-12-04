@@ -279,6 +279,19 @@ impl State {
         self.changed();
     }
 
+    /// The network moved under a phone (its platform status said so; phones get no network events): the LAN's
+    /// discovery starts again on the new network and what it saw on the old one is lost. Bluetooth does not ride
+    /// the network and keeps its links.
+    pub fn restart_lan_after_network_move(&mut self) {
+        let started = self.nearby.started.contains(&Method::Network);
+        for adapter in self.nearby.adapters.iter_mut().filter(|a| started && a.method() == Method::Network) {
+            adapter.stop();
+            adapter.start();
+        }
+        self.schedule_reconsider();
+        self.changed();
+    }
+
     /// One adapter event, on the service's thread.
     pub fn nearby_event(&mut self, event: Event) {
         if self.nearby.shut_down {

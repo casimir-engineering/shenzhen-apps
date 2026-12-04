@@ -148,6 +148,12 @@ static BOOL Has(SZFriendsStatus *_Nullable status, SZFriendsStatusFlags flag) {
     return status != nil && (status.flags & flag) != 0;
 }
 
+// A device that says it is on cellular with neither Wi-Fi nor a cable is on no LAN: a LAN sighting of it is stale.
+static BOOL OffLAN(SZFriendsStatus *_Nullable status) {
+    return Has(status, SZFriendsStatusCellular) && !Has(status, SZFriendsStatusWiFi) &&
+        !Has(status, SZFriendsStatusEthernet);
+}
+
 // Whether `route` is a candidate, and why it is blocked (None when it is not).
 static BOOL Candidate(SZFriendsPlanInputs *in, NSInteger same, SZFriendsRouteMethod route, SZFriendsPlanBlock *block) {
     SZFriendsStatus *local = in.local, *peer = in.peer;
@@ -155,6 +161,7 @@ static BOOL Candidate(SZFriendsPlanInputs *in, NSInteger same, SZFriendsRouteMet
     switch (route) {
     case SZFriendsRouteMethodLAN:
         if (!Sighted(in, route) && same != 1) return NO;
+        if (OffLAN(local) || OffLAN(peer)) return NO;
         *block = LANBlock(local, peer);
         return YES;
     case SZFriendsRouteMethodPeerToPeerWiFi:

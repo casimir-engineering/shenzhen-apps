@@ -22,6 +22,7 @@ impl State {
     /// Reads this device's status when due; a change of any field is an input change for every pair.
     pub(super) fn gather_local_status(&mut self, now: Instant) {
         let routes = &self.routes;
+        let first = routes.gathered_at.is_none();
         if routes.network_dirty || routes.gathered_at.is_none_or(|at| now.duration_since(at) >= GATHER_EVERY) {
             self.routes.gathered_at = Some(now);
             self.routes.network_dirty = false;
@@ -68,10 +69,22 @@ impl State {
             ..Status::default()
         };
         let network_moved = platform.network != self.routes.network
-            || (status.flags ^ self.routes.local.flags) & (flag::WIFI | flag::ETHERNET | flag::CELLULAR) != 0;
+            || (status.flags ^ self.routes.local.flags) & (flag::WIFI | flag::ETHERNET | flag::CELLULAR) != 0
+            || status.vpn != self.routes.local.vpn
+            || status.vpn_interfaces != self.routes.local.vpn_interfaces;
         if status != self.routes.local || network_moved {
             if network_moved {
                 self.routes.network_generation += 1;
+            }
+            // A phone gets no network events (a desktop's come from the system): this status is how it learns its
+            // network moved, and it does what a desktop does then. The Friends host connection is checked at once
+            // and the online driver gathers again, so the Internet route comes back within seconds.
+            if network_moved && PHONE && !first {
+                crate::log!("this phone's network changed: checking the Friends host and gathering again");
+                if let Some(online) = &self.online {
+                    online.network_changed();
+                }
+                self.restart_lan_after_network_move();
             }
             self.routes.local = status;
             self.routes.network = platform.network;
