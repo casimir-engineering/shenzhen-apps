@@ -89,6 +89,10 @@ pub struct SignalingSession {
     certificate: Option<[u8; 96]>,
     /// This side's Friends ID attestation, sent beside its certificate.
     pub local_attestation: Option<Vec<u8>>,
+    /// IK: the QUIC versions this side takes online (the Hello's `QUIC`, Friends protocol 3); 0 sends none.
+    pub local_quic: u8,
+    /// IK: the peer's, from its Hello (0 from a helper without QUIC online, which sends no such field).
+    pub remote_quic: u8,
     pub remote_identity: Option<[u8; 32]>,
     pub remote_static: Option<[u8; 32]>,
     pub remote_attestation: Option<Vec<u8>>,
@@ -132,6 +136,8 @@ impl SignalingSession {
             request_token: None,
             certificate: identity.map(Identity::static_certificate),
             local_attestation: None,
+            local_quic: 0,
+            remote_quic: 0,
             remote_identity: None,
             remote_static: None,
             remote_attestation: None,
@@ -201,6 +207,9 @@ impl SignalingSession {
             if let Some(token) = token {
                 item.fields.insert(tag::TOKEN, token.to_vec());
             }
+            if self.local_quic != 0 {
+                item.fields.insert(tag::QUIC, vec![self.local_quic]);
+            }
         }
         item
     }
@@ -237,6 +246,7 @@ impl SignalingSession {
             self.remote_identity = Some(identity);
             self.remote_static = remote;
             self.remote_attestation = hello.data(tag::ATTESTATION).map(<[u8]>::to_vec);
+            self.remote_quic = hello.byte(tag::QUIC);
         }
         Ok(items)
     }

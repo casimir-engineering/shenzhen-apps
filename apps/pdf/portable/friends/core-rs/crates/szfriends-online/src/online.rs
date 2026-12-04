@@ -50,6 +50,16 @@ pub struct OnlineConfig {
     pub membership: Option<crate::host::reservation::Membership>,
     /// Whether the ID from before joining a profile is still to be released (`host::release`).
     pub release_owed: Option<crate::host::release::ReleaseOwed>,
+    /// QUIC paths toward friends whose helper takes them (Friends protocol 3); off without the `quic` feature.
+    pub quic: QuicSide,
+}
+
+/// Friends protocol 3 online (ADR 0028 § 2): whether this side offers QUIC paths, and whether it is a phone, which is
+/// the QUIC client toward a computer (its network changes; a client moves with its connection, a server cannot).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QuicSide {
+    pub enabled: bool,
+    pub phone: bool,
 }
 
 impl std::fmt::Debug for OnlineConfig {
@@ -72,6 +82,13 @@ pub enum OnlineEvent {
     Stream {
         friend: [u8; 32],
         stream: ChannelStream,
+        route: Route,
+        initiator: bool,
+    },
+    /// The same over a QUIC path (Friends protocol 3); never without the `quic` feature.
+    QuicStream {
+        friend: [u8; 32],
+        stream: crate::QuicStream,
         route: Route,
         initiator: bool,
     },
@@ -283,6 +300,7 @@ impl World {
         let transport = if config.loopback_only { TransportConfig::loopback() } else { TransportConfig::default() };
         let mut driver = Driver::new(config.identity.clone(), transport, config.loopback_only, config.friends, sink);
         driver.context.direct_blocked = config.direct_blocked;
+        driver.context.quic = QuicSide { enabled: config.quic.enabled && cfg!(feature = "quic"), ..config.quic };
         driver.context.log_path = config.technique_log;
         let host_inbox = Mutex::new(inbox.clone());
         let host_sink: crate::host::HostSink = Arc::new(move |input| {

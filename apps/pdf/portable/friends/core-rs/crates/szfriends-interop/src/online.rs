@@ -110,6 +110,7 @@ pub(crate) fn start(state: &mut State, command: &Value, input: Sender<Input>) ->
         host_roots: None,
         membership: None,
         release_owed: None,
+        quic: Default::default(),
     };
     let (online, events) = Online::start(config);
     std::thread::spawn(move || {
@@ -189,6 +190,8 @@ pub(crate) fn serve_link(state: &mut State, command: &Value) -> Value {
 pub(crate) fn event(state: &mut State, event: OnlineEvent) {
     match event {
         OnlineEvent::Available(available) => state.emit(json!({ "event": "online", "available": available })),
+        // QUIC online is off here (protocol 2, as the Objective-C helper): never sent.
+        OnlineEvent::QuicStream { .. } => {}
         OnlineEvent::Stream { friend, stream, route, initiator } => {
             let known = state.online.as_ref().and_then(|p| p.directory.lock().unwrap().friends.get(&friend).cloned());
             let Some(known) = known else {

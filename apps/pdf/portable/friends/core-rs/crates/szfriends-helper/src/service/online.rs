@@ -183,6 +183,12 @@ impl OnlineRoutes {
             host_roots,
             membership: Some(Arc::new(move || person.lock().unwrap_or_else(|e| e.into_inner()).membership.clone())),
             release_owed: Some(Arc::new(move || owed.lock().unwrap_or_else(|e| e.into_inner()).release_owed)),
+            quic: szfriends_online::QuicSide {
+                enabled: crate::nearby::quic::enabled(test_home),
+                // A test home plays a phone with SZFRIENDS_TEST_QUIC_PHONE=1 (the QUIC client toward a computer).
+                phone: cfg!(any(target_os = "android", target_os = "ios"))
+                    || (test_home && std::env::var_os("SZFRIENDS_TEST_QUIC_PHONE").is_some_and(|v| v == "1")),
+            },
         };
         let (online, events) = Online::start(config);
         std::thread::Builder::new()
@@ -402,8 +408,14 @@ impl State {
                 }
             }
             OnlineEvent::Stream { friend, stream, route, initiator } => {
-                self.online_stream(friend, stream, route, initiator)
+                self.online_stream(friend, LinkStream::Online(stream), route, initiator)
             }
+            #[cfg(feature = "quic")]
+            OnlineEvent::QuicStream { friend, stream, route, initiator } => {
+                self.online_stream(friend, LinkStream::Quic(stream), route, initiator)
+            }
+            #[cfg(not(feature = "quic"))]
+            OnlineEvent::QuicStream { stream, .. } => match stream {},
             OnlineEvent::Reserved(id, attestation) => self.friends_id_reserved(&id, attestation),
             OnlineEvent::DirectTry { friend, trying, direct } => self.routes_direct_try(friend, trying, direct),
             OnlineEvent::PreJoinReleased(released) => self.pre_join_released(released),
@@ -438,7 +450,7 @@ impl State {
     fn online_stream(
         &mut self,
         friend: [u8; 32],
-        stream: szfriends_online::transport::ChannelStream,
+        stream: LinkStream,
         route: szfriends_online::transport::Route,
         initiator: bool,
     ) {
@@ -475,7 +487,14 @@ impl State {
                 });
                 SecureChannel::responder(ChannelIdentity::new(&self.identity), None, policy)
             }
-            (true, None) => return stream.writer.close(),
+            (true, None) => {
+                return match stream {
+                    LinkStream::Online(stream) => stream.writer.close(),
+                    #[cfg(feature = "quic")]
+                    LinkStream::Quic(stream) => stream.split().1.finish(std::time::Duration::ZERO),
+                    _ => {}
+                }
+            }
         };
         self.trace_online_stream(&friend, route.method(), initiator);
         let own = self.is_own_device(&friend);
@@ -491,7 +510,7 @@ impl State {
         };
         let conversation = self.store.person_with_identity_key(&friend).ok().flatten().map(|p| p.conversation_id);
         let id = self.reserve_session_id();
-        if self.adopt_session_id(id, channel, LinkStream::Online(stream), meta).is_some() && initiator {
+        if self.adopt_session_id(id, channel, stream, meta).is_some() && initiator {
             if let Some(session) = self.sessions.map.get_mut(&id) {
                 session.conversation = conversation;
             }

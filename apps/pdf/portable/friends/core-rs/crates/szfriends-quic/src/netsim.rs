@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 use quinn::udp::{EcnCodepoint, RecvMeta, Transmit};
 use quinn::{AsyncUdpSocket, UdpPoller};
 
+pub use crate::PathKind;
+
 /// What happens to one datagram.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
@@ -33,10 +35,11 @@ pub enum Verdict {
 pub trait Shaper: Send + Sync + 'static {
     /// Whether anything is shaped now; when not, datagrams take the socket's own path.
     fn active(&self) -> bool;
-    /// One datagram of `len` bytes to `peer` (`outgoing`) or from it.
-    fn datagram(&self, peer: SocketAddr, outgoing: bool, len: usize) -> Verdict;
+    /// One datagram of `len` bytes to `peer` (`outgoing`) or from it, on a socket of `path` (an online path's own
+    /// kind; `None` on a LAN socket, whose kind follows the peer's address).
+    fn datagram(&self, peer: SocketAddr, path: Option<PathKind>, outgoing: bool, len: usize) -> Verdict;
     /// `bytes` went to or came from `peer` untouched while nothing was shaped (the tool's byte counts).
-    fn passed(&self, peer: SocketAddr, outgoing: bool, bytes: usize);
+    fn passed(&self, peer: SocketAddr, path: Option<PathKind>, outgoing: bool, bytes: usize);
 }
 
 static SHAPER: OnceLock<Arc<dyn Shaper>> = OnceLock::new();
@@ -51,9 +54,9 @@ fn shaper() -> Option<&'static Arc<dyn Shaper>> {
 }
 
 /// Counts what passed untouched.
-fn passed(peer: SocketAddr, outgoing: bool, bytes: usize) {
+fn passed(peer: SocketAddr, path: Option<PathKind>, outgoing: bool, bytes: usize) {
     if let Some(shaper) = SHAPER.get() {
-        shaper.passed(peer, outgoing, bytes);
+        shaper.passed(peer, path, outgoing, bytes);
     }
 }
 
@@ -106,6 +109,7 @@ struct Arrivals {
 /// A UDP socket whose datagrams the shaper judges.
 pub(crate) struct Shaped {
     inner: Arc<dyn AsyncUdpSocket>,
+    path: Option<PathKind>,
     line: Arc<Line>,
     line_started: AtomicBool,
     arrivals: Mutex<Arrivals>,
@@ -118,10 +122,12 @@ impl fmt::Debug for Shaped {
     }
 }
 
-/// `inner` behind the shaper.
-pub(crate) fn wrap(inner: Arc<dyn AsyncUdpSocket>) -> Arc<dyn AsyncUdpSocket> {
+/// `inner` behind the shaper; `path`: the kind of an online path's socket (its datagrams are that kind whatever the
+/// peer's address, as a loopback test's Internet and relay paths are).
+pub(crate) fn wrap(inner: Arc<dyn AsyncUdpSocket>, path: Option<PathKind>) -> Arc<dyn AsyncUdpSocket> {
     Arc::new(Shaped {
         inner,
+        path,
         line: Arc::default(),
         line_started: AtomicBool::new(false),
         arrivals: Mutex::default(),
@@ -171,7 +177,7 @@ impl Shaped {
             for (buf, meta) in bufs.iter().zip(meta.iter()).take(count) {
                 let stride = meta.stride.max(1);
                 for datagram in buf[..meta.len.min(buf.len())].chunks(stride) {
-                    let at = match shaper.datagram(meta.addr, false, datagram.len()) {
+                    let at = match shaper.datagram(meta.addr, self.path, false, datagram.len()) {
                         Verdict::Drop => continue,
                         Verdict::Pass => now,
                         Verdict::At(at) => at,
@@ -229,12 +235,15 @@ impl AsyncUdpSocket for Shaped {
     fn try_send(&self, transmit: &Transmit) -> io::Result<()> {
         let Some(shaper) = shaper() else {
             self.inner.try_send(transmit)?;
-            passed(transmit.destination, true, transmit.contents.len());
+            passed(transmit.destination, self.path, true, transmit.contents.len());
             return Ok(());
         };
         let size = transmit.segment_size.unwrap_or(transmit.contents.len()).max(1);
-        let verdicts: Vec<Verdict> =
-            transmit.contents.chunks(size).map(|d| shaper.datagram(transmit.destination, true, d.len())).collect();
+        let verdicts: Vec<Verdict> = transmit
+            .contents
+            .chunks(size)
+            .map(|d| shaper.datagram(transmit.destination, self.path, true, d.len()))
+            .collect();
         if verdicts.iter().all(|v| *v == Verdict::Pass) {
             return self.inner.try_send(transmit);
         }
@@ -263,7 +272,7 @@ impl AsyncUdpSocket for Shaped {
                 drop(arrivals);
                 let received = self.inner.poll_recv(cx, bufs, meta);
                 if let Poll::Ready(Ok(count)) = &received {
-                    meta.iter().take(*count).for_each(|m| passed(m.addr, false, m.len));
+                    meta.iter().take(*count).for_each(|m| passed(m.addr, self.path, false, m.len));
                 }
                 return received;
             }

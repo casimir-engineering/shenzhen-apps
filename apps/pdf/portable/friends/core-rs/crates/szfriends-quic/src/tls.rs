@@ -1,7 +1,8 @@
 //! TLS for a pipe (ADR 0028 § 2, "Identity stays above"): each helper run makes one self-signed Ed25519 certificate,
 //! no WebPKI roots are loaded and no name is checked. On a LAN the peer's certificate is taken as it comes, as TCP has
-//! none; the Noise session above authenticates the friend. Online (stage 2b) the dialler pins the SHA-256 fingerprint
-//! the authenticated signalling carried, so nobody else can take the connection.
+//! none; the Noise session above authenticates the friend. Online (stage 2b) both sides pin the SHA-256 fingerprint
+//! the authenticated signalling carried: the client the server's certificate, the server the client's (which the
+//! client presents), so nobody else can take either end of the connection.
 
 use std::sync::Arc;
 
@@ -181,14 +182,78 @@ impl ServerCertVerifier for PeerCertificate {
     }
 }
 
-pub(crate) fn client_crypto(pin: Option<Fingerprint>) -> Result<rustls::ClientConfig, Error> {
+/// `own`: this run's certificate, presented to an online server that pins it; `None` presents none (a LAN).
+pub(crate) fn client_crypto(pin: Option<Fingerprint>, own: Option<&Identity>) -> Result<rustls::ClientConfig, Error> {
     let provider = provider();
     let verifier = PeerCertificate { pin, algorithms: provider.signature_verification_algorithms };
-    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+    let builder = rustls::ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(verifier))
-        .with_no_client_auth();
+        .with_custom_certificate_verifier(Arc::new(verifier));
+    let mut config = match own {
+        Some(identity) => builder.with_client_auth_cert(vec![identity.certificate.clone()], identity.key())?,
+        None => builder.with_no_client_auth(),
+    };
+    config.alpn_protocols = vec![ALPN.to_vec()];
+    Ok(config)
+}
+
+/// Online: only a client presenting the certificate whose fingerprint is pinned, its handshake signature checked
+/// against that certificate's key.
+#[derive(Debug)]
+struct PinnedClient {
+    pin: Fingerprint,
+    algorithms: WebPkiSupportedAlgorithms,
+}
+
+impl rustls::server::danger::ClientCertVerifier for PinnedClient {
+    fn root_hint_subjects(&self) -> &[rustls::DistinguishedName] {
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _now: UnixTime,
+    ) -> Result<rustls::server::danger::ClientCertVerified, Error> {
+        if fingerprint(end_entity) != self.pin {
+            return Err(Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure));
+        }
+        Ok(rustls::server::danger::ClientCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        Err(Error::PeerIncompatible(rustls::PeerIncompatible::Tls12NotOffered))
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.algorithms.supported_schemes()
+    }
+}
+
+/// An online server's: this run's certificate, and only the client whose certificate the signalling pinned.
+pub(crate) fn server_crypto_pinned(identity: &Identity, client: Fingerprint) -> Result<rustls::ServerConfig, Error> {
+    let provider = provider();
+    let verifier = PinnedClient { pin: client, algorithms: provider.signature_verification_algorithms };
+    let mut config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_client_cert_verifier(Arc::new(verifier))
+        .with_single_cert(vec![identity.certificate.clone()], identity.key())?;
     config.alpn_protocols = vec![ALPN.to_vec()];
     Ok(config)
 }

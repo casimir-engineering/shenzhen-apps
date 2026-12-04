@@ -101,6 +101,9 @@ impl World {
                 DriverEvent::Stream { friend, stream, route, initiator } => {
                     OnlineEvent::Stream { friend, stream, route, initiator }
                 }
+                DriverEvent::QuicStream { friend, stream, route, initiator } => {
+                    OnlineEvent::QuicStream { friend, stream, route, initiator }
+                }
                 DriverEvent::ReachChanged(friend) => OnlineEvent::ReachChanged(friend),
                 DriverEvent::DirectTry { friend, trying, direct } => OnlineEvent::DirectTry { friend, trying, direct },
                 DriverEvent::AttemptEnded { friend, entry, .. } => OnlineEvent::AttemptEnded { friend, entry },

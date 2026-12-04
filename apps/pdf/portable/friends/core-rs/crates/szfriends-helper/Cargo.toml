@@ -30,8 +30,8 @@ testing = ["szfriends-helper-sys/testing"]
 bluetooth = ["dep:bluer", "dep:tokio", "dep:futures", "dep:dbus"]
 # Friends protocol 3 on LAN and direct Wi-Fi (ADR 0028 § 2): QUIC beside TCP, advertised as `q=` in the DNS-SD entry
 # and dialled first when a peer advertises it. On in the desktop helper and the phone builds; without it the helper is
-# a protocol 2 helper on TCP alone.
-quic = ["dep:szfriends-quic"]
+# a protocol 2 helper on TCP alone. With `online`, QUIC online too (stage 2b): hole punched, and over TURN.
+quic = ["dep:szfriends-quic", "szfriends-online?/quic"]
 # Test builds only, never a default nor in a release: network conditions set at run time (rate, delay, jitter, loss,
 # blocks per route kind, Wi-Fi dropped, Android's real cellular) through a control port on 127.0.0.1 (`src/netsim/`,
 # tools/netsim). A helper built with it logs `netsim compiled in` at every start.

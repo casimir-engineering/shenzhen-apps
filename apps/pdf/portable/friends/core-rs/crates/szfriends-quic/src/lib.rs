@@ -8,12 +8,15 @@
 //!
 //! - [`listen`]: one UDP socket taking connections, each handed over as a [`QuicStream`] once its peer opened the
 //!   session's stream; handshakes in progress are capped.
-//! - [`connect`]: dials an address and opens the stream; on a LAN with any certificate, online (stage 2b) with the
-//!   fingerprint the authenticated signalling carried ([`Fingerprint`]).
+//! - [`connect`]: dials an address and opens the stream, on a LAN with any certificate.
+//! - [`online::OnlinePath`]: online (stage 2b), one socket per path toward a friend carrying the STUN, punches and
+//!   TURN that open the way and the connection itself, both ends pinned to the fingerprints the authenticated
+//!   signalling carried.
 
 mod config;
 #[cfg(feature = "netsim")]
 pub mod netsim;
+pub mod online;
 mod stream;
 mod tls;
 
@@ -35,6 +38,13 @@ const PENDING_MAX: usize = 16;
 /// The name a client asks for; nobody checks it.
 const SERVER_NAME: &str = "szf";
 
+/// What an online path carries, for the network-conditions tool of test builds (its datagrams are that kind's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathKind {
+    Internet,
+    Relay,
+}
+
 /// The runtime's handle, this run's certificate, and the sockets dials go out of (one per address family and scope).
 struct Shared {
     handle: tokio::runtime::Handle,
@@ -51,7 +61,7 @@ fn other(error: impl std::fmt::Display) -> io::Error {
 }
 
 fn client_config(pin: Option<Fingerprint>) -> io::Result<quinn::ClientConfig> {
-    let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls::client_crypto(pin).map_err(other)?);
+    let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls::client_crypto(pin, None).map_err(other)?);
     let mut config = quinn::ClientConfig::new(Arc::new(crypto.map_err(other)?));
     config.transport_config(config::transport(0));
     Ok(config)
@@ -108,7 +118,7 @@ fn endpoint(shared: &Shared, address: SocketAddr, server: Option<quinn::ServerCo
     {
         use quinn::Runtime;
         let runtime = Arc::new(quinn::TokioRuntime);
-        let socket = netsim::wrap(runtime.wrap_udp_socket(socket)?);
+        let socket = netsim::wrap(runtime.wrap_udp_socket(socket)?, None);
         quinn::Endpoint::new_with_abstract_socket(quinn::EndpointConfig::default(), server, socket, runtime)
     }
     #[cfg(not(feature = "netsim"))]

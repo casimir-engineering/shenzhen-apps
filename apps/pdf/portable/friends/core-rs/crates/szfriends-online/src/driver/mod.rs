@@ -11,25 +11,30 @@
 pub mod attempt;
 mod attempt_conn;
 mod attempt_nat;
-mod direct;
+#[cfg(feature = "quic")]
+mod attempt_quic;
+#[cfg(not(feature = "quic"))]
+#[path = "attempt_quic_off.rs"]
+mod attempt_quic;
+mod attempt_sid;
 pub mod context;
+mod direct;
+mod events;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use szfriends_datachannel_sys::Event;
 use szfriends_identity::Identity;
 use szfriends_wire::route::{rank, RouteMethod};
 use szfriends_wire::types::Pattern;
 
 pub use attempt::Attempt;
 pub use context::{Context, DirectBlocked, Friends, OnlineFriend, Sink};
+pub use events::{Ctx, DriverEvent, Input, Output, SignalHost};
 
-use crate::nat::classifier::Classification;
-use crate::nat::prober::ProberEvent;
 use crate::order::{attempt_worth_starting, EndReason};
 use crate::signal::{ReplayCache, SignalingSession};
-use crate::transport::{ChannelStream, RelayCredentials, Role, Route, TransportConfig};
+use crate::transport::{RelayCredentials, Role, TransportConfig};
 
 /// An offer whose sid gets no answer within this is given up: a friend who is not online stays silent.
 pub const ANSWER_TIMEOUT: f64 = 15.0;
@@ -41,76 +46,6 @@ pub const CONNECTIONS_MAX: usize = 250;
 /// How often the selected pair under an open stream is read again.
 pub const ROUTE_INTERVAL: f64 = 2.0;
 const REPLAY_CAPACITY: usize = 4096;
-
-/// What comes back to the online thread from the stack's, the prober's and the classifier's threads.
-#[derive(Debug)]
-pub enum Input {
-    Connection(u64, Event),
-    StreamClosed(u64),
-    Prober(u64, ProberEvent),
-    Classified(String, Option<Classification>),
-}
-
-/// The host's connection setup as attempts use it (`SZFriendsOnlineSignalChannel`); the host client implements it, and
-/// the NAT emulator's peer passes the same over a socket pair.
-pub trait SignalHost {
-    /// `sig_open` to a rendezvous key; the answer comes back as [`Driver::sid_opened`].
-    fn open(&mut self, attempt: u64, rdv_key: [u8; 32], payload: Vec<u8>);
-    /// One payload; `false` once the sid ended or for the 65th.
-    fn send(&mut self, sid: &str, payload: &[u8]) -> bool;
-    fn close(&mut self, sid: &str);
-    /// Relay credentials for this sid; the answer comes back as [`Driver::relay_credentials`].
-    fn request_relay(&mut self, attempt: u64, sid: &str);
-}
-
-/// What the driver tells its owner.
-#[derive(Debug)]
-pub enum Output {
-    /// A connected path: a new ADR 0001 session with this friend; the offerer's side is the initiator.
-    Stream {
-        attempt: u64,
-        friend: [u8; 32],
-        stream: ChannelStream,
-        route: Route,
-        initiator: bool,
-    },
-    Ended(u64),
-}
-
-/// What a call into an attempt can reach.
-pub struct Ctx<'a> {
-    pub context: &'a mut Context,
-    pub host: &'a mut dyn SignalHost,
-    pub out: &'a mut Vec<Output>,
-}
-
-impl std::fmt::Debug for Ctx<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Ctx").field("outputs", &self.out.len()).finish()
-    }
-}
-
-/// What the helper hears from the driver.
-#[derive(Debug)]
-pub enum DriverEvent {
-    Stream {
-        friend: [u8; 32],
-        stream: ChannelStream,
-        route: Route,
-        initiator: bool,
-    },
-    /// An attempt started or ended.
-    ReachChanged([u8; 32]),
-    /// Whether a direct try toward this friend runs now (ADR 0027: the planner's try state for the Internet), and when
-    /// one ends whether direct carries the stream.
-    DirectTry { friend: [u8; 32], trying: bool, direct: bool },
-    /// An attempt ended; its technique log entry.
-    AttemptEnded {
-        friend: [u8; 32],
-        role: Role,
-        entry: crate::order::LogEntry,
-    },
-}
 
 pub struct Driver {
     pub context: Context,
@@ -202,6 +137,12 @@ impl Driver {
                 self.backoff_until.remove(&friend);
                 self.backoff_wait.remove(&friend);
                 self.events.push(DriverEvent::Stream { friend, stream, route, initiator });
+                self.nearby_routes_changed(host);
+            }
+            Output::QuicStream { friend, stream, route, initiator, .. } => {
+                self.backoff_until.remove(&friend);
+                self.backoff_wait.remove(&friend);
+                self.events.push(DriverEvent::QuicStream { friend, stream, route, initiator });
                 self.nearby_routes_changed(host);
             }
             Output::Ended(id) => {
@@ -419,6 +360,12 @@ impl Driver {
                 }
             }
             Input::Prober(attempt, event) => self.with_attempt(attempt, host, |a, ctx| a.prober_event(ctx, event)),
+            #[cfg(feature = "quic")]
+            Input::Quic(id, input) => {
+                if let Some(&(attempt, _)) = self.context.connections.get(&id) {
+                    self.with_attempt(attempt, host, |a, ctx| a.quic_input(ctx, id, input));
+                }
+            }
             Input::Classified(network, result) => {
                 if self.context.classified(&network, result) {
                     let ids: Vec<u64> = self.attempts.keys().copied().collect();

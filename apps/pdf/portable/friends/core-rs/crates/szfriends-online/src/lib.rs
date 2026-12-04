@@ -26,7 +26,17 @@ pub mod links;
 pub mod nat;
 pub mod online;
 pub mod order;
+#[cfg(feature = "quic")]
+pub mod quic;
 pub mod signal;
 pub mod transport;
 
-pub use online::{NatFacts, Online, OnlineConfig, OnlineEvent};
+/// A session's stream over a QUIC path (ADR 0028 § 2); uninhabited without the `quic` feature, so a match on the
+/// events carrying one compiles either way.
+#[cfg(feature = "quic")]
+pub use szfriends_quic::QuicStream;
+#[cfg(not(feature = "quic"))]
+#[derive(Debug)]
+pub enum QuicStream {}
+
+pub use online::{NatFacts, Online, OnlineConfig, OnlineEvent, QuicSide};

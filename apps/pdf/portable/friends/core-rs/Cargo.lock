@@ -1548,6 +1548,7 @@ dependencies = [
  "szfriends-crypto",
  "szfriends-datachannel-sys",
  "szfriends-identity",
+ "szfriends-quic",
  "szfriends-wire",
  "zeroize",
 ]

@@ -6,7 +6,13 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Friends protocol 3 online (ADR 0028 § 2, stage 2b): QUIC paths beside the data channels, hole punched on their own
+# socket, and QUIC over TURN for the relay. The helper's `quic` feature turns it on.
+quic = ["dep:szfriends-quic"]
+
 [dependencies]
+szfriends-quic = { path = "../szfriends-quic", optional = true }
 szfriends-wire.workspace = true
 szfriends-crypto.workspace = true
 szfriends-identity.workspace = true

@@ -91,6 +91,7 @@ fn main() {
         host_roots: None,
         membership: None,
         release_owed: None,
+        quic: Default::default(),
     };
     let (online, events) = Online::start(config);
     let payload = [&[1u8][..], &link_id, &secret].concat();

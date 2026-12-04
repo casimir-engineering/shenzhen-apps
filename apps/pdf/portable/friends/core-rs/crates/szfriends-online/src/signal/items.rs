@@ -32,6 +32,12 @@ pub enum ItemType {
     LinkNonce = 9,
     LinkChallenge = 10,
     LinkProof = 11,
+    /// Friends protocol 3 (ADR 0028 § 2): the offerer's QUIC path (its connection number, kind, certificate
+    /// fingerprint and candidates), sent only to a peer whose Hello carried `QUIC`; again with the update flag when
+    /// its candidates changed under a live connection (a network change).
+    QuicOffer = 12,
+    /// The answerer's side of the same path, or its new candidates.
+    QuicAnswer = 13,
 }
 
 impl ItemType {
@@ -48,6 +54,8 @@ impl ItemType {
             9 => Self::LinkNonce,
             10 => Self::LinkChallenge,
             11 => Self::LinkProof,
+            12 => Self::QuicOffer,
+            13 => Self::QuicAnswer,
             _ => return None,
         })
     }
@@ -64,6 +72,7 @@ impl ItemType {
             Self::End => &[tag::REASON],
             Self::LinkNonce | Self::LinkChallenge => &[tag::NONCE],
             Self::LinkProof => &[tag::PROOF],
+            Self::QuicOffer | Self::QuicAnswer => &[tag::CONNECTION, tag::KIND, tag::FINGERPRINT, tag::ENDPOINTS],
         }
     }
 }
@@ -88,7 +97,33 @@ pub mod tag {
     pub const REASON: u8 = 16;
     pub const NONCE: u8 = 17;
     pub const PROOF: u8 = 18;
+    /// Hello: the QUIC versions this side takes online, as bits ([`super::quic_versions`]).
+    pub const QUIC: u8 = 19;
+    /// QuicOffer, QuicAnswer: candidates, each `technique:u8 length:u8` then `host:port` in ASCII (an IPv6 host in
+    /// brackets), at most [`super::ENDPOINTS_MAX`] of them.
+    pub const ENDPOINTS: u8 = 20;
+    /// QuicOffer, QuicAnswer: [`super::quic_flags`].
+    pub const QUIC_FLAGS: u8 = 21;
 }
+
+/// The Hello's `QUIC` bits.
+pub mod quic_versions {
+    /// QUIC v1 (RFC 9000) with ALPN `szf/1`.
+    pub const V1: u8 = 1;
+}
+
+/// QuicOffer's and QuicAnswer's flags.
+pub mod quic_flags {
+    /// The sender is a phone: it is the QUIC client when the other side is not (QUIC v1 lets only a client move).
+    pub const PHONE: u8 = 1;
+    /// New candidates for a live path (the sender's network changed): punch toward them again.
+    pub const UPDATE: u8 = 2;
+}
+
+/// Candidates one QuicOffer or QuicAnswer carries at most.
+pub const ENDPOINTS_MAX: usize = 32;
+/// The ENDPOINTS field's bound: [`ENDPOINTS_MAX`] entries of an IPv6 host and port.
+pub const ENDPOINTS_FIELD_MAX: usize = ENDPOINTS_MAX * 50;
 
 /// ADR 0011 § NAT class, as the signalling carries it.
 pub mod nat_class {
@@ -107,7 +142,9 @@ pub mod end_reason {
 /// The lengths a known field may have; `None` for a tag this build does not know.
 fn field_length(tag: u8) -> Option<(usize, usize)> {
     Some(match tag {
-        tag::CONNECTION | tag::KIND | tag::TECHNIQUE | tag::NAT_CLASS | tag::REASON => (1, 1),
+        tag::CONNECTION | tag::KIND | tag::TECHNIQUE | tag::NAT_CLASS | tag::REASON | tag::QUIC | tag::QUIC_FLAGS => {
+            (1, 1)
+        }
         tag::NAT_STEP | tag::MINOR_MIN | tag::MINOR_MAX => (2, 2),
         tag::TIME => (8, 8),
         tag::TOKEN => (16, 16),
@@ -117,12 +154,46 @@ fn field_length(tag: u8) -> Option<(usize, usize)> {
         tag::CANDIDATE => (1, CANDIDATE_MAX),
         tag::ATTESTATION => (1, ATTESTATION_MAX),
         tag::FRAME => (1, FRAME_MAX),
+        tag::ENDPOINTS => (2, ENDPOINTS_FIELD_MAX),
         _ => return None,
     })
 }
 
+/// The ENDPOINTS field's entries, `(technique, "host:port")`; `None` unless the field is exactly such entries, each
+/// of printable ASCII, at most [`ENDPOINTS_MAX`].
+pub fn endpoints(value: &[u8]) -> Option<Vec<(u8, &str)>> {
+    let (mut out, mut at) = (Vec::new(), 0);
+    while at < value.len() {
+        if value.len() - at < 2 || out.len() == ENDPOINTS_MAX {
+            return None;
+        }
+        let (technique, length) = (value[at], usize::from(value[at + 1]));
+        let text = value.get(at + 2..at + 2 + length).filter(|t| !t.is_empty())?;
+        if text.iter().any(|b| !(0x21..=0x7e).contains(b)) {
+            return None;
+        }
+        out.push((technique, std::str::from_utf8(text).ok()?));
+        at += 2 + length;
+    }
+    Some(out)
+}
+
+/// The ENDPOINTS field for these candidates (those past [`ENDPOINTS_MAX`] are left out).
+pub fn encode_endpoints(endpoints: &[(u8, String)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (technique, text) in endpoints.iter().take(ENDPOINTS_MAX) {
+        out.push(*technique);
+        out.push(text.len().min(255) as u8);
+        out.extend_from_slice(&text.as_bytes()[..text.len().min(255)]);
+    }
+    out
+}
+
 /// SDP is UTF-8 without NUL; a candidate line printable ASCII, so it can never smuggle a second SDP line.
 fn text_valid(tag: u8, value: &[u8]) -> bool {
+    if tag == tag::ENDPOINTS {
+        return endpoints(value).is_some();
+    }
     if tag != tag::SDP && tag != tag::CANDIDATE {
         return true;
     }
@@ -194,6 +265,31 @@ impl Item {
 
     pub fn end(reason: u8) -> Self {
         Self::new(ItemType::End, [(tag::REASON, vec![reason])])
+    }
+
+    /// A QuicOffer (`offer`) or QuicAnswer: connection number, kind (direct or relay), this run's QUIC certificate
+    /// fingerprint, candidates as `(technique, "host:port")`, and [`quic_flags`].
+    pub fn quic(
+        offer: bool,
+        connection: u8,
+        kind: u8,
+        fingerprint: &[u8; 32],
+        endpoints: &[(u8, String)],
+        flags: u8,
+    ) -> Self {
+        let mut item = Self::new(
+            if offer { ItemType::QuicOffer } else { ItemType::QuicAnswer },
+            [
+                (tag::CONNECTION, vec![connection]),
+                (tag::KIND, vec![kind]),
+                (tag::FINGERPRINT, fingerprint.to_vec()),
+                (tag::ENDPOINTS, encode_endpoints(endpoints)),
+            ],
+        );
+        if flags != 0 {
+            item.fields.insert(tag::QUIC_FLAGS, vec![flags]);
+        }
+        item
     }
 
     pub fn data(&self, tag: u8) -> Option<&[u8]> {

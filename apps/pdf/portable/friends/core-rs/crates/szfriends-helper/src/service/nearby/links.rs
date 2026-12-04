@@ -426,6 +426,14 @@ impl State {
         };
         let (new_route, new_key) = initiator_key(self, id);
         let (old_route, old_key) = initiator_key(self, current);
+        let quic = |link: u64| self.sessions.map[&link].meta.transport == Some("QUIC");
+        if new_route == old_route
+            && matches!(new_route, RouteMethod::Internet | RouteMethod::Relay)
+            && quic(id) != quic(current)
+        {
+            // At equal rank online, a QUIC path wins over a data channel (ADR 0028 § 2); both ends see the same pair.
+            return Some(quic(id));
+        }
         if new_route == old_route && new_key == old_key {
             // One side dialed twice on one class: that initiator keeps the one carrying traffic.
             return self.sessions.map[&id].channel.is_initiator().then_some(false);
