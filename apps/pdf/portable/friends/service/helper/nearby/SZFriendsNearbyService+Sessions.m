@@ -76,7 +76,8 @@
     channel.onEstablished = ^{ [weakSelf linkWentLive:link]; };
     channel.onFrame = ^(SZFriendsFrame *frame) { [weakSelf link:link receivedFrame:frame]; };
     channel.onBytes = ^{ [weakSelf pullBytesFromLink:link]; };
-    channel.onFrameQueued = ^(SZFriendsFrame *frame) { [weakSelf link:link meterFrame:frame]; };
+    channel.onFrameQueued = ^(SZFriendsFrame *frame) { [weakSelf link:link meterFrame:frame outgoing:YES]; };
+    channel.onStatus = ^(NSData *status) { [weakSelf link:link receivedStatus:status]; }; // ADR 0027 (+Routes)
     channel.onClose = ^(NSError *error) { [weakSelf link:link closedWithError:error]; };
     if (link.purpose == SZFriendsLinkPurposeBrowse) {
         channel.onPublicProfile = ^BOOL(NSDictionary<NSNumber *, NSData *> *profile) {
@@ -375,7 +376,7 @@
     [self deliverPendingOnLink:link];
     [self startAgainOnLink:link]; // files asked for again (+Again)
     [self onlineRoutesChanged];
-    [self relayProbeIfRelayed];
+    [self routesSessionAdopted:link]; // our STATUS, and the plan with the new route (+Routes)
     [self changed];
 }
 
@@ -428,6 +429,7 @@ static BOOL SZFriendsEndWasSupersededByPeer(NSError *error) {
     [link cancelTimers];
     [self.links removeObject:link];
     [self pullLinkClosed:link]; // a holder of the file being pulled leaves (+Pulls)
+    [self routesLinkEnded:link]; // the plan without it (+Routes)
     [self traceEndOfLink:link error:error];
     if (link.lane || link.laneHead != nil) {
         // A lane ends alone: the group goes on with its first session (ADR 0018 § 6).

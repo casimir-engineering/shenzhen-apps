@@ -62,8 +62,6 @@ extern const NSTimeInterval SZFriendsNearbyConnectingTimeout;
 // Reset Friends is under way (or failed): nothing is advertised and nobody is dialed until it completes.
 @property(nonatomic) BOOL resetting;
 @property(nonatomic) BOOL reconsiderScheduled;
-// While the relay carries a session, a probe of every direct route is due within a second (+Relayed, ADR 0020).
-@property(nonatomic) BOOL relayProbeScheduled;
 @property(nonatomic) CFAbsoluteTime lastProgressChange;
 @property(nonatomic) BOOL progressChangeScheduled;
 // Makes our previews and the local ones of received files (+Thumbnails); created on first use, so a helper that never
@@ -115,6 +113,8 @@ extern const NSTimeInterval SZFriendsNearbyConnectingTimeout;
 @property(nonatomic, strong, nullable) id traceStore;
 // Peer-to-peer Wi-Fi on demand: whether it is on, why, and each lane group's part in it (+PeerToPeer, ADR 0021).
 @property(nonatomic, strong, nullable) id peerToPeerStore;
+// The route planner's pair records, local status and timer (+Routes, ADR 0027).
+@property(nonatomic, strong, nullable) id routesStore;
 
 // Core.
 - (void)changed;
@@ -155,15 +155,22 @@ extern const NSTimeInterval SZFriendsBluetoothDialDeferToPhone;
 // Internet (4).
 BOOL SZFriendsNearbyDialIsPointless(SZFriendsRouteMethod live, SZFriendsRouteMethod sighting);
 
-// The relay is the last resort (ADR 0020): while it carries a friend's session, direct routes are tried again every
-// SZFriendsRelayProbeInterval.
-extern const NSTimeInterval SZFriendsRelayProbeInterval;
-
-@interface SZFriendsNearbyService (Relayed)
-// Conversations whose session the relay carries now.
-@property(nonatomic, readonly) NSArray<NSString *> *relayedConversations;
-// A session went live or changed route: probing starts now if the relay carries one.
-- (void)relayProbeIfRelayed;
+// The route planner (ADR 0027, +Routes): a pair record per person or own device with a session, sighting or online
+// attempt, its plan evaluated every 0.5 s while work moves, 1 s while their conversation is open, 10 s otherwise, and
+// at once on any input event; STATUS goes on each first session and the peer's is kept by seq.
+@interface SZFriendsNearbyService (Routes)
+- (void)startRoutes;
+- (void)stopRoutes;
+// Input events: each evaluates the pairs concerned at once (nil: every pair).
+- (void)routesSessionAdopted:(SZFriendsPeerLink *)link; // our STATUS goes on it too
+- (void)routesLinkEnded:(SZFriendsPeerLink *)link;
+- (void)routesLaneChangedOfHead:(nullable SZFriendsPeerLink *)head;
+- (void)routesEvaluateSoon:(nullable NSString *)name;
+// This Mac's facts changed (a Bluetooth adapter, the direct Wi-Fi rule): re-read, resend, re-plan.
+- (void)routesLocalChanged;
+- (void)link:(SZFriendsPeerLink *)link receivedStatus:(NSData *)status;
+// The plan last evaluated for a race name (a conversation, or "dev-" and one of our devices' keys); nil for none.
+- (nullable id)routesPlanForName:(NSString *)name;
 @end
 
 // helper.log's account of reaching friends and moving files (+Trace): friends by conversation ID prefix, never a
@@ -206,6 +213,8 @@ NSString *SZFriendsTraceShort(NSString *_Nullable hex); // a conversation or tra
 // Peer-to-peer Wi-Fi (AWDL) under the owner's rule (ADR 0022): on exactly while this Mac is on no Wi-Fi network, and
 // used with a friend only when the friend's handshake says its device allows it too.
 @interface SZFriendsNearbyService (PeerToPeer)
+// This Mac's side of the owner's rule: on no Wi-Fi network.
+- (BOOL)p2pAllowedHere;
 // At start: the network adapters' setting follows the policy, and a change of network is heard.
 - (void)startPeerToPeerPolicy;
 // The scheduler asked for a direct Wi-Fi lane beside `head` (sender): YES when one may be dialed now (on, both allow
@@ -521,6 +530,9 @@ uint64_t SZFriendsTakeLaneSerial(void);
 - (BOOL)friendLane:(SZFriendsPeerLink *)lane receivedFrame:(SZFriendsFrame *)frame;
 // The running pull's scheduler asked for a lane on `route`.
 - (void)pullWantsLane:(SZFriendsRouteMethod)route;
+// A Bluetooth lane beside own-device group `head` (the planner's rule 4): `weDial` when the planner says this side
+// dials (the phone cannot scan now), so the wait for an Android phone's own dial is skipped. YES when one is dialed.
+- (BOOL)openOwnLaneOfLink:(SZFriendsPeerLink *)head why:(NSString *)why weDial:(BOOL)weDial;
 // A lane that carries copies (an own device's or a friend's), for the log.
 - (void)traceOwnLane:(SZFriendsPeerLink *)lane what:(NSString *)what;
 @end

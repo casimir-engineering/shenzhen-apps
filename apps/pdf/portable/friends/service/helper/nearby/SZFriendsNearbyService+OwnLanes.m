@@ -27,8 +27,9 @@
 static const NSTimeInterval SZFriendsOwnLanesPassEvery = 0.25;
 // A lane this side dialed closes once no pull and no serve used it for this long.
 static const double SZFriendsOwnLaneIdleClose = 30;
-// A route whose lane was dialed, failed or closed is dialed again after this long (the friends' groups' rule).
-static const double SZFriendsOwnLaneRedial = 10;
+// A route whose lane was dialed, failed or closed is dialed again after this long: the route planner's gap for a
+// Bluetooth lane, whose link setup holds the radio (ADR 0027 rule 4).
+static const double SZFriendsOwnLaneRedial = 2;
 
 static double SZFriendsOwnLanesNow(void) {
     return NSProcessInfo.processInfo.systemUptime;
@@ -183,8 +184,12 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
 }
 
 // Dials a Bluetooth lane to the device of own-device group `head`, unless the group has one on Bluetooth (live, being
-// dialed, or the session itself), dialed one there within the last 10 s, or the device is not seen there.
+// dialed, or the session itself), dialed one there within the last 2 s, or the device is not seen there.
 - (BOOL)openOwnLaneOfLink:(SZFriendsPeerLink *)head why:(NSString *)why {
+    return [self openOwnLaneOfLink:head why:why weDial:NO];
+}
+
+- (BOOL)openOwnLaneOfLink:(SZFriendsPeerLink *)head why:(NSString *)why weDial:(BOOL)weDial {
     SZFriendsRouteMethod route = SZFriendsRouteMethodBluetooth;
     SZFriendsLaneGroup *group = head.ownLanes;
     NSData *device = head.channel.remoteIdentityKey;
@@ -223,7 +228,7 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
     SZFriendsDialPlan *probe = [[SZFriendsDialPlan alloc] init];
     probe.purpose = SZFriendsLinkPurposeOwnDevice;
     probe.ownDeviceHex = hex;
-    if ([self bluetoothPeerDialsItself:probe]) {
+    if (!weDial && [self bluetoothPeerDialsItself:probe]) {
         if (head.ownLaneWantedAt <= 0 || now - head.ownLaneWantedAt > 3 * SZFriendsBluetoothDialDeferToPhone) {
             head.ownLaneWantedAt = now;
         }

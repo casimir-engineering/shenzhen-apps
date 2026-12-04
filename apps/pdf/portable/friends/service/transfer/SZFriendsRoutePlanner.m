@@ -76,6 +76,22 @@ static NSString *Names(NSArray<NSNumber *> *routes) {
     return [NSString stringWithFormat:@"[%@]", [names componentsJoinedByString:@", "]];
 }
 
+// What helper.log says of a block.
+static NSString *BlockWords(SZFriendsPlanBlock block) {
+    switch (block) {
+    case SZFriendsPlanBlockOurVPNLAN: return @"our VPN keeps apps off the LAN";
+    case SZFriendsPlanBlockPeerVPNLAN: return @"peer VPN keeps apps off the LAN";
+    case SZFriendsPlanBlockDirectWiFiRule: return @"direct Wi-Fi only off Wi-Fi networks";
+    case SZFriendsPlanBlockHostUnreachable: return @"Friends host unreachable";
+    case SZFriendsPlanBlockNoInternetHere: return @"no Internet here";
+    case SZFriendsPlanBlockNoInternetThere: return @"no Internet there";
+    case SZFriendsPlanBlockBluetoothOffHere: return @"Bluetooth off here";
+    case SZFriendsPlanBlockBluetoothOffThere: return @"Bluetooth off there";
+    case SZFriendsPlanBlockNone: break;
+    }
+    return @"none";
+}
+
 - (NSString *)summary {
     NSMutableString *line = [NSMutableString stringWithFormat:@"carried %@", Names(_carried)];
     if (_tryRoutes.count) [line appendFormat:@", try %@", Names(_tryRoutes)];
@@ -90,7 +106,7 @@ static NSString *Names(NSArray<NSNumber *> *routes) {
     }];
     for (NSNumber *route in blockedRoutes) {
         [line appendFormat:@", blocked %@ (%@)", PlanRouteWord(route.integerValue),
-                           SZFriendsPlanBlockName([_blocked[route] integerValue])];
+                           BlockWords([_blocked[route] integerValue])];
     }
     if (_path != SZFriendsPlanPathNone) {
         [line appendString:_path == SZFriendsPlanPathAround ? @", around our vpn" : @", through our vpn"];

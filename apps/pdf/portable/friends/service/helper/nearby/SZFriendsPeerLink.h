@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class SZFriendsDeviceChain;
 @class SZFriendsBlockExchange;
 @class SZFriendsLaneGroup;
+@class SZFriendsStatus;
 
 // Why a link exists. A responder link starts as Incoming and is classified by its handshake.
 typedef NS_ENUM(NSInteger, SZFriendsLinkPurpose) {
@@ -170,6 +171,12 @@ NSData *_Nullable SZFriendsLinkBytesFromHex(NSString *_Nullable hex); // nil unl
 @property(nonatomic) BOOL firstContactChainSent;
 @property(nonatomic) BOOL chainSent; // our chain went on this session to a friend (+Chain)
 @property(nonatomic, strong, nullable) SZFriendsDeviceChain *pendingChain;
+// The route planner (ADR 0027, +Routes): the newest STATUS the peer sent on this session (by seq), when ours last
+// went on it, and the PART and CHUNK bytes it carried each way, which the planner measures its rate by.
+@property(nonatomic, strong, nullable) SZFriendsStatus *peerStatus;
+@property(nonatomic) double statusSentMs;
+@property(nonatomic) uint64_t meteredOut;
+@property(nonatomic) uint64_t meteredIn;
 - (void)cancelTimers;
 @end
 

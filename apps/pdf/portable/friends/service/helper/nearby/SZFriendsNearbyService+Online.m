@@ -167,6 +167,7 @@ static void SZFriendsOnlineTransportLine(NSString *line) {
 - (void)onlineDriver:(SZFriendsOnlineDriver *)driver reachChangedForFriend:(NSData *)identityKey {
     (void)driver;
     (void)identityKey;
+    [self routesEvaluateSoon:nil]; // an online attempt ended or changed (+Routes)
     [self changed];
 }
 

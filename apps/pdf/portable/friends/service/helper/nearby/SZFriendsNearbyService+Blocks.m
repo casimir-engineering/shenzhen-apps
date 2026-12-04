@@ -236,17 +236,19 @@ uint64_t SZFriendsTakeLaneSerial(void) {
 }
 
 // A lane of `head`'s group closed, or its dial failed: the group's bookkeeping lets it go. A lane of an own-device
-// group is not dialed again on that route for 10 s (+OwnLanes).
+// group is not dialed again on that route for 2 s (+OwnLanes).
 - (void)laneOfHead:(nullable SZFriendsPeerLink *)head down:(uint64_t)serial {
     if (head.ownLanes != nil) {
         SZFriendsRouteMethod route = [head.ownLanes routeOf:serial];
         [head.ownLanes laneDown:serial];
         [head.ownLanes takeEvents];
         if (route != SZFriendsRouteMethodNone) head.ownLaneDialedAt = NSProcessInfo.processInfo.systemUptime;
+        [self routesLaneChangedOfHead:head];
         return;
     }
     [head.pullLaneSerials removeIndex:(NSUInteger)serial];
     [head.blocks laneDown:serial];
+    [self routesLaneChangedOfHead:head];
 }
 
 // A lane is live (admitted, or ours answered): parts may go on it, and its frames count as the head's.
@@ -260,6 +262,7 @@ uint64_t SZFriendsTakeLaneSerial(void) {
                                                    (unsigned long long)head.traceID]];
     // The lane's peer always hears something from it while the group lasts, so it never takes it for silent.
     [link.channel setLivenessKeepalive:YES watch:NO];
+    [self routesLaneChangedOfHead:head]; // the plan carries it now (+Routes)
     if (head.ownLanes != nil) {
         // A lane with one of our own devices carries copies only (+OwnLanes): the pull counts it as a holder.
         [head.ownLanes laneUp:link.laneSerial];
