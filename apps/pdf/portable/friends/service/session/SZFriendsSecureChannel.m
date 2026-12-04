@@ -228,6 +228,10 @@ const char SZFriendsPrologueLabel[18] = "SZFriends session"; // the array's 18th
 
 #pragma mark - Public entry points implemented by the categories
 
+- (BOOL)sendStatus:(NSData *)status {
+    return [self queueStatus:status];
+}
+
 - (BOOL)sendFrame:(SZFriendsFrame *)frame {
     BOOL queued = [self queueFrame:frame];
     if (queued && self.onFrameQueued) self.onFrameQueued(frame);
@@ -395,6 +399,7 @@ const char SZFriendsPrologueLabel[18] = "SZFriends session"; // the array's 18th
     self.onClose = nil;
     self.onFrame = nil;
     self.onBytes = nil;
+    self.onStatus = nil;
     self.onFrameQueued = nil;
     self.onEstablished = nil;
     self.onPublicProfile = nil;

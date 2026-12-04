@@ -132,6 +132,7 @@ extern const char SZFriendsPrologueLabel[18];
 
 @interface SZFriendsSecureChannel (Transport)
 - (BOOL)queueFrame:(SZFriendsFrame *)frame; // -sendFrame:
+- (BOOL)queueStatus:(NSData *)status;     // -sendStatus:
 - (void)becomeEstablished;
 - (void)handleTransportMessage:(const uint8_t *)message length:(NSUInteger)length;
 - (void)enqueueChannelFrame:(SZFriendsFrame *)frame;

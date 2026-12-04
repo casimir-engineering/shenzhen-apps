@@ -132,6 +132,9 @@ static const SZFriendsFieldRule kSync[] = {RULE(SZFriendsFieldSync, 1, 64000, RE
 // And getting a file again (ADR 0016; service/sync/SZFriendsAgain.m).
 static const SZFriendsFieldRule kAgain[] = {RULE(SZFriendsFieldAgain, 1, 64000, REQ)}; // SZFriendsFrameAgainMax
 
+// PING carries only STATUS (ADR 0027 § 1); its inner fields are SZFriendsStatus's to read.
+static const SZFriendsFieldRule kPing[] = {RULE(SZFriendsFieldStatus, 1, 512, 0)}; // SZFriendsStatusMax
+
 static const SZFriendsFieldRule kHandshakePayload[] = {
     RULE(SZFriendsFieldName, 0, kNameMax, 0),
     RULE(SZFriendsFieldPictureSet, 2, 2, 0),
@@ -156,9 +159,9 @@ BOOL SZFriendsFrameRulesForType(uint8_t type, SZFriendsFieldRules *rules) {
     case SZFriendsFrameTypeHello:
     case SZFriendsFrameTypeReceived: // fixed size on purpose: every device's reply is byte-identical (ADR 0004)
     case SZFriendsFrameTypeRekey:
-    case SZFriendsFrameTypePing:
         *rules = kNone;
         return YES;
+    case SZFriendsFrameTypePing: *rules = RULES(kPing); return YES;
     case SZFriendsFrameTypeProfile: *rules = RULES(kProfile); return YES;
     case SZFriendsFrameTypePresenceSecret: *rules = RULES(kPresenceSecret); return YES;
     case SZFriendsFrameTypeRequest: *rules = RULES(kRequest); return YES;

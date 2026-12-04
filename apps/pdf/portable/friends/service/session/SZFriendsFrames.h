@@ -144,6 +144,9 @@ typedef NS_ENUM(uint8_t, SZFriendsFieldTag) {
     // that arrived lately, since the ACK that said so may have gone with the session before (ADR 0001, Corrections,
     // Received files confirmed again). A helper that does not know it reads a plain ACK.
     SZFriendsFieldVerified = 56,
+    // PING: STATUS (ADR 0027 § 1, SZFriendsStatus.h), at most 512 bytes. A helper that does not know it reads a plain
+    // PING.
+    SZFriendsFieldStatus = 57,
 };
 
 // One decoded frame: its type and raw field values. Typed accessors return nil / NO for an absent or
