@@ -415,10 +415,11 @@ static BOOL SZFriendsEndCounts(NSError *error) {
     return error.code != SZFriendsSessionErrorExpired;
 }
 
+// Superseded, or refused as a repeated dial ("they back off"; as the Rust helper's links_end.rs).
 static BOOL SZFriendsEndWasSupersededByPeer(NSError *error) {
-    return [error.domain isEqualToString:SZFriendsSessionErrorDomain] &&
-           error.code == SZFriendsSessionErrorPeerClosed &&
-           [error.userInfo[SZFriendsSessionCloseReasonKey] integerValue] == SZFriendsCloseReasonSuperseded;
+    NSInteger reason = [error.userInfo[SZFriendsSessionCloseReasonKey] integerValue];
+    return [error.domain isEqualToString:SZFriendsSessionErrorDomain] && error.code == SZFriendsSessionErrorPeerClosed &&
+           (reason == SZFriendsCloseReasonSuperseded || reason == SZFriendsCloseReasonRepeatedDial);
 }
 
 - (void)link:(SZFriendsPeerLink *)link closedWithError:(nullable NSError *)error {

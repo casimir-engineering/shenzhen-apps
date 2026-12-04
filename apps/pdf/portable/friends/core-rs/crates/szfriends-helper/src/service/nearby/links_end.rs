@@ -86,8 +86,12 @@ impl State {
             // So did they when it never carried the conversation here: a session with another of their devices does
             // (a phone of theirs over Bluetooth), and this one reached a device of theirs that keeps its own with us.
             // Dialing again at once was closed again at once, some twenty times a second.
-            let superseded_by_peer =
-                matches!(&error, Some(SessionError::PeerClosed(reason)) if *reason == CloseReason::Superseded as u8);
+            // A dial they refused as one too many beside a session they keep with this device (RepeatedDial, "they back
+            // off") is the same: our session's adoption had just cleared the failure backoff, so a phone redialled a
+            // friend's tablet over Bluetooth every 5 to 10 s for half an hour (2026-12-04), each dial a new link on the
+            // radio a Bluetooth copy to the Mac was using.
+            let superseded_by_peer = matches!(&error, Some(SessionError::PeerClosed(reason))
+                if *reason == CloseReason::Superseded as u8 || *reason == CloseReason::RepeatedDial as u8);
             let replaced = self.sessions.live_for(conversation).is_some() && was_adopted;
             if superseded_by_peer && meta.live && !meta.probe && !replaced {
                 self.note_session_kept_elsewhere(conversation);
