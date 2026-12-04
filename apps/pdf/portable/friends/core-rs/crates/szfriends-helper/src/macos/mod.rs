@@ -4,4 +4,7 @@
 
 pub mod ipc;
 pub mod keystore;
+pub mod nearby;
+mod radio;
 pub mod signing;
+mod streams;

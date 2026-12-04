@@ -54,6 +54,10 @@ use szfriends_core::wire::RouteMethod;
 pub const ENV_TEST_NETWORK: &str = "SZFRIENDS_TEST_LOOPBACK";
 /// A test service type for the system's DNS-SD on loopback (`$SZFRIENDS_TEST_SERVICE_TYPE`, in a test home only).
 pub const ENV_TEST_SERVICE_TYPE: &str = "SZFRIENDS_TEST_SERVICE_TYPE";
+/// A Mac's test home on this Mac's own Bonjour, AWDL and Bluetooth: "lan", "bluetooth" or both. The network only
+/// under a test service type ([`ENV_TEST_SERVICE_TYPE`]), so no real Friends sees the entries.
+#[cfg(target_os = "macos")]
+pub const ENV_TEST_REAL_NEARBY: &str = "SZFRIENDS_TEST_REAL_NEARBY";
 /// Whether a test home on the test network accepts connections (`$SZFRIENDS_TEST_INBOUND`): `blocked` never, as a
 /// computer whose firewall admits nothing (`public`: as one on a public network with Friends' rule); `firewall` as this computer's firewall decides (Windows), still on loopback
 /// only when it admits. Unset: on loopback. Read again before every hidden listener and every set-up.
@@ -165,6 +169,21 @@ pub fn adapters(state_dir: &Path, test_home: bool, sink: std::sync::Arc<Sink>) -
             adapters.push(Box::new(lan.with_rebind(Box::new(move || test_binding(&state_dir)))));
         }
         #[cfg(target_os = "macos")]
+        if let Ok(wanted) = std::env::var(ENV_TEST_REAL_NEARBY) {
+            crate::macos::nearby::install(quic);
+            let service_type = std::env::var(ENV_TEST_SERVICE_TYPE).ok();
+            let service_type = service_type.filter(|t| szfriends_core::nearby::is_test_service_type(t));
+            if let (true, Some(service_type), Some(discovery)) =
+                (wanted.contains("lan"), service_type, platform::installed())
+            {
+                let backend = platform::PlatformDnsSd::new(discovery, &service_type, Some(sink.clone()));
+                adapters.push(Box::new(lan::LanAdapter::new(Box::new(backend), lan::Binding::Platform, sink.clone())));
+            }
+            if let Some(radio) = platform::radio().filter(|_| wanted.contains("bluetooth")) {
+                adapters.push(Box::new(bluetooth::BluetoothAdapter::new(radio, sink.clone())));
+            }
+        }
+        #[cfg(target_os = "macos")]
         if let Ok(service_type) = std::env::var(ENV_TEST_SERVICE_TYPE) {
             if szfriends_core::nearby::is_test_service_type(&service_type) && adapters.is_empty() {
                 let backend = dns_sd_cli::DnsSdCli::new(&service_type);
@@ -202,15 +221,18 @@ pub fn adapters(state_dir: &Path, test_home: bool, sink: std::sync::Arc<Sink>) -
         return adapters;
     }
     let _ = (state_dir, &sink);
-    // Phones: the app's own DNS-SD (NsdManager, Apple's DNS-SD), installed by the app before the core starts.
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    // A Mac: Network.framework and CoreBluetooth, as an iPhone's app (`macos::nearby`).
+    #[cfg(target_os = "macos")]
+    crate::macos::nearby::install(quic::enabled(false));
+    // Phones and Macs: the app's own DNS-SD (NsdManager, Apple's DNS-SD), installed by the app before the core starts.
+    #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
     if let Some(discovery) = platform::installed() {
         let binding = if discovery.owns_connections() { lan::Binding::Platform } else { lan::Binding::Network };
         let backend = platform::PlatformDnsSd::new(discovery, szfriends_core::nearby::SERVICE_TYPE, Some(sink.clone()));
         adapters.push(Box::new(lan::LanAdapter::new(Box::new(backend), binding, sink.clone())));
     }
-    // Phones: the app's own Bluetooth (CoreBluetooth, Android's BLE and L2CAP).
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    // Phones and Macs: the app's own Bluetooth (CoreBluetooth, Android's BLE and L2CAP).
+    #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
     if let Some(radio) = platform::radio() {
         adapters.push(Box::new(bluetooth::BluetoothAdapter::new(radio, sink.clone())));
     }

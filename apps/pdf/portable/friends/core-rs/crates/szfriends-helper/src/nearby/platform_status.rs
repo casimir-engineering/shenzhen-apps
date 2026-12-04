@@ -31,7 +31,8 @@ pub struct PlatformStatus {
 impl PlatformStatus {
     /// The plugin's `route` object: `{"wifi", "ethernet", "cellular", "validated", "metered", "lowPower", "background",
     /// "charging": bool, "battery": 0-100, "vpn": {"kind": "full"|"split"|"proxy", "bypassable", "lanBlocked",
-    /// "excluded": bool, "interfaces": "tun0"}, "lan4": {"address", "prefix", "gateway"}, "lan6": "2001:db8::1"}`.
+    /// "excluded": bool, "interfaces": "tun0"}, "lan4": {"address", "prefix", "gateway"}, "lan6": "2001:db8::1",
+    /// "ssid": hex}`.
     pub fn from_json(value: &Value) -> Option<Self> {
         let object = value.as_object()?;
         let flag = |key: &str| object.get(key).and_then(Value::as_bool);
@@ -60,6 +61,12 @@ impl PlatformStatus {
                 lan["gateway"].as_str().and_then(|g| g.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED);
             Some((network_of(address, prefix), prefix, gateway.octets()))
         });
+        // The Wi-Fi network's name as hex, where the system lets the app read it (a Mac's CoreWLAN).
+        let ssid = object.get("ssid").and_then(Value::as_str).and_then(|hex| {
+            let bytes: Option<Vec<u8>> =
+                (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect();
+            bytes.filter(|b| !b.is_empty() && b.len() <= 32)
+        });
         let lan6 = object.get("lan6").and_then(Value::as_str).and_then(|a| a.parse::<Ipv6Addr>().ok()).map(prefix64);
         Some(Self {
             wifi: flag("wifi"),
@@ -73,7 +80,7 @@ impl PlatformStatus {
             battery: object.get("battery").and_then(Value::as_u64).map(|b| b.min(100) as u8),
             vpn,
             vpn_interfaces,
-            network: NetworkFacts { ssid: None, lan4, lan6 },
+            network: NetworkFacts { ssid, lan4, lan6 },
         })
     }
 }

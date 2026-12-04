@@ -90,6 +90,25 @@ pub fn connect(tcp: Vec<SocketAddr>, quic: Vec<SocketAddr>, timeout: Duration, l
     tcp_only(&tcp, timeout, label)
 }
 
+/// QUIC alone to the first of `quic` that answers, each within the handshake's own limit: for a platform that dials
+/// TCP itself beside it (a Mac's Network.framework). `None` when none connects, or without QUIC.
+pub fn connect_quic(quic: &[SocketAddr], label: &str) -> Option<LinkStream> {
+    #[cfg(feature = "quic")]
+    {
+        let mut last = None;
+        for address in quic {
+            match szfriends_quic::connect(*address, None, QUIC_TIMEOUT) {
+                Ok(stream) => return Some(LinkStream::Quic(stream)),
+                Err(error) => last = Some(error),
+            }
+        }
+        let why = last.map_or_else(|| "no address".to_owned(), |e| e.to_string());
+        crate::log!("{label}: QUIC to {} address(es) did not connect: {why}", quic.len());
+    }
+    let _ = (quic, label);
+    None
+}
+
 fn tcp_only(tcp: &[SocketAddr], timeout: Duration, label: &str) -> Option<LinkStream> {
     super::connect_first(tcp, timeout)
         .inspect_err(|error| {
