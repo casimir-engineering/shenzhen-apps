@@ -1,0 +1,367 @@
+//! The planner's evaluation (ADR 0027 § 2): inputs in, a plan out, no I/O. `friends/fixtures/routes/planner.json`'s
+//! `about` states every rule exactly; this follows it line by line, and `tests/planner_scenarios.rs` runs its
+//! scenarios.
+
+use std::collections::BTreeMap;
+
+use szfriends_wire::route::rank;
+use szfriends_wire::status::{flag, vpn_flag, Status};
+use szfriends_wire::RouteMethod;
+
+/// The work between the two devices, which sets how often the plan is evaluated and how soon a failed route is tried
+/// again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Work {
+    /// A transfer or pull moving, an offer or Download here waiting for bytes, things queued to deliver.
+    Moving,
+    /// Their conversation open in a view.
+    Open,
+    /// Nothing: an idle session, a sighting.
+    #[default]
+    Idle,
+}
+
+impl Work {
+    /// How long until the next evaluation, in milliseconds.
+    pub fn period_ms(self) -> i64 {
+        match self {
+            Self::Moving => 500,
+            Self::Open => 1000,
+            Self::Idle => 10_000,
+        }
+    }
+
+    /// How long after a route's last try ended it is tried again; `None` when only a change of its inputs starts one.
+    pub fn retry_gap_ms(self, route: RouteMethod) -> Option<i64> {
+        let direct_wifi = route == RouteMethod::PeerToPeerWifi;
+        match self {
+            Self::Moving if direct_wifi => Some(30_000),
+            Self::Moving => Some(1000),
+            Self::Open if direct_wifi => Some(30_000),
+            Self::Open => Some(5000),
+            Self::Idle => None,
+        }
+    }
+}
+
+/// The session carrying the pair now: its route and its lanes', with measured rates (Mbit/s; `None` until
+/// measured).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Live {
+    pub route: Option<RouteMethod>,
+    pub mbit: Option<f64>,
+    pub lanes: Vec<(RouteMethod, Option<f64>)>,
+}
+
+/// A route's tries: whether one runs, when the last one ended, failures, and whether its inputs changed since.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TryState {
+    pub trying: bool,
+    pub ended_ms: Option<i64>,
+    pub failures: u32,
+    pub changed: bool,
+    /// The Internet only: tries around this side's VPN that failed on this network.
+    pub around_failures: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PlannerInput {
+    pub now_ms: i64,
+    pub local: Status,
+    /// `None`: a released helper that sends no STATUS.
+    pub peer: Option<Status>,
+    /// Fresh nearby sightings: among LAN, direct Wi-Fi and Bluetooth.
+    pub sightings: Vec<RouteMethod>,
+    pub work: Work,
+    pub live: Live,
+    /// Per route; a route absent was never tried.
+    pub tries: BTreeMap<u8, TryState>,
+    /// The Friends host reachable.
+    pub host: bool,
+    /// When the last Bluetooth lane dial ended.
+    pub bluetooth_lane_ended_ms: Option<i64>,
+    /// The scheduler asked for a lane (this evaluation's event).
+    pub lane_wanted: bool,
+}
+
+impl PlannerInput {
+    pub fn tries_of(&self, route: RouteMethod) -> Option<&TryState> {
+        self.tries.get(&(route as u8))
+    }
+}
+
+/// Why a candidate route cannot work now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Blocked {
+    OurVpnLan,
+    PeerVpnLan,
+    DirectWifiRule,
+    HostUnreachable,
+    NoInternetHere,
+    NoInternetThere,
+    BtOffHere,
+    BtOffThere,
+}
+
+impl Blocked {
+    /// The fixture's name, and what the helper's log says.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OurVpnLan => "our_vpn_lan",
+            Self::PeerVpnLan => "peer_vpn_lan",
+            Self::DirectWifiRule => "direct_wifi_rule",
+            Self::HostUnreachable => "host_unreachable",
+            Self::NoInternetHere => "no_internet_here",
+            Self::NoInternetThere => "no_internet_there",
+            Self::BtOffHere => "bt_off_here",
+            Self::BtOffThere => "bt_off_there",
+        }
+    }
+}
+
+/// Which side dials a lane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialer {
+    Us,
+    Them,
+    Either,
+}
+
+/// How a direct Internet connection leaves this side when it has an active VPN.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Path {
+    Around,
+    Through,
+}
+
+/// Whether the carried Internet or relay route goes through this side's VPN, the other side's, or both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RouteVpn {
+    pub ours: bool,
+    pub theirs: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    pub next_eval_ms: i64,
+    pub same_network: Option<bool>,
+    /// The blocked candidates, in rank order.
+    pub blocked: Vec<(RouteMethod, Blocked)>,
+    /// Routes to try now, in rank order.
+    pub try_now: Vec<RouteMethod>,
+    /// Routes whose discovery looks again at once.
+    pub refresh: Vec<RouteMethod>,
+    /// Lanes to open now.
+    pub lanes: Vec<RouteMethod>,
+    pub lane_dialer: Option<Dialer>,
+    /// Open the relay now.
+    pub relay: bool,
+    pub path: Option<Path>,
+    /// The routes carrying data now: the session's, then its lanes'.
+    pub carried: Vec<RouteMethod>,
+    pub vpn: Option<RouteVpn>,
+}
+
+impl Plan {
+    pub fn blocked_reason(&self, route: RouteMethod) -> Option<Blocked> {
+        self.blocked.iter().find(|(r, _)| *r == route).map(|(_, why)| *why)
+    }
+}
+
+/// The routes the planner considers, best first. The relay is never tried by rule 3: rule 5 opens it.
+const ROUTES: [RouteMethod; 5] =
+    [RouteMethod::Lan, RouteMethod::PeerToPeerWifi, RouteMethod::Internet, RouteMethod::Bluetooth, RouteMethod::Relay];
+
+fn route_rank(route: Option<RouteMethod>) -> u8 {
+    route.map_or(5, |r| rank(r as u8))
+}
+
+/// `true`, `false` or unknown: any of `wifi`, `lan`, `lan6` known on both sides and equal; all such pairs differ.
+pub fn same_network(local: &Status, peer: Option<&Status>) -> Option<bool> {
+    let peer = peer?;
+    let pairs = [(local.wifi, peer.wifi), (local.lan, peer.lan), (local.lan6, peer.lan6)];
+    let known: Vec<bool> = pairs.iter().filter_map(|(a, b)| Some(a.as_ref()? == b.as_ref()?)).collect();
+    if known.is_empty() {
+        None
+    } else {
+        Some(known.iter().any(|same| *same))
+    }
+}
+
+/// Evaluates the plan (planner.json `about`).
+pub fn evaluate(input: &PlannerInput) -> Plan {
+    let local = &input.local;
+    let peer = input.peer.as_ref();
+    let sighted = |route: RouteMethod| input.sightings.contains(&route);
+    let peer_has = |bit: u32| peer.is_some_and(|p| p.has(bit));
+    let peer_lacks = |bit: u32| peer.is_some_and(|p| !p.has(bit));
+    let same = same_network(local, peer);
+    let lan_vpn_block = || {
+        let keeps_off = |s: &Status| {
+            let vpn = s.vpn();
+            vpn.has(vpn_flag::LAN_BLOCKED) && !vpn.has(vpn_flag::EXCLUDED)
+        };
+        if keeps_off(local) {
+            Some(Blocked::OurVpnLan)
+        } else if peer.is_some_and(keeps_off) {
+            Some(Blocked::PeerVpnLan)
+        } else {
+            None
+        }
+    };
+
+    // Rule 1: candidates, blocked reasons, feasible routes.
+    let mut blocked = Vec::new();
+    let mut feasible = Vec::new();
+    for route in ROUTES {
+        let (candidate, why) = match route {
+            RouteMethod::Lan => (sighted(route) || same == Some(true), lan_vpn_block()),
+            RouteMethod::PeerToPeerWifi => {
+                let allowed = local.has(flag::DIRECT_WIFI) && peer_has(flag::DIRECT_WIFI);
+                (sighted(route), if allowed { lan_vpn_block() } else { Some(Blocked::DirectWifiRule) })
+            }
+            RouteMethod::Internet => {
+                let why = if !input.host {
+                    Some(Blocked::HostUnreachable)
+                } else if !local.has(flag::INTERNET) {
+                    Some(Blocked::NoInternetHere)
+                } else if peer_lacks(flag::INTERNET) {
+                    Some(Blocked::NoInternetThere)
+                } else {
+                    None
+                };
+                (true, why)
+            }
+            RouteMethod::Bluetooth => {
+                let why = if !local.has(flag::BT_ON) {
+                    Some(Blocked::BtOffHere)
+                } else if peer_lacks(flag::BT_ON) {
+                    Some(Blocked::BtOffThere)
+                } else {
+                    None
+                };
+                (sighted(route) || peer_has(flag::BT_ADV), why)
+            }
+            _ => (true, None),
+        };
+        if !candidate {
+            continue;
+        }
+        if let Some(why) = why {
+            blocked.push((route, why));
+            continue;
+        }
+        let ok = match route {
+            RouteMethod::Lan | RouteMethod::PeerToPeerWifi => sighted(route),
+            RouteMethod::Bluetooth => sighted(route) || (peer_has(flag::BT_ADV) && local.has(flag::BT_SCAN)),
+            _ => true,
+        };
+        if ok {
+            feasible.push(route);
+        }
+    }
+    let is_feasible = |route: RouteMethod| feasible.contains(&route);
+    let lan_blocked = blocked.iter().any(|(r, _)| *r == RouteMethod::Lan);
+    let internet_blocked = blocked.iter().any(|(r, _)| *r == RouteMethod::Internet);
+
+    // Rules 2 and 3: stay put on the same Wi-Fi, otherwise upgrade.
+    let live_route = input.live.route.filter(|r| *r != RouteMethod::None);
+    let mut try_now = Vec::new();
+    let stay_put = live_route == Some(RouteMethod::Lan) && same != Some(false);
+    if !stay_put {
+        for &route in feasible.iter().filter(|r| **r != RouteMethod::Relay) {
+            if rank(route as u8) >= route_rank(live_route) {
+                continue;
+            }
+            let due = match input.tries_of(route) {
+                None => true,
+                Some(t) if t.trying => false,
+                Some(t) => {
+                    t.changed
+                        || match (input.work.retry_gap_ms(route), t.ended_ms) {
+                            (Some(gap), Some(ended)) => input.now_ms - ended >= gap,
+                            (Some(_), None) => true,
+                            (None, _) => false,
+                        }
+                }
+            };
+            if due {
+                try_now.push(route);
+            }
+        }
+    }
+
+    // Rule 4: a Bluetooth lane beside a slow route while something moves.
+    let mut lanes = Vec::new();
+    let has_bluetooth_lane = input.live.lanes.iter().any(|(r, _)| *r == RouteMethod::Bluetooth);
+    let slow = input.live.mbit.is_some_and(|m| m < 32.0) || input.lane_wanted;
+    let lane_gap_passed = input.bluetooth_lane_ended_ms.is_none_or(|ended| input.now_ms - ended >= 2000);
+    if input.work == Work::Moving
+        && live_route.is_some_and(|r| r != RouteMethod::Bluetooth)
+        && is_feasible(RouteMethod::Bluetooth)
+        && !has_bluetooth_lane
+        && slow
+        && lane_gap_passed
+    {
+        lanes.push(RouteMethod::Bluetooth);
+    }
+    let lane_dialer = Some(if !local.has(flag::BT_SCAN) {
+        Dialer::Them
+    } else if peer_lacks(flag::BT_SCAN) {
+        Dialer::Us
+    } else {
+        Dialer::Either
+    });
+
+    let refresh =
+        if same == Some(true) && !lan_blocked && !sighted(RouteMethod::Lan) { vec![RouteMethod::Lan] } else { vec![] };
+
+    // Rule 5: the relay, last resort.
+    let direct: Vec<RouteMethod> = feasible.iter().copied().filter(|r| *r != RouteMethod::Relay).collect();
+    let relay = live_route.is_none()
+        && !internet_blocked
+        && direct.iter().all(|&r| input.tries_of(r).is_none_or(|t| !t.trying))
+        && direct.iter().all(|&r| input.tries_of(r).is_some_and(|t| t.failures >= 1 && !t.changed));
+
+    // Rule 6: around or through this side's VPN.
+    let local_vpn = local.vpn();
+    let path = ((try_now.contains(&RouteMethod::Internet) || live_route == Some(RouteMethod::Internet))
+        && local_vpn.active())
+    .then(|| {
+        let failed_around = input.tries_of(RouteMethod::Internet).is_some_and(|t| t.around_failures >= 2 && !t.changed);
+        if !local_vpn.has(vpn_flag::BYPASSABLE) || failed_around {
+            Path::Through
+        } else {
+            Path::Around
+        }
+    });
+
+    // Rule 7: what the views show.
+    let carried: Vec<RouteMethod> = match live_route {
+        Some(route) => std::iter::once(route).chain(input.live.lanes.iter().map(|(r, _)| *r)).collect(),
+        None => Vec::new(),
+    };
+    let vpn = carried.iter().find(|r| matches!(r, RouteMethod::Internet | RouteMethod::Relay)).map(|&route| {
+        let internet = route == RouteMethod::Internet;
+        let ours = local_vpn.active() && !(internet && path == Some(Path::Around));
+        let theirs = peer.is_some_and(|p| {
+            let vpn = p.vpn();
+            vpn.active() && !(internet && vpn.has(vpn_flag::AROUND))
+        });
+        RouteVpn { ours, theirs }
+    });
+
+    Plan {
+        next_eval_ms: input.work.period_ms(),
+        same_network: same,
+        blocked,
+        try_now,
+        refresh,
+        lanes,
+        lane_dialer,
+        relay,
+        path,
+        carried,
+        vpn,
+    }
+}

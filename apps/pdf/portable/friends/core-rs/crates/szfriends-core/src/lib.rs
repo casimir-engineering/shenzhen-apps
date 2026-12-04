@@ -20,6 +20,7 @@ pub mod intents;
 pub mod nearby;
 pub mod paths;
 pub mod presentation;
+pub mod routes;
 pub mod session;
 pub mod store;
 pub mod sync;

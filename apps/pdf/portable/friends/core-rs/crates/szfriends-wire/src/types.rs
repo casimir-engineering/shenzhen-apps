@@ -227,6 +227,9 @@ pub mod tag {
     /// files that arrived lately, since the ACK that said so may have gone with the session before (ADR 0001,
     /// Corrections, Received files confirmed again). A helper that does not know it reads a plain ACK.
     pub const VERIFIED: u8 = 56;
+    /// PING: this side's STATUS for the route planner (ADR 0027 § 1), a nested tag-length-value list
+    /// ([`crate::status`]). A helper that does not know it skips it and reads a plain PING.
+    pub const STATUS: u8 = 57;
 
     /// The tags only a fast-transfers session carries: never sent to a peer that did not negotiate them.
     pub fn is_fast_transfers(tag: u8) -> bool {

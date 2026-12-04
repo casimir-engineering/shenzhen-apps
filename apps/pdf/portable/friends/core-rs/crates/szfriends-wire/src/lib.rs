@@ -22,6 +22,7 @@ pub mod payload;
 pub mod ranges;
 pub mod route;
 pub mod rules;
+pub mod status;
 pub mod stream;
 pub mod types;
 
@@ -30,4 +31,5 @@ pub use fields::Fields;
 pub use frame::Frame;
 pub use payload::HandshakePayload;
 pub use route::RouteMethod;
+pub use status::Status;
 pub use types::{tag, CloseReason, FrameType, NoiseCipher, Pattern};
