@@ -230,6 +230,7 @@ pub(crate) fn event(state: &mut State, event: OnlineEvent) {
         | OnlineEvent::ReachChanged(_)
         | OnlineEvent::ById(_)
         | OnlineEvent::Join(_)
+        | OnlineEvent::DirectTry { .. }
         | OnlineEvent::Removed => {}
     }
 }
