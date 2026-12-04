@@ -37,6 +37,9 @@ typedef enum {
  * waves, online: the globe); the globe for connecting (styles draw it in the offline colour), OFFLINE for a route
  * that is down, NONE for kind none or one this view does not know. */
 SZFriendsGtkGlyphKind szfriends_gtk_route_glyph(SZFriendsGtkRouteKind kind, SZFriendsGtkRouteMethod method);
+/* PROTOCOL.md found: the route glyph of each method seeing the person now (those drawn here, up to three, in the
+ * helper's order) into `kinds`; none without the helper's words for them. Returns how many. */
+guint szfriends_gtk_found_glyphs(const SZFriendsGtkFound *found, SZFriendsGtkGlyphKind kinds[3]);
 
 /* A `size` px square drawing `kind`; NONE draws nothing. */
 GtkWidget *szfriends_gtk_glyph_new(SZFriendsGtkGlyphKind kind, int size);

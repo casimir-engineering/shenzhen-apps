@@ -65,10 +65,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL muted;
 // list_row id_confirmed: the Friends server confirmed this person holds the Friends ID (a small check).
 @property(nonatomic, readonly) BOOL idConfirmed;
-// list_row and nearby_person found: how the person is seen nearby now, as route icons (lan, p2p_wifi, bluetooth) and
-// the helper's label at the start of the second line, before the subtitle. Empty and nil when not nearby.
+// list_row and nearby_person found: how the person is seen nearby now (lan, p2p_wifi, bluetooth) and the helper's
+// label. A Nearby row draws them at the start of its second line, before the subtitle; a list row draws the icons
+// under the time with the route's (listRouteIcons). Empty and nil when not nearby.
 @property(nonatomic, copy, readonly) NSArray<NSString *> *foundMethods;
 @property(nonatomic, copy, readonly, nullable) NSString *foundLabel;
+// A list row's icons under the time, left to right (SZFriendsListRouteIcons), and their tooltip; empty and nil while
+// the row shows its waiting pill or answer buttons there, and on Nearby rows.
+@property(nonatomic, copy, readonly) NSArray<NSString *> *listRouteIcons;
+@property(nonatomic, copy, readonly, nullable) NSString *listRouteTip;
 // What the row says under the pointer while it refuses files (list_row drop_refusal), or nil when it shows nothing.
 - (nullable NSString *)refusalText;
 // The list above the rows already says why the files are refused (drop_folders_refused, drop_not_a_file): a row that
@@ -94,9 +99,21 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The known methods of a PROTOCOL.md found object, in its order; none without a label (SZFriendsRowFound.m).
 NSArray<NSString *> *SZFriendsFoundMethods(NSDictionary *_Nullable found);
-// Draws the methods' icons and `label` (nil: the icons alone) from the left of `line`; returns the width used.
-CGFloat SZFriendsDrawFound(NSArray<NSString *> *methods, NSString *_Nullable label, NSRect line,
+// Draws the methods' icons and `label` from the left of `line`; returns the width used.
+CGFloat SZFriendsDrawFound(NSArray<NSString *> *methods, NSString *label, NSRect line,
                            SZFriendsAppearance *appearance);
+// What a list row draws under the time: the route's icon, then each found method it does not already show. Offline
+// or still connecting while something sees the person, the found icons alone (a crossed circle beside them would
+// contradict them). `routeFirst` says whether the first icon is the route's own (drawn in its colour); `tip` gets
+// the route's words and, when found adds icons, the found words.
+NSArray<NSString *> *SZFriendsListRouteIcons(NSDictionary *_Nullable route, NSArray<NSString *> *foundMethods,
+                                             NSString *_Nullable foundLabel, BOOL *routeFirst,
+                                             NSString *_Nullable *_Nullable tip);
+// Where `count` such icons go, ending at `right` (empty for none); and drawing them there, the first in `routeKind`'s
+// colour when it is the route's own (nil: all found methods, in the nearby colour). Returns the width drawn.
+NSRect SZFriendsListRouteIconsRect(NSUInteger count, CGFloat right, CGFloat top);
+CGFloat SZFriendsDrawListRouteIcons(NSArray<NSString *> *icons, NSString *_Nullable routeKind, NSRect rect,
+                                    SZFriendsAppearance *appearance);
 
 extern const CGFloat SZFriendsRowHeight;
 

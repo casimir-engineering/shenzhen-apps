@@ -4,6 +4,7 @@
 #ifndef SZFRIENDS_GTK_ROW_PRIVATE_H
 #define SZFRIENDS_GTK_ROW_PRIVATE_H
 
+#include "gtk/szfriends_gtk_glyphs.h"
 #include "gtk/szfriends_gtk_row.h"
 
 G_BEGIN_DECLS
@@ -15,7 +16,7 @@ struct _SZFriendsGtkRow {
     GtkWidget parent;
     SZFriendsGtkLink *link;
     SZFriendsGtkRowFacts facts;
-    char *conversation_id, *nearby_id, *drop_label, *drop_refusal, *route_label;
+    char *conversation_id, *nearby_id, *drop_label, *drop_refusal, *route_label, *found_words;
     gboolean clickable, dimmed, hovered, value_loaded, refusal_above;
     /* Rows are reused by position: `tenure` counts the people who have held this row, so a press or a drag that
      * began under one person is never completed for the next (security review, wave 6b). */
@@ -26,7 +27,10 @@ struct _SZFriendsGtkRow {
     SZFriendsGtkRowLook look;
     GtkWidget *lead, *bar, *dot, *avatar, *title, *check, *subtitle;
     GtkWidget *time_box, *time, *pill, *route, *actions, *accessory, *status, *drop_pill;
-    GtkWidget *found, *found_icons, *found_label; /* how someone nearby was found, before the subtitle */
+    GtkWidget *route_box, *route_found[3];         /* under the time: the route's icon, then found methods' */
+    SZFriendsGtkGlyphKind list_found[3];           /* a list row's found methods, as glyphs */
+    guint n_list_found;
+    GtkWidget *found, *found_icons, *found_label; /* how someone nearby was found, before the subtitle (Nearby) */
     GtkDropTarget *target;
     /* The row's menu (PROTOCOL.md list_row menu), its known items only: labels, and each item's index in `menu`. */
     GPtrArray *menu_labels; /* char * */

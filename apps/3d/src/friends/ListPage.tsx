@@ -17,7 +17,7 @@ import {
   useRunAction,
 } from "./parts";
 import { RowMenu, useLongPress, type MenuPoint } from "./RowMenu";
-import { FoundLine, Glyph, RouteIcon } from "./glyphs";
+import { Glyph, RowRouteIcons } from "./glyphs";
 import { useView } from "./store";
 import {
   dragHasFiles,
@@ -527,9 +527,8 @@ function Row({
               </span>
             )}
           </span>
-          {/* How a friend nearby was found, as icons, then their latest message. Unread, the message stands out. */}
+          {/* Their latest message. Unread, it stands out. */}
           <span className="szf-row-line">
-            <FoundLine found={row.found} iconsOnly />
             <span
               className={`szf-row-subtitle ${row.waiting || refusal ? "emphasis" : ""} ${
                 row.unread && !row.waiting && !refusal && row.style !== "muted"
@@ -547,7 +546,7 @@ function Row({
             {row.waiting ? (
               <span className="szf-waiting">{row.waiting.label}</span>
             ) : (
-              <RouteIcon route={row.route} />
+              <RowRouteIcons route={row.route} found={row.found} />
             )}
           </span>
         )}

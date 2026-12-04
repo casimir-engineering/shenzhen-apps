@@ -55,6 +55,24 @@ SZFriendsGtkGlyphKind szfriends_gtk_route_glyph(SZFriendsGtkRouteKind kind, SZFr
     return kind == SZFRIENDS_GTK_ROUTE_LOCAL ? SZFRIENDS_GTK_GLYPH_ROUTE_LAN : SZFRIENDS_GTK_GLYPH_ROUTE_INTERNET;
 }
 
+/* PROTOCOL.md found: the route glyph of each method seeing the person now (those this view draws, up to three, in
+ * the helper's order), none without the helper's words for them. */
+guint szfriends_gtk_found_glyphs(const SZFriendsGtkFound *found, SZFriendsGtkGlyphKind kinds[3]) {
+    static const struct { const char *name; SZFriendsGtkRouteMethod method; } methods[] = {
+        {"lan", SZFRIENDS_GTK_METHOD_LAN}, {"p2p_wifi", SZFRIENDS_GTK_METHOD_P2P_WIFI},
+        {"bluetooth", SZFRIENDS_GTK_METHOD_BLUETOOTH}};
+    guint count = 0;
+    if (!found || !found->label || !*found->label) return 0;
+    for (char **m = found->methods; m && *m && count < 3; m++) {
+        SZFriendsGtkRouteMethod method = SZFRIENDS_GTK_METHOD_UNSET;
+        for (gsize i = 0; i < G_N_ELEMENTS(methods); i++)
+            if (!g_strcmp0(*m, methods[i].name)) method = methods[i].method;
+        if (method == SZFRIENDS_GTK_METHOD_UNSET) continue; /* a method this view has no icon for */
+        kinds[count++] = szfriends_gtk_route_glyph(SZFRIENDS_GTK_ROUTE_LOCAL, method);
+    }
+    return count;
+}
+
 /* The stroked outline of `kind` in its unit box; `width` is the stroke and `dots` up to two filled circles (x, y, r;
  * r 0 for none) for the glyphs that carry them. Returns the box's side in units. The route icons are
  * mac/SZFriendsIcons.m's SZFRoutePaths, point for point. */

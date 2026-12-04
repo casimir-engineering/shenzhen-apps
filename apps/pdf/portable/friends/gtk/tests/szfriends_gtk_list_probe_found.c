@@ -1,6 +1,6 @@
-/* How someone nearby was found (PROTOCOL.md found, client capability nearby.found): on Nearby's people and on a
- * friend's list row, one route icon per method seeing them (the network's waves, the Bluetooth rune, both) and the
- * helper's words for them; nothing at all for someone not nearby. */
+/* How someone nearby was found (PROTOCOL.md found, client capability nearby.found): on Nearby's people, one route
+ * icon per method seeing them (the network's waves, the Bluetooth rune, both) and the helper's words for them; on a
+ * friend's list row, those icons under the time after the route's own; nothing at all for someone not nearby. */
 
 #include "szfriends_gtk_list_probe.h"
 
@@ -48,7 +48,7 @@ const char szfg_nearby_found[] =
     "\"LW\",\"color\":\"#7a3f4f\"},\"title\":\"Lena Weber\",\"subtitle\":\"Visible now\",\"status_label\""
     ":null,\"action\":{\"action\":\"send_request\",\"label\":\"Request\",\"style\":\"primary\"},\"accessi"
     "bility_label\":\"Lena Weber, visible now\",\"found\":{\"methods\":[\"bluetooth\"],\"label\":\"Blueto"
-    "oth LE\"}},{\"nearby_id\":\"n_2b90\",\"conversation_id\":\"c_tomas\",\"avatar\":{\"kind\":\"animal\",\""
+    "oth\"}},{\"nearby_id\":\"n_2b90\",\"conversation_id\":\"c_tomas\",\"avatar\":{\"kind\":\"animal\",\""
     "set\":1,\"index\":4,\"initials\":\"TR\",\"color\":\"#4a6a2f\"},\"title\":\"Tomás Rivera\",\"subtitle"
     "\":\"Visible now\",\"status_label\":\"Request sent\",\"action\":null,\"accessibility_label\":\"Tomás"
     " Rivera, request sent\",\"found\":{\"methods\":[\"lan\",\"bluetooth\"],\"label\":\"Local network and"
@@ -70,9 +70,9 @@ static guint shown_glyphs(GtkWidget *row, SZFriendsGtkGlyphKind *kinds) {
     return count;
 }
 
-/* A Nearby row says how in words too (`spelled`); a friend's list row shows the icons alone, the words its tooltip. */
+/* A Nearby row says how in words, after one icon per method. */
 static void expect_found(GtkWidget *row, const char *name, const char *label, SZFriendsGtkGlyphKind first,
-                         SZFriendsGtkGlyphKind second, gboolean spelled) {
+                         SZFriendsGtkGlyphKind second) {
     SZFriendsGtkGlyphKind kinds[3] = {0};
     guint count = row ? shown_glyphs(row, kinds) : 0;
     GtkWidget *words = row ? szfriends_gtk_row_get_part(row, SZFRIENDS_GTK_ROW_PART_FOUND) : NULL;
@@ -84,10 +84,30 @@ static void expect_found(GtkWidget *row, const char *name, const char *label, SZ
     }
     EXPECT(shown && !g_strcmp0(gtk_label_get_text(GTK_LABEL(words)), label) &&
                !g_strcmp0(gtk_widget_get_tooltip_text(gtk_widget_get_parent(words)), label) &&
-               gtk_widget_get_visible(words) == spelled,
-           "%s: says \"%s\"%s", name, label, spelled ? "" : " in its tooltip only");
+               gtk_widget_get_visible(words),
+           "%s: says \"%s\"", name, label);
     EXPECT(count == want && kinds[0] == first && (want < 2 || kinds[1] == second),
            "%s: one route icon per method (%u)", name, count);
+}
+
+/* A friend's list row: nothing before the latest message; under the time the route's icon, then each found method's
+ * it does not already show, with both sets of words as the tooltip. */
+static void expect_list_icons(GtkWidget *row, const char *name, const char *tip, SZFriendsGtkGlyphKind first,
+                              SZFriendsGtkGlyphKind second) {
+    SZFriendsGtkGlyphKind kinds[3] = {0}, under[4] = {0};
+    GtkWidget *icons = row ? szfriends_gtk_row_get_part(row, SZFRIENDS_GTK_ROW_PART_ROUTE) : NULL;
+    guint before = row ? shown_glyphs(row, kinds) : 0, count = 0;
+    for (GtkWidget *glyph = icons ? gtk_widget_get_first_child(icons) : NULL; glyph;
+         glyph = gtk_widget_get_next_sibling(glyph))
+        if (gtk_widget_get_visible(glyph) && count < 4) under[count++] = szfriends_gtk_glyph_get_kind(glyph);
+    guint want = (first != SZFRIENDS_GTK_GLYPH_NONE) + (second != SZFRIENDS_GTK_GLYPH_NONE);
+    EXPECT(row && !before && !gtk_widget_get_visible(gtk_widget_get_parent(
+                                 szfriends_gtk_row_get_part(row, SZFRIENDS_GTK_ROW_PART_FOUND))),
+           "%s: nothing before the latest message", name);
+    EXPECT(count == want && under[0] == first && (want < 2 || under[1] == second),
+           "%s: %u icons under the time", name, count);
+    EXPECT(icons && !g_strcmp0(gtk_widget_get_tooltip_text(icons), tip), "%s: the icons' tooltip says \"%s\" (%s)",
+           name, tip, icons ? gtk_widget_get_tooltip_text(icons) : "none");
 }
 
 static void test_list_rows(SZFGHarness *harness) {
@@ -96,14 +116,14 @@ static void test_list_rows(SZFGHarness *harness) {
     guint seen = list->parts->list_snapshots;
     szfriends_fake_helper_set_view_data(harness->fake, "list", szfg_list_found);
     EXPECT(szfg_list_wait_snapshot(list, seen) && szfg_list_wait_rows(list, 4), "the friends seen nearby arrive");
-    expect_found(szfg_list_row(list, "c_mei"), "Mei", "Local network", SZFRIENDS_GTK_GLYPH_ROUTE_LAN,
-                 SZFRIENDS_GTK_GLYPH_NONE, FALSE);
-    expect_found(szfg_list_row(list, "c_jonas"), "Jonas", "Bluetooth", SZFRIENDS_GTK_GLYPH_ROUTE_BLUETOOTH,
-                 SZFRIENDS_GTK_GLYPH_NONE, FALSE);
-    expect_found(szfg_list_row(list, "c_kenji"), "Kenji", "Local network and Bluetooth",
-                 SZFRIENDS_GTK_GLYPH_ROUTE_LAN, SZFRIENDS_GTK_GLYPH_ROUTE_BLUETOOTH, FALSE);
-    expect_found(szfg_list_row(list, "c_lena"), "Lena", NULL, SZFRIENDS_GTK_GLYPH_NONE, SZFRIENDS_GTK_GLYPH_NONE,
-                 FALSE);
+    expect_list_icons(szfg_list_row(list, "c_mei"), "Mei", "Nearby", SZFRIENDS_GTK_GLYPH_ROUTE_LAN,
+                      SZFRIENDS_GTK_GLYPH_NONE);
+    expect_list_icons(szfg_list_row(list, "c_jonas"), "Jonas", "Nearby · Bluetooth", SZFRIENDS_GTK_GLYPH_ROUTE_LAN,
+                      SZFRIENDS_GTK_GLYPH_ROUTE_BLUETOOTH);
+    expect_list_icons(szfg_list_row(list, "c_kenji"), "Kenji", "Nearby · Local network and Bluetooth",
+                      SZFRIENDS_GTK_GLYPH_ROUTE_LAN, SZFRIENDS_GTK_GLYPH_ROUTE_BLUETOOTH);
+    expect_list_icons(szfg_list_row(list, "c_lena"), "Lena", "Nearby", SZFRIENDS_GTK_GLYPH_ROUTE_LAN,
+                      SZFRIENDS_GTK_GLYPH_NONE);
     /* Rows are reused by position: the next snapshot's people never keep the last one's icons. */
     seen = list->parts->list_snapshots;
     szfriends_fake_helper_set_view_fixture(harness->fake, "list", "list.json");
@@ -135,13 +155,13 @@ static void test_nearby_people(SZFGHarness *harness) {
     GPtrArray *rows = parts->rows;
     if (rows->len == 4) {
         expect_found(g_ptr_array_index(rows, 0), "Kenji (a friend)", "Local network", SZFRIENDS_GTK_GLYPH_ROUTE_LAN,
-                     SZFRIENDS_GTK_GLYPH_NONE, TRUE);
+                     SZFRIENDS_GTK_GLYPH_NONE);
         expect_found(g_ptr_array_index(rows, 1), "Lena", "Bluetooth", SZFRIENDS_GTK_GLYPH_ROUTE_BLUETOOTH,
-                     SZFRIENDS_GTK_GLYPH_NONE, TRUE);
+                     SZFRIENDS_GTK_GLYPH_NONE);
         expect_found(g_ptr_array_index(rows, 2), "Tomás", "Local network and Bluetooth",
-                     SZFRIENDS_GTK_GLYPH_ROUTE_LAN, SZFRIENDS_GTK_GLYPH_ROUTE_BLUETOOTH, TRUE);
+                     SZFRIENDS_GTK_GLYPH_ROUTE_LAN, SZFRIENDS_GTK_GLYPH_ROUTE_BLUETOOTH);
         expect_found(g_ptr_array_index(rows, 3), "coral-lagoon", NULL, SZFRIENDS_GTK_GLYPH_NONE,
-                     SZFRIENDS_GTK_GLYPH_NONE, TRUE);
+                     SZFRIENDS_GTK_GLYPH_NONE);
     }
     szfriends_fake_helper_set_view_fixture(harness->fake, "nearby", "nearby-visible-bluetooth-off.json");
     szfg_list_close(list);

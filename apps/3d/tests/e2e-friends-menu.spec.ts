@@ -272,7 +272,8 @@ const listFound = {
       ...row,
       // Daniel nearby over Bluetooth, so the list draws that route icon to compare with.
       route: row.conversation_id === 'c_daniel' ? {kind: 'local', method: 'bluetooth', label: 'Nearby, over Bluetooth'} : row.route,
-      found: {c_mei: LAN, c_kenji: BOTH, c_daniel: BLUETOOTH}[row.conversation_id] ?? null,
+      // Priya's session is down while Bluetooth and the local network both see her.
+      found: {c_mei: BOTH, c_kenji: BOTH, c_daniel: BLUETOOTH, c_priya: BOTH}[row.conversation_id] ?? null,
     })),
   },
 };
@@ -286,20 +287,48 @@ test('rows say how each person nearby was found, with the route icon of each met
         icons: [...line.querySelectorAll('svg path')].map(path => path.getAttribute('d')),
       })),
     );
-  // The route icons the list already draws: Mei's route is the local network, Daniel's Bluetooth.
-  const routeIcon = (name: string) => row(page, name).locator('.szf-route svg path').getAttribute('d');
-  const lan = await routeIcon('Mei Lin');
-  const bluetooth = await routeIcon('Daniel Ortiz');
-  expect(lan).not.toEqual(bluetooth);
+  // The icons under the time, the only ones a list row draws.
+  const icons = (name: string) =>
+    row(page, name).locator('.szf-row-routes svg path').evaluateAll(paths => paths.map(path => path.getAttribute('d')));
+  const [lan] = await icons('Mei Lin');
+  const [bluetooth] = await icons('Daniel Ortiz');
+  const [offline] = await icons('tulip‑canyon');
+  expect(new Set([lan, bluetooth, offline]).size).toBe(3);
 
-  // In the Friends list the icons alone say it, before the latest message; the words are their tooltip.
-  expect(await shown(row(page, 'Mei Lin'))).toEqual([{text: '', icons: [lan]}]);
-  expect(await shown(row(page, 'Kenji Sato'))).toEqual([{text: '', icons: [lan, bluetooth]}]);
-  expect(await shown(row(page, 'Daniel Ortiz'))).toEqual([{text: '', icons: [bluetooth]}]);
-  await expect(row(page, 'Kenji Sato').locator('.szf-found')).toHaveAttribute('title', 'Local network and Bluetooth');
-  // Friends not nearby say nothing about it.
-  await expect(row(page, 'Priya Raman').locator('.szf-found')).toHaveCount(0);
+  // Nothing before the latest message.
+  await expect(page.locator('.szf-rows .szf-found')).toHaveCount(0);
+  await expect(row(page, 'Mei Lin').locator('.szf-row-line svg')).toHaveCount(0);
   await expect(row(page, 'Mei Lin').locator('.szf-row-subtitle')).toBeVisible();
+  // The session's route first, then each other way the friend is seen; the tooltip gives both.
+  expect(await icons('Mei Lin')).toEqual([lan, bluetooth]);
+  await expect(row(page, 'Mei Lin').locator('.szf-row-routes')).toHaveAttribute(
+    'title',
+    'Nearby, on your network · Local network and Bluetooth',
+  );
+  // Found the way the session goes: one icon, the route's words.
+  expect(await icons('Daniel Ortiz')).toEqual([bluetooth]);
+  await expect(row(page, 'Daniel Ortiz').locator('.szf-row-routes')).toHaveAttribute('title', 'Nearby, over Bluetooth');
+  // No session yet, but seen: the found icons, without a crossed circle beside them.
+  expect(await icons('Priya Raman')).toEqual([lan, bluetooth]);
+  await expect(row(page, 'Priya Raman').locator('.szf-row-routes')).toHaveAttribute('title', 'Local network and Bluetooth');
+  await expect(row(page, 'Priya Raman').locator('.szf-row-routes')).not.toHaveClass(/offline/);
+  // Not seen at all: the crossed circle.
+  await expect(row(page, 'tulip‑canyon').locator('.szf-row-routes')).toHaveAttribute('title', 'Not nearby right now');
+  // A row waiting for an answer says so there instead.
+  await expect(row(page, 'Kenji Sato').locator('.szf-row-routes')).toHaveCount(0);
+  await expect(row(page, 'Kenji Sato').locator('.szf-waiting')).toBeVisible();
+  // The icons sit right-aligned under the time, inside the row.
+  const fits = await page.locator('.szf-rows .szf-row-meta').evaluateAll(metas =>
+    metas.every(meta => {
+      const time = meta.querySelector('.szf-time')!.getBoundingClientRect();
+      const group = meta.querySelector('.szf-row-routes');
+      const panel = meta.closest('.szf-panel')!.getBoundingClientRect();
+      if (!group) return true;
+      const box = group.getBoundingClientRect();
+      return box.top >= time.bottom && Math.abs(box.right - time.right) < 1 && box.right <= panel.right;
+    }),
+  );
+  expect(fits).toBe(true);
 
   await page.getByRole('tab', {name: 'Nearby'}).click();
   const person = (name: string) => page.locator('.szf-nearby .szf-row', {hasText: name});

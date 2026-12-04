@@ -648,8 +648,10 @@ The Nearby tab: the visibility action, then people as each method reports them.
   route icon per method (the same icons as `route`, § Shared objects) and the label on the row. It is `null` when
   no method sees the person, and the row's `accessibility_label` then ends without it; otherwise it ends "Found over
   Local network and Bluetooth". A friend's `list` row carries the same `found` while they are nearby, and `null`
-  otherwise, as every other row does; there views draw the icons alone before the subtitle, with `label` as their
-  tooltip, so the latest message keeps the line. Without `nearby.found` neither carries the key.
+  otherwise, as every other row does; there views draw the icons under the time with the route's icon (each method
+  the route's icon does not already show; while the route is `offline` or `connecting`, the found icons in place of
+  the route's), with the route's `label` and this `label` as their tooltip, so the latest message keeps its line.
+  Without `nearby.found` neither carries the key.
 
 ### `conversation`
 

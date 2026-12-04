@@ -140,7 +140,9 @@ SZFriendsGtkRowLook szfriends_gtk_row_get_look(GtkWidget *row);
 /* The row's own labels and marks, for the suite: what they say and carry as tooltips. */
 typedef enum {
     SZFRIENDS_GTK_ROW_PART_TITLE, SZFRIENDS_GTK_ROW_PART_SUBTITLE, SZFRIENDS_GTK_ROW_PART_TIME,
-    SZFRIENDS_GTK_ROW_PART_WAITING, SZFRIENDS_GTK_ROW_PART_ROUTE, SZFRIENDS_GTK_ROW_PART_CHECK,
+    SZFRIENDS_GTK_ROW_PART_WAITING,
+    SZFRIENDS_GTK_ROW_PART_ROUTE, /* a list row's icons under the time: a box of glyphs, the route's then found's */
+    SZFRIENDS_GTK_ROW_PART_CHECK,
     SZFRIENDS_GTK_ROW_PART_STATUS, SZFRIENDS_GTK_ROW_PART_PILL,
     SZFRIENDS_GTK_ROW_PART_FOUND,      /* how someone nearby was found: its words ("Local network") */
     SZFRIENDS_GTK_ROW_PART_FOUND_ICONS /* and a box of route glyphs, one shown per method */

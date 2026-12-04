@@ -45,10 +45,32 @@ void szfriends_gtk_row_refresh(SZFriendsGtkRow *row) {
     set_class(row->subtitle, "unread", look.unread_dot && !row->facts.waiting && !look.muted);
     gtk_widget_set_visible(row->time_box, look.right == SZFRIENDS_GTK_ROW_RIGHT_TIME);
     gtk_widget_set_visible(row->pill, look.waiting_pill);
-    /* The route line keeps its height without an icon, so the time stays on the title's line in every row. */
-    gtk_widget_set_visible(row->route, !look.waiting_pill);
-    gtk_widget_set_opacity(row->route, look.route_icon ? 1 : 0);
-    gtk_widget_set_tooltip_text(row->route, look.route_icon ? row->route_label : NULL);
+    /* Under the time, the only place a list row shows how the friend is reached: the route's icon, then each found
+     * method it does not already show. Offline or still connecting while something sees them, the found icons alone:
+     * a crossed circle beside them would contradict them. */
+    SZFriendsGtkGlyphKind route_glyph = szfriends_gtk_route_glyph(row->facts.route, row->facts.route_method);
+    gboolean live = row->facts.route == SZFRIENDS_GTK_ROUTE_LOCAL || row->facts.route == SZFRIENDS_GTK_ROUTE_ONLINE;
+    gboolean seen = row->n_list_found && !look.waiting_pill && look.right == SZFRIENDS_GTK_ROW_RIGHT_TIME;
+    gboolean found_only = seen && !live;
+    gboolean route_shown = look.route_icon && !found_only;
+    guint extras = 0;
+    for (guint i = 0; i < G_N_ELEMENTS(row->route_found); i++) {
+        gboolean show = i < row->n_list_found &&
+                        (found_only || (seen && route_shown && live && row->list_found[i] != route_glyph));
+        if (show) szfriends_gtk_glyph_set_kind(row->route_found[i], row->list_found[i]);
+        gtk_widget_set_visible(row->route_found[i], show);
+        extras += show;
+    }
+    gboolean any = route_shown || extras;
+    /* The icon line keeps its height without an icon, so the time stays on the title's line in every row. */
+    gtk_widget_set_visible(row->route_box, !look.waiting_pill);
+    gtk_widget_set_visible(row->route, route_shown || !any);
+    gtk_widget_set_opacity(row->route_box, any ? 1 : 0);
+    char *tip = found_only ? g_strdup(row->found_words)
+                : route_shown && extras ? g_strdup_printf("%s · %s", row->route_label, row->found_words)
+                : route_shown ? g_strdup(row->route_label) : NULL;
+    gtk_widget_set_tooltip_text(row->route_box, tip);
+    g_free(tip);
     gtk_widget_set_visible(row->actions, look.right == SZFRIENDS_GTK_ROW_RIGHT_ACTIONS);
     if (row->accessory) gtk_widget_set_visible(row->accessory, look.right == SZFRIENDS_GTK_ROW_RIGHT_ACCESSORY);
     gtk_widget_set_visible(row->status, look.right == SZFRIENDS_GTK_ROW_RIGHT_STATUS);
@@ -62,7 +84,7 @@ void szfriends_gtk_row_refresh(SZFriendsGtkRow *row) {
     gtk_label_set_width_chars(GTK_LABEL(row->drop_pill), sentence ? 30 : -1);
     gtk_label_set_max_width_chars(GTK_LABEL(row->drop_pill), sentence ? 30 : -1);
     set_class(row->drop_pill, "warning", look.pill_warning);
-    szfriends_gtk_glyph_set_kind(row->route, szfriends_gtk_route_glyph(row->facts.route, row->facts.route_method));
+    szfriends_gtk_glyph_set_kind(row->route, route_glyph);
     set_class(row->route, "local", row->facts.route == SZFRIENDS_GTK_ROUTE_LOCAL);
     set_class(row->route, "online", row->facts.route == SZFRIENDS_GTK_ROUTE_ONLINE);
 }
@@ -78,29 +100,24 @@ static void set_name(SZFriendsGtkRow *row, const char *accessibility_label, cons
     gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_LABEL, name ? name : "", -1);
 }
 
-/* PROTOCOL.md found: one route icon per method seeing the person now, then the helper's words for them. A friend's
- * row in the Friends list shows the icons alone, so their latest message keeps the line; the words stay its tooltip. */
-static void set_found(SZFriendsGtkRow *row, const SZFriendsGtkFound *found, gboolean words) {
-    static const struct { const char *name; SZFriendsGtkRouteMethod method; } methods[] = {
-        {"lan", SZFRIENDS_GTK_METHOD_LAN}, {"p2p_wifi", SZFRIENDS_GTK_METHOD_P2P_WIFI},
-        {"bluetooth", SZFRIENDS_GTK_METHOD_BLUETOOTH}};
-    GtkWidget *glyph = gtk_widget_get_first_child(row->found_icons);
+/* A Nearby row says how the person was found first on the subtitle's line: the icons, then the helper's words. A
+ * friend's list row shows nothing there; its icons go under the time, with the route's (szfriends_gtk_row_refresh). */
+static void set_found(SZFriendsGtkRow *row, const SZFriendsGtkFound *found, gboolean list_row) {
+    SZFriendsGtkGlyphKind kinds[3];
+    guint count = szfriends_gtk_found_glyphs(found, kinds);
+    row->n_list_found = list_row ? count : 0;
+    for (guint i = 0; i < row->n_list_found; i++) row->list_found[i] = kinds[i];
+    replace(&row->found_words, list_row && found ? found->label : NULL);
     guint shown = 0;
-    for (char **m = found ? found->methods : NULL; m && *m && glyph; m++) {
-        SZFriendsGtkRouteMethod method = SZFRIENDS_GTK_METHOD_UNSET;
-        for (gsize i = 0; i < G_N_ELEMENTS(methods); i++)
-            if (!g_strcmp0(*m, methods[i].name)) method = methods[i].method;
-        if (method == SZFRIENDS_GTK_METHOD_UNSET) continue; /* a method this view has no icon for */
-        szfriends_gtk_glyph_set_kind(glyph, szfriends_gtk_route_glyph(SZFRIENDS_GTK_ROUTE_LOCAL, method));
-        gtk_widget_set_visible(glyph, TRUE);
-        glyph = gtk_widget_get_next_sibling(glyph);
-        shown++;
+    for (GtkWidget *glyph = gtk_widget_get_first_child(row->found_icons); glyph;
+         glyph = gtk_widget_get_next_sibling(glyph), shown++) {
+        if (!list_row && shown < count) szfriends_gtk_glyph_set_kind(glyph, kinds[shown]);
+        gtk_widget_set_visible(glyph, !list_row && shown < count);
     }
-    for (; glyph; glyph = gtk_widget_get_next_sibling(glyph)) gtk_widget_set_visible(glyph, FALSE);
-    const char *label = found && found->label ? found->label : "";
+    const char *label = !list_row && found && found->label ? found->label : "";
     gtk_label_set_text(GTK_LABEL(row->found_label), label);
-    gtk_widget_set_visible(row->found_label, words && *label != '\0');
-    gtk_widget_set_visible(row->found, shown || (words && *label));
+    gtk_widget_set_visible(row->found_label, *label != '\0');
+    gtk_widget_set_visible(row->found, *label != '\0');
     gtk_widget_set_tooltip_text(row->found, *label ? label : NULL);
 }
 
@@ -136,7 +153,7 @@ void szfriends_gtk_row_set_list_row(GtkWidget *widget, const SZFriendsGtkListRow
     szfriends_gtk_avatar_set(row->avatar, &list_row->avatar);
     gtk_label_set_text(GTK_LABEL(row->title), list_row->title);
     gtk_label_set_text(GTK_LABEL(row->subtitle), list_row->subtitle);
-    set_found(row, list_row->found, FALSE);
+    set_found(row, list_row->found, TRUE);
     gtk_label_set_text(GTK_LABEL(row->time), list_row->time_label);
     gtk_label_set_text(GTK_LABEL(row->pill), list_row->waiting ? list_row->waiting->label : "");
     replace(&row->route_label, list_row->route.label);
@@ -176,7 +193,7 @@ void szfriends_gtk_row_set_nearby_person(GtkWidget *widget, const SZFriendsGtkNe
     szfriends_gtk_avatar_set(row->avatar, &person->avatar);
     gtk_label_set_text(GTK_LABEL(row->title), person->title);
     gtk_label_set_text(GTK_LABEL(row->subtitle), person->subtitle);
-    set_found(row, person->found, TRUE);
+    set_found(row, person->found, FALSE);
     gtk_label_set_text(GTK_LABEL(row->status), person->status_label ? person->status_label : "");
     row->facts.has_status = person->status_label && *person->status_label;
     szfriends_gtk_row_actions_apply(row->actions, NULL, 0);
@@ -276,7 +293,7 @@ static void build(SZFriendsGtkRow *row) {
     gtk_box_append(GTK_BOX(title_line), row->check);
     row->subtitle = label("szfriends-row-subtitle", 0);
     gtk_widget_set_hexpand(row->subtitle, TRUE);
-    /* How someone nearby was found sits first on the subtitle's line, so the time keeps its place. */
+    /* In Nearby, how someone was found sits first on the subtitle's line, so the status keeps its place. */
     row->found = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     gtk_widget_add_css_class(row->found, "szfriends-row-found");
     gtk_widget_set_margin_end(row->found, 6);
@@ -304,13 +321,22 @@ static void build(SZFriendsGtkRow *row) {
     row->time = label("szfriends-row-time", 1);
     row->pill = label("szfriends-pill", 0.5f);
     gtk_widget_set_halign(row->pill, GTK_ALIGN_END);
+    /* Under the time, right-aligned with it and tight: the route's icon, then the found methods' it lacks. */
+    row->route_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 1);
+    gtk_widget_set_halign(row->route_box, GTK_ALIGN_END);
+    gtk_widget_set_can_target(row->route_box, TRUE); /* for its tooltip; a click still reaches the row */
     row->route = szfriends_gtk_glyph_new(SZFRIENDS_GTK_GLYPH_ROUTE_OFFLINE, 13);
     gtk_widget_add_css_class(row->route, "szfriends-route");
-    gtk_widget_set_halign(row->route, GTK_ALIGN_END);
-    gtk_widget_set_can_target(row->route, TRUE);
+    gtk_box_append(GTK_BOX(row->route_box), row->route);
+    for (gsize i = 0; i < G_N_ELEMENTS(row->route_found); i++) {
+        row->route_found[i] = szfriends_gtk_glyph_new(SZFRIENDS_GTK_GLYPH_NONE, 13);
+        gtk_widget_add_css_class(row->route_found[i], "szfriends-found-icon"); /* the nearby route's colour */
+        gtk_widget_set_visible(row->route_found[i], FALSE);
+        gtk_box_append(GTK_BOX(row->route_box), row->route_found[i]);
+    }
     gtk_box_append(GTK_BOX(row->time_box), row->time);
     gtk_box_append(GTK_BOX(row->time_box), row->pill);
-    gtk_box_append(GTK_BOX(row->time_box), row->route);
+    gtk_box_append(GTK_BOX(row->time_box), row->route_box);
     row->actions = szfriends_gtk_row_actions_new();
     gtk_widget_set_margin_start(row->actions, 10);
     szfriends_gtk_row_actions_set_handler(row->actions, row_action, row);
@@ -348,6 +374,7 @@ static void row_finalize(GObject *object) {
     g_free(row->drop_label);
     g_free(row->drop_refusal);
     g_free(row->route_label);
+    g_free(row->found_words);
     G_OBJECT_CLASS(szfriends_gtk_row_parent_class)->finalize(object);
 }
 
@@ -444,7 +471,7 @@ GtkWidget *szfriends_gtk_row_get_accessory(GtkWidget *widget) {
 GtkWidget *szfriends_gtk_row_get_part(GtkWidget *widget, SZFriendsGtkRowPart part) {
     SZFriendsGtkRow *row = szfriends_gtk_row_of(widget);
     if (!row) return NULL;
-    GtkWidget *parts[] = {row->title, row->subtitle, row->time, row->pill, row->route, row->check, row->status,
+    GtkWidget *parts[] = {row->title, row->subtitle, row->time, row->pill, row->route_box, row->check, row->status,
                           row->drop_pill, row->found_label, row->found_icons};
     return (gsize)part < G_N_ELEMENTS(parts) ? parts[part] : NULL;
 }

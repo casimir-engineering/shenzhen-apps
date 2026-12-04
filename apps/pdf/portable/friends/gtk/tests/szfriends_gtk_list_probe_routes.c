@@ -1,5 +1,6 @@
 /* A row's route icon follows the connection method (szfriends_gtk_glyphs.h): Mei's row is served with each route in
- * turn and draws that method's glyph, in its kind's colour, with the helper's label as its tooltip; and the fixtures'
+ * turn and draws that method's glyph, in its kind's colour, with the helper's label as the tooltip of the icons under
+ * the time; and the fixtures'
  * rows show theirs (list.json: Mei on the network, Daniel over direct Wi-Fi, Priya offline; online-list.json: Mei
  * direct and Daniel through the relay in the online colour, Priya's globe grey while an attempt connects). */
 
@@ -45,7 +46,7 @@ static gboolean mei_shows(gpointer data) {
     SZFGRouteWait *wait = data;
     GtkWidget *glyph = route_glyph(szfg_list_row(wait->list, "c_mei"));
     return glyph && szfriends_gtk_glyph_get_kind(glyph) == wait->kind &&
-           !g_strcmp0(gtk_widget_get_tooltip_text(glyph), wait->label);
+           !g_strcmp0(gtk_widget_get_tooltip_text(gtk_widget_get_parent(glyph)), wait->label);
 }
 
 typedef struct {

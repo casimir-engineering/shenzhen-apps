@@ -203,32 +203,69 @@ const FOUND_GLYPHS: Record<string, GlyphName> = {
   p2p_wifi: "p2p_wifi",
   bluetooth: "bluetooth",
 };
-/**
- * How a person nearby was found: the route icon of each method that sees them, then the helper's words. A friend's
- * row in the Friends list shows the icons alone (`iconsOnly`), before their latest message; the words are the tooltip.
- */
-export function FoundLine({
-  found,
-  iconsOnly = false,
-}: {
-  found: Found | null | undefined;
-  iconsOnly?: boolean;
-}) {
-  if (!found?.label) return null;
-  const glyphs = found.methods
+const foundGlyphs = (found: Found | null | undefined): GlyphName[] =>
+  (found?.methods ?? [])
     .map((method) => FOUND_GLYPHS[method])
     .filter((name): name is GlyphName => Boolean(name));
-  if (iconsOnly && !glyphs.length) return null;
+
+/** How a person nearby was found: the route icon of each method that sees them, then the helper's words. */
+export function FoundLine({ found }: { found: Found | null | undefined }) {
+  if (!found?.label) return null;
   return (
-    <span
-      className={`szf-found ${iconsOnly ? "icons-only" : ""}`}
-      data-methods={found.methods.join(" ")}
-      title={iconsOnly ? found.label : undefined}
-    >
-      {glyphs.map((name) => (
+    <span className="szf-found" data-methods={found.methods.join(" ")}>
+      {foundGlyphs(found).map((name) => (
         <Glyph key={name} name={name} size={11} />
       ))}
-      {!iconsOnly && <span>{found.label}</span>}
+      <span>{found.label}</span>
+    </span>
+  );
+}
+
+/**
+ * What a friend's row in the Friends list draws under the time: the session's route icon, then each other way the
+ * friend is seen nearby (`found`). Offline or still connecting while something sees them, the found icons alone:
+ * a crossed circle beside them would contradict them. The tooltip gives the route's words and the found words.
+ */
+export function rowRouteIcons(
+  route: Route | null | undefined,
+  found: Found | null | undefined,
+): { names: GlyphName[]; dim: boolean; title: string | null } {
+  const seen = found?.label ? foundGlyphs(found) : [];
+  const live = route?.kind === "local" || route?.kind === "online";
+  if (!live && seen.length)
+    return { names: seen, dim: false, title: found!.label };
+  const primary = routeGlyph(route);
+  if (!primary) return { names: [], dim: false, title: null };
+  const extra = live ? seen.filter((name) => name !== primary) : [];
+  const words = [route?.label, extra.length ? found!.label : null].filter(
+    (part): part is string => Boolean(part),
+  );
+  return {
+    names: [primary, ...extra],
+    dim: !live,
+    title: words.length ? words.join(" · ") : null,
+  };
+}
+export function RowRouteIcons({
+  route,
+  found,
+}: {
+  route: Route | null | undefined;
+  found: Found | null | undefined;
+}) {
+  const { names, dim, title } = rowRouteIcons(route, found);
+  if (!names.length) return null;
+  return (
+    <span
+      className={`szf-route szf-row-routes ${dim ? "offline" : ""}`}
+      data-methods={names.join(" ")}
+      title={title ?? undefined}
+      role="img"
+      aria-label={title ?? undefined}
+    >
+      {names.map((name) => (
+        <Glyph key={name} name={name} size={12} />
+      ))}
     </span>
   );
 }

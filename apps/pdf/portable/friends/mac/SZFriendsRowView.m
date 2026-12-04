@@ -21,7 +21,8 @@ const CGFloat SZFriendsRowHeight = 50;
     NSString *_idConfirmedLabel;
     BOOL _unread;
     BOOL _listRow;
-    NSRect _routeRect;
+    NSRect _routeRect; // the icons under the time, right-aligned with it
+    BOOL _routeFirst;  // the first of listRouteIcons is the route's own (its colour); the rest are found methods
     NSRect _idConfirmedRect;
     NSString *_dragConversationID; // whom the row showed when the drag over it entered; nil outside a drag
 }
@@ -181,7 +182,6 @@ static BOOL SZFSamePerson(NSString *a, NSString *b) {
 - (void)layout {
     [super layout];
     [self removeAllToolTips];
-    _routeRect = NSZeroRect;
     if (_accessoryButton) {
         CGFloat width = MAX(64, [_accessoryButton fittingWidth]);
         _accessoryButton.frame = NSMakeRect(NSWidth(self.bounds) - 8 - width, floor((NSHeight(self.bounds) - 28) / 2),
@@ -192,10 +192,12 @@ static BOOL SZFSamePerson(NSString *a, NSString *b) {
         _actionsView.frame = NSMakeRect(NSWidth(self.bounds) - 8 - width, floor((NSHeight(self.bounds) - 28) / 2),
                                         width, 28);
     }
-    if (SZFStr(_route, @"label") && !_waitingLabel && ![self showsRowActions]) {
-        _routeRect = NSMakeRect(NSWidth(self.bounds) - 8 - 13, 27, 13, 13);
-        [self addToolTipRect:NSInsetRect(_routeRect, -3, -3) owner:self userData:NULL];
-    }
+    NSString *tip = nil; // the icons under the time, unless the waiting pill or the answer buttons are there
+    _listRouteIcons = _listRow && !_waitingLabel && ![self showsRowActions]
+                          ? SZFriendsListRouteIcons(_route, _foundMethods, _foundLabel, &_routeFirst, &tip) : @[];
+    _listRouteTip = [tip copy];
+    _routeRect = SZFriendsListRouteIconsRect(_listRouteIcons.count, NSWidth(self.bounds) - 8, 27); // empty for none
+    if (_listRouteTip.length) [self addToolTipRect:NSInsetRect(_routeRect, -3, -3) owner:self userData:NULL];
     // The confirmed-ID check sits right after the title, wherever the title's width puts it; the title line carries
     // the tooltip and answers only when the pointer is on the check (as last drawn).
     if (_idConfirmed && _idConfirmedLabel.length)
@@ -205,7 +207,7 @@ static BOOL SZFSamePerson(NSString *a, NSString *b) {
 - (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)point userData:(void *)data {
     (void)view, (void)tag;
     if (data) return NSPointInRect(point, NSInsetRect(_idConfirmedRect, -3, -3)) ? (_idConfirmedLabel ?: @"") : @"";
-    return SZFStr(_route, @"label") ?: @"";
+    return _listRouteTip ?: @"";
 }
 
 // While files are dragged, or while "Send 2 files to…" waits for a click, a row that cannot receive them says why
@@ -388,8 +390,8 @@ static CGFloat SZFPill(NSString *text, CGFloat right, CGFloat y, NSFont *font, N
             rightWidth = MAX(rightWidth, SZFPill(_waitingLabel, right, 26, pillFont, appearance.accentColor,
                                                  appearance.backgroundColor));
         } else if (!NSIsEmptyRect(_routeRect)) {
-            SZFriendsDrawRouteIcon(SZFriendsRouteGlyph(_route), _routeRect,
-                                   SZFriendsRouteColor(appearance, SZFStr(_route, @"kind")));
+            NSString *kind = _routeFirst ? SZFStr(_route, @"kind") : nil; // SZFriendsRowFound.m draws them
+            rightWidth = MAX(rightWidth, SZFriendsDrawListRouteIcons(_listRouteIcons, kind, _routeRect, appearance));
         }
     } else if (_statusLabel.length) {
         NSFont *font = appearance.secondaryFont;
@@ -410,10 +412,9 @@ static CGFloat SZFPill(NSString *text, CGFloat right, CGFloat y, NSFont *font, N
     // The small check beside a Friends ID the server confirmed is this person's.
     _idConfirmedRect = _idConfirmed ? NSMakeRect(textX + titleWidth + 3, midY - 14, 10, 10) : NSZeroRect;
     if (_idConfirmed) SZFriendsDrawCheckIcon(_idConfirmedRect, appearance.successColor);
-    CGFloat foundWidth = SZFriendsDrawFound(_foundMethods, _listRow ? nil : _foundLabel, // SZFriendsRowFound.m
-                                            NSMakeRect(textX, midY + 1, textWidth, 17), appearance);
-    NSString *subtitle = _listRow || !foundWidth || !_subtitle.length ? _subtitle
-                                                                       : [@" · " stringByAppendingString:_subtitle];
+    CGFloat foundWidth = _listRow ? 0 : SZFriendsDrawFound(_foundMethods, _foundLabel ?: @"", // SZFriendsRowFound.m
+                                                           NSMakeRect(textX, midY + 1, textWidth, 17), appearance);
+    NSString *subtitle = !foundWidth || !_subtitle.length ? _subtitle : [@" · " stringByAppendingString:_subtitle];
     SZFDrawLine(subtitle, NSMakeRect(textX + foundWidth, midY + 1, MAX(0, textWidth - foundWidth), 17),
                 appearance.secondaryFont, subtitleColor, NSTextAlignmentLeft);
 }

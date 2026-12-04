@@ -314,8 +314,7 @@
   color: var(--jade);
   display: inline-flex;
 }
-/* How a person nearby was found: the method icons, then their words, under the subtitle (in the Friends list, the
-   icons alone, before the latest message). */
+/* How a person nearby was found: the method icons, then their words, under the subtitle. */
 .szf-found {
   display: flex;
   align-items: center;
@@ -332,15 +331,17 @@
 .szf-found svg {
   flex-shrink: 0;
 }
-.szf-found.icons-only {
-  flex-shrink: 0;
-}
 .szf-route {
   display: inline-flex;
   color: var(--secondary);
 }
 .szf-route.offline {
   color: var(--muted);
+}
+/* A list row's ways to reach the friend, under the time: tight, right-aligned. */
+.szf-row-routes {
+  gap: 1px;
+  justify-content: flex-end;
 }
 .szf-avatar {
   display: inline-flex;

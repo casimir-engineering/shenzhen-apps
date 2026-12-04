@@ -1,6 +1,6 @@
 // Shenzhen Friends views tests: how a nearby person was found (PROTOCOL.md found, capability nearby.found). Nearby rows
-// draw one route icon per method and the helper's label before the subtitle, and a nearby friend's list row the icons
-// alone; a row without `found` (not nearby, or an older helper) draws neither. The snapshots are written here as the spec gives them.
+// draw one route icon per method and the helper's label before the subtitle; a nearby friend's list row draws the
+// icons under the time, after its route's; a row without `found` (not nearby, or an older helper) draws neither. The snapshots are written here as the spec gives them.
 
 #import "SZFriendsViewsTestSupport.h"
 
@@ -94,7 +94,7 @@ void SZFTestFoundRows(void) {
     [rows[0] configureWithNearbyPerson:person];
     SZFExpect(rows[0].foundMethods.count == 0 && !rows[0].foundLabel, @"an older helper: nothing");
 
-    // The list: only Mei, seen nearby, says how.
+    // The list: only Mei, seen nearby, says how, under the time after her route's icon; nothing before her message.
     [page showNearby:NO];
     [page applySnapshot:SZFTestFoundList()];
     [window.contentView layoutSubtreeIfNeeded];
@@ -103,7 +103,33 @@ void SZFTestFoundRows(void) {
         SZFExpect(mei ? [row.foundLabel isEqualToString:@"Local network and Bluetooth"] && row.foundMethods.count == 2
                       : row.foundLabel == nil && row.foundMethods.count == 0,
                   @"%@: %@", row.conversationID, row.foundLabel);
+        if (!mei) continue;
+        SZFExpect([row.listRouteIcons isEqual:(@[ @"lan", @"bluetooth" ])] &&
+                      [row.listRouteTip isEqualToString:@"Nearby, on your network · Local network and Bluetooth"],
+                  @"Mei under the time: %@ %@", row.listRouteIcons, row.listRouteTip);
+        CGFloat textX = 22 + 34 + 10, midY = NSMidY(row.bounds), right = NSWidth(row.bounds) - 8;
+        NSUInteger before = SZFRoutePixels(row, NSMakeRect(textX, midY + 3, 25, 13), route);
+        NSUInteger lan = SZFRoutePixels(row, NSMakeRect(right - 27, 27, 13, 13), route);
+        NSUInteger bluetooth = SZFRoutePixels(row, NSMakeRect(right - 13, 27, 13, 13), route);
+        SZFExpect(!before && lan > 4 && bluetooth > 4, @"Mei: %lu before the message, %lu and %lu under the time",
+                  (unsigned long)before, (unsigned long)lan, (unsigned long)bluetooth);
     }
+    // Not connected but seen: the found icons alone, with their words; not seen at all, the crossed circle.
+    NSMutableDictionary *priya = [[SZFTestFoundList()[@"rows"] filteredArrayUsingPredicate:
+                                      [NSPredicate predicateWithFormat:@"conversation_id == 'c_priya'"]]
+                                      .firstObject mutableCopy];
+    SZFriendsRowView *probe = [[SZFriendsRowView alloc] initWithContext:context];
+    probe.frame = NSMakeRect(0, 0, 380, SZFriendsRowHeight);
+    [probe configureWithListRow:priya];
+    [probe layoutSubtreeIfNeeded];
+    SZFExpect([probe.listRouteIcons isEqual:@[ @"offline" ]] &&
+                  [probe.listRouteTip isEqualToString:@"Not nearby right now"],
+              @"Priya not seen: %@ %@", probe.listRouteIcons, probe.listRouteTip);
+    priya[@"found"] = SZFFound(@[ @"bluetooth" ], @"Bluetooth");
+    [probe configureWithListRow:priya];
+    [probe layoutSubtreeIfNeeded];
+    SZFExpect([probe.listRouteIcons isEqual:@[ @"bluetooth" ]] && [probe.listRouteTip isEqualToString:@"Bluetooth"],
+              @"Priya seen over Bluetooth: %@ %@", probe.listRouteIcons, probe.listRouteTip);
     // The helper's own golden snapshots: every row with `found` draws its label and methods.
     [page applySnapshot:SZFTestSnapshot(@"list-found")];
     [page showNearby:YES];
