@@ -320,8 +320,27 @@ pub fn start(_state_dir: &Path, _loopback: bool, _sink: Arc<Sink>) -> Option<u16
     None
 }
 
+/// A netsim test build's relay in place of the list's, so a device check can use our relay before any list names it:
+/// `$SZFRIENDS_TEST_IROH_RELAY` at run time, else the same name when the core was built (a phone's test app has no
+/// environment of its own). Never in a release: netsim builds only.
+pub const ENV_TEST_IROH_RELAY: &str = "SZFRIENDS_TEST_IROH_RELAY";
+
+#[cfg(all(feature = "quic", feature = "netsim"))]
+fn test_relay() -> Option<String> {
+    std::env::var(ENV_TEST_IROH_RELAY)
+        .ok()
+        .or_else(|| option_env!("SZFRIENDS_TEST_IROH_RELAY").map(str::to_owned))
+        .filter(|url| url.starts_with("https://"))
+}
+
 /// The relay the signed host list names for protocol 3 (or none), for the endpoint now and when it starts again.
 pub fn set_relay(relay: Option<&str>) {
+    #[cfg(all(feature = "quic", feature = "netsim"))]
+    if let Some(test) = test_relay() {
+        crate::log!("iroh: test relay {test} (netsim build), not the list's");
+        szfriends_iroh::set_relay(Some(&test));
+        return;
+    }
     #[cfg(feature = "quic")]
     szfriends_iroh::set_relay(relay);
     #[cfg(not(feature = "quic"))]
