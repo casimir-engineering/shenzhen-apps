@@ -66,6 +66,6 @@ impl Link {
             }
             out.finish(LINGER);
         });
-        Self { writer, finished: false, radio: None, written: None }
+        Self::with_writer(writer)
     }
 }

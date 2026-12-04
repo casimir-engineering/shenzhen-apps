@@ -5,7 +5,11 @@
 // never be mistaken for a published build. The debug flow (platform-build.mjs android --friends --debug) is unchanged.
 //
 //   node scripts/friends/android-release.mjs [--target aarch64|armv7|i686|x86_64 …] [--version <x.y.z>]
-//     [--version-code <n>] [--out <apk>]
+//     [--version-code <n>] [--out <apk>] [--netsim]
+//
+// --netsim builds a test APK with the Friends core's network-conditions tool (cargo feature netsim, the Kotlin cellular
+// binding and CHANGE_NETWORK_STATE; tools/netsim in shenzhen-pdf's Friends drives it through `adb forward`), by running
+// the build with SZFRIENDS_TEST_NETSIM=1, which tools/release refuses. Never for a published build.
 //
 // --version builds the APK as another version than tauri.conf.json's (its versionCode follows, 0.2.2 → 2002), and
 // --version-code sets the versionCode alone (Tauri derives 2000 from 0.2.0): for a test build that installs over a
@@ -34,6 +38,7 @@ const version = option("version");
 if (version !== undefined && !/^\d+\.\d+\.\d+$/.test(version))
   fail("--version takes x.y.z");
 const versionCode = option("version-code");
+const netsim = argv.includes("--netsim");
 if (versionCode !== undefined && !/^\d+$/.test(versionCode))
   fail("--version-code takes a whole number");
 const fail = (message) => {
@@ -95,7 +100,11 @@ const built = spawnSync(
   {
     cwd: root,
     stdio: "inherit",
-    env: { ...process.env, CARGO_PROFILE_RELEASE_STRIP: "symbols" },
+    env: {
+      ...process.env,
+      CARGO_PROFILE_RELEASE_STRIP: "symbols",
+      ...(netsim ? { SZFRIENDS_TEST_NETSIM: "1" } : {}),
+    },
   },
 );
 if (built.status !== 0) fail("the release build failed");

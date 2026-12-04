@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+# netsim: network conditions for a Friends core built with the cargo feature `netsim` (test builds only), set at run
+# time from this Mac, so nobody touches a device's settings to try a network. core-rs/README.md § Network conditions
+# says where each condition acts; the core's grammar is crates/szfriends-helper/src/netsim/command.rs.
+#
+#   tools/netsim <target> <command …>
+#
+# Targets:
+#   mac:<state dir>   a desktop helper or loopback-peer in that test home (it wrote its port to <state dir>/netsim.port)
+#   mac:<port>        the same, by port ($SZFRIENDS_NETSIM_PORT when it was started)
+#   adb:<serial>      the Friends core in a phone's test app (port 47300), reached through `adb -s <serial> forward`
+#
+# Commands (one per call; kinds: lan, p2p_wifi, internet, relay, bluetooth, all; the direction after the kind is up
+# (what the device sends), down (what it receives) or both, and both when left out):
+#   rate <kind|all> [up|down|both] <rate|off>          rates: 2mbit, 500kbit, 1gbit (bits/s); 250kB, 1MB (bytes/s)
+#   delay <kind|all> [up|down|both] <time|off> [jitter <time>]     times: 80ms, 1.5s
+#   loss <kind|all> [up|down|both] <percent|off>       2%  (QUIC datagrams only: TCP and Bluetooth are reliable)
+#   block <kind|all> [close <time>]                    dials fail; links stall, then end after <time> (default 30s)
+#   unblock <kind|all>
+#   drop-wifi                                          as if Wi-Fi vanished: LAN and direct Wi-Fi end, network change
+#   restore-wifi
+#   cellular on|off                                    Android: bind the app to the phone's real cellular network
+#   status                                             conditions, live links, bytes carried per kind
+#   restore                                            everything back as it was
+#
+# Examples:
+#   tools/netsim mac:/tmp/home-a rate all both 2mbit
+#   tools/netsim mac:/tmp/home-a delay internet 80ms jitter 20ms
+#   tools/netsim adb:R5CT1234 drop-wifi
+#
+# Prints the core's one-line reply; exits 1 when it starts with `error`, 2 when the core cannot be reached.
+
+import os
+import shutil
+import socket
+import subprocess
+import sys
+
+PHONE_PORT = 47300
+
+
+def fail(message, status=2):
+    print(f"netsim: {message}", file=sys.stderr)
+    sys.exit(status)
+
+
+def adb_path():
+    found = shutil.which("adb")
+    if found:
+        return found
+    sdk = os.environ.get("ANDROID_HOME") or os.path.expanduser("~/Library/Android/sdk")
+    candidate = os.path.join(sdk, "platform-tools", "adb")
+    if os.path.exists(candidate):
+        return candidate
+    fail("adb not found (PATH, $ANDROID_HOME)")
+
+
+def ask(port, command):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=30) as connection:
+            connection.sendall((command + "\n").encode())
+            reply = b""
+            while not reply.endswith(b"\n"):
+                piece = connection.recv(4096)
+                if not piece:
+                    break
+                reply += piece
+    except OSError as error:
+        fail(f"no netsim control on 127.0.0.1:{port}: {error} (a core built with --features netsim?)")
+    return reply.decode(errors="replace").strip()
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1] in ("-h", "--help"):
+        with open(__file__) as file:
+            lines = file.read().splitlines()[1:]
+        for line in lines:
+            if not line.startswith("#"):
+                break
+            print(line[2:] if line.startswith("# ") else line[1:], file=sys.stderr)
+        sys.exit(64)
+    target, command = sys.argv[1], " ".join(sys.argv[2:])
+    kind, _, where = target.partition(":")
+    forward = None
+    if kind == "mac":
+        if where.isdigit():
+            port = int(where)
+        else:
+            try:
+                with open(os.path.join(where, "netsim.port")) as file:
+                    port = int(file.read().strip())
+            except (OSError, ValueError) as error:
+                fail(f"no port in {where}/netsim.port: {error}")
+    elif kind == "adb" and where:
+        adb = adb_path()
+        result = subprocess.run([adb, "-s", where, "forward", "tcp:0", f"tcp:{PHONE_PORT}"],
+                                capture_output=True, text=True)
+        if result.returncode != 0 or not result.stdout.strip().isdigit():
+            fail(f"adb forward failed: {result.stderr.strip() or result.stdout.strip()}")
+        port = int(result.stdout.strip())
+        forward = (adb, where, port)
+    else:
+        fail("target is mac:<state dir>, mac:<port> or adb:<serial>")
+    try:
+        reply = ask(port, command)
+    finally:
+        if forward:
+            adb, serial, local = forward
+            subprocess.run([adb, "-s", serial, "forward", "--remove", f"tcp:{local}"], capture_output=True)
+    print(reply)
+    sys.exit(1 if not reply.startswith("ok") else 0)
+
+
+main()

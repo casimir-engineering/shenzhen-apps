@@ -21,7 +21,8 @@ from common import Failure, git, label, say  # noqa: E402
 APPS = ("pdf", "files", "3d")
 
 # Friends' test-only switches: SZFRIENDS_TEST_* read when a core is compiled (option_env!: SZFRIENDS_TEST_INTERNET_ONLY,
-# SZFRIENDS_TEST_BLUETOOTH_ONLY, SZFRIENDS_TEST_STACK_LOG, SZFRIENDS_TEST_SCTP), FRIENDS_TEST_BUILD_FLAGS for the
+# SZFRIENDS_TEST_BLUETOOTH_ONLY, SZFRIENDS_TEST_STACK_LOG, SZFRIENDS_TEST_SCTP; SZFRIENDS_TEST_NETSIM, which puts the
+# network-conditions tool in Shenzhen 3D's phone build and its Kotlin), FRIENDS_TEST_BUILD_FLAGS for the
 # Objective-C helper (friends/friends.mk), and SHENZHEN_FAST_TEST_BUILD, which builds Shenzhen 3D's phone core without
 # its release optimisation (apps/3d/scripts/platform-build.mjs); also SZPDF_TEST_DRIVER, ShenzhenPDF's szdrive test
 # driver (apps/pdf/portable/tools/szdrive). Every build a release starts inherits this

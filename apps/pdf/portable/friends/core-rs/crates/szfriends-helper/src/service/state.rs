@@ -163,6 +163,9 @@ impl State {
                 crate::events::sleep_flushed(); // a Mac holds its sleep until now (events.rs)
             }
             SystemEvent::Wake | SystemEvent::NetworkChanged => {
+                if event == SystemEvent::NetworkChanged {
+                    crate::log!("network changed: local status read again, nearby restarted, routes raced again");
+                }
                 self.routes.network_changed();
                 if let Some(online) = &self.online {
                     online.network_changed();

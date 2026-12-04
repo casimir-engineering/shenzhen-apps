@@ -29,6 +29,11 @@ friends-smoke = ["friends", "tauri-plugin-szfriends/test-homes"]
 # a phone reaches friends anywhere and makes and opens links. Desktops reach the helper, which has it already.
 # platform-build.mjs turns it on for Friends phone builds.
 friends-online = ["friends", "tauri-plugin-szfriends/online"]
+# Test builds only, never a release: the Friends core's network-conditions tool (tools/netsim in shenzhen-pdf's Friends:
+# rate, delay, loss, blocks, Wi-Fi dropped, the phone's real cellular), its control on 127.0.0.1:47300. platform-build.mjs
+# turns it on for a phone build made with SZFRIENDS_TEST_NETSIM=1 (scripts/friends/android-release.mjs --netsim),
+# which a release refuses.
+friends-netsim = ["friends", "tauri-plugin-szfriends/netsim"]
 # Test builds only: the Windows, Linux and iOS updater reads its releases from the local copy of GitHub that
 # SHENZHEN_3D_UPDATES_API names (scripts/updates/mock-github.mjs), with src-tauri/updates-test.conf.json, which lets
 # Tauri's updater use that copy's plain-HTTP address. Release builds always read GitHub.

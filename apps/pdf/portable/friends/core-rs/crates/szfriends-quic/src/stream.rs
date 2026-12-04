@@ -36,6 +36,14 @@ impl QuicStream {
         self.connection.remote_address()
     }
 
+    /// Test builds (`netsim`): what closes the connection at once, as the network-conditions tool ends a link whose
+    /// route went away.
+    #[cfg(feature = "netsim")]
+    pub fn closer(&self) -> impl Fn() + Send + Sync + 'static {
+        let connection = self.connection.clone();
+        move || connection.close(VarInt::from_u32(0), b"")
+    }
+
     /// The reading and writing halves, for a thread each.
     pub fn split(self) -> (QuicReader, QuicWriter) {
         let ended = Arc::new(AtomicBool::new(false));

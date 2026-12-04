@@ -12,6 +12,7 @@
 //! | [`stamp`] | the version and build every helper binary carries |
 //! | [`events`] | sleep, wake and network changes |
 //! | [`nearby`] | discovery's adapters: listeners, DNS-SD backends, the firewall's word (ADR 0015 § 9, § 15) |
+//! | `netsim` | test builds only: network conditions set at run time (rate, delay, loss, blocks, Wi-Fi, cellular) |
 //! | `linux`, `windows`, `macos` | the platform's lock, socket or pipe, peer checks, and key store |
 
 pub mod client;
@@ -24,6 +25,8 @@ pub mod log;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod nearby;
+#[cfg(feature = "netsim")]
+pub mod netsim;
 pub mod notify;
 pub mod presentation;
 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]

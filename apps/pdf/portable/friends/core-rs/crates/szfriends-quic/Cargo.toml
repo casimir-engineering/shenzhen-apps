@@ -8,6 +8,11 @@ publish.workspace = true
 
 # Pinned (ADR 0028, stage 2a). quinn's tokio runtime runs on one thread inside this crate; rustls with ring only (no
 # aws-lc, no WebPKI roots, no platform verifier); quinn-proto's BBR.
+[features]
+# Test builds only (the helper's `netsim` feature, never a default nor a release): every UDP socket goes through the
+# network-conditions shaper the helper installs (`src/netsim.rs`).
+netsim = []
+
 [dependencies]
 quinn = { version = "=0.11.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring"] }

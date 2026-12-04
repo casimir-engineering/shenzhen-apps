@@ -337,6 +337,21 @@ pub fn init<R: Runtime>(config: Config<R>) -> TauriPlugin<R> {
             match phone::native::Native::register(&_api) {
                 Ok(native) => {
                     nearby::install(native.handle());
+                    // A test build's network-conditions tool: `cellular on|off` binds the app to the phone's cellular
+                    // network through the Kotlin half (NearbyPlugin.netsimCellular).
+                    #[cfg(all(target_os = "android", feature = "netsim"))]
+                    {
+                        let handle = native.handle();
+                        szfriends_helper::netsim::control::set_cellular(Box::new(move |on| {
+                            let answer = handle.run_mobile_plugin::<serde_json::Value>(
+                                "netsimCellular",
+                                serde_json::json!({ "on": on }),
+                            );
+                            answer
+                                .map(|answer| answer["result"].as_str().unwrap_or("cellular").to_owned())
+                                .map_err(|error| error.to_string())
+                        }));
+                    }
                     app.manage(native);
                 }
                 Err(error) => link::log(&format!("no platform half: {error}")),

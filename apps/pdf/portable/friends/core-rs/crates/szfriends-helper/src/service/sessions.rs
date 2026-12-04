@@ -190,7 +190,8 @@ impl State {
         let bluetooth = route == szfriends_core::wire::RouteMethod::Bluetooth;
         let fast =
             matches!(route, szfriends_core::wire::RouteMethod::Lan | szfriends_core::wire::RouteMethod::PeerToPeerWifi);
-        let link = match Link::start(id, stream, self.input.clone(), Input::Link, emulated, (bluetooth, fast)) {
+        let link = match Link::start(id, stream, (self.input.clone(), Input::Link), emulated, (bluetooth, fast), route)
+        {
             Ok(link) => link,
             Err(error) => {
                 log!("session link: {error}");

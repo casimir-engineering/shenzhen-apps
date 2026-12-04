@@ -207,7 +207,17 @@ impl Service {
         if recorded == StoreIdentity::NoStore {
             store.record_identity(&identity.public_key()).map_err(|e| StartError::Store(e.to_string()))?;
         }
-        Ok(Self::run(identity, store))
+        let service = Self::run(identity, store);
+        // A test build's network conditions (`crate::netsim`): its control, and the network change it announces.
+        #[cfg(feature = "netsim")]
+        {
+            let input = service.input.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let changed = move || {
+                let _ = input.send(Input::System(SystemEvent::NetworkChanged));
+            };
+            crate::netsim::control::start(state_dir, Box::new(changed));
+        }
+        Ok(service)
     }
 
     fn run(identity: Identity, store: Store) -> Arc<Self> {

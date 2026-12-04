@@ -159,6 +159,65 @@ From `portable/`:
 Formatting is `cargo fmt` at 120 columns (`rustfmt.toml`); `cargo clippy --workspace --all-targets` stays clean.
 No test reaches a real keychain, credential store, Keystore or any network beyond loopback.
 
+## Network conditions (test builds)
+
+`szfriends-helper`'s cargo feature `netsim` (`src/netsim/`; on phones the Tauri plugin's `netsim`, Shenzhen 3D's
+`friends-netsim`) shapes this core's own traffic at run time, so nobody touches a device's settings to try a network.
+It is in no default feature list and no release: the Android APK gets it only from `android-release.mjs --netsim`,
+which builds with `SZFRIENDS_TEST_NETSIM=1`, and `tools/release` refuses to run with any `SZFRIENDS_TEST_` switch set.
+A core built with it logs `test build: compiled with netsim` and `netsim compiled in … control on 127.0.0.1:<port>`
+at every start.
+
+Control: TCP on 127.0.0.1, one command per line, one reply line (`ok …` or `error …`). A desktop helper or
+`loopback-peer` listens on `$SZFRIENDS_NETSIM_PORT`, else on a free port it writes to `<state dir>/netsim.port`; a phone
+on 47300. `../tools/netsim <target> <command>` sends one, with `mac:<state dir>`, `mac:<port>` or `adb:<serial>` (it
+runs `adb -s <serial> forward` itself). Kinds: `lan`, `p2p_wifi`, `internet`, `relay`, `bluetooth` or `all`; after the
+kind an optional `up` (what this device sends), `down` (what it receives) or `both` (the default).
+
+```text
+rate <kind|all> [up|down|both] <rate|off>          2mbit, 500kbit (bits/s); 250kB, 1MB (bytes/s)
+delay <kind|all> [up|down|both] <time|off> [jitter <time>]
+loss <kind|all> [up|down|both] <percent|off>
+block <kind|all> [close <time>]                    links end after <time>, 30s by default
+unblock <kind|all>
+drop-wifi | restore-wifi
+cellular on|off                                    Android test builds
+status                                             conditions, local STATUS facts, live links, bytes per kind
+restore                                            everything back
+```
+
+Where each acts:
+
+- **QUIC** (LAN and direct Wi-Fi today): on every datagram of quinn's UDP sockets (`szfriends-quic`'s `netsim`, a
+  wrapping `AsyncUdpSocket`). Loss drops datagrams; a rate queues them behind each other (about 100 ms of queue, then
+  tail drops); delay and jitter hold them (jitter keeps their order). BBR, loss recovery, path validation and the 30 s
+  idle timeout meet the real thing. A datagram's kind is its peer's session's route once a session runs, else a guess
+  from the address: 192.168.49.0/24 (Android's Wi-Fi Direct group) is `p2p_wifi`, loopback, private, link-local and
+  unique-local addresses `lan` (an AWDL peer's fe80:: address too until its session says), anything else `internet`.
+  Conditions set during a QUIC session meet BBR's 10-second minimum-RTT window: a delay added mid-transfer keeps the
+  congestion window at the old round trip's size (a few kilobytes) until BBR probes again, as a real path change would;
+  set delays before the session to measure a steady path.
+- **TCP, platform streams (Bluetooth, a Mac's or a phone's own connections) and data channels**: at the session's link
+  (`service/link_netsim.rs`): the rate paces bytes (both ways), delay and jitter hold them in order. Loss means nothing
+  on a reliable stream and is not applied. A data channel is shaped there too, not in libjuice (its ICE and SCTP have
+  no packet hook of ours).
+- **block**: dials of that kind fail (TCP at once, QUIC by timeout), new links of that kind are refused, live ones
+  stall, and after `close` (30 s, QUIC's idle timeout) they end as a lost route does; `unblock` lets the next dial
+  through.
+- **drop-wifi**: LAN and direct Wi-Fi links end at once, their dials and datagrams fail, the local STATUS reads no
+  Wi-Fi, no SSID and no network hashes (and no validated Internet unless a cable or cellular carries it), and the
+  service gets the network change a system notification gives (`network changed: …` in the log). Internet and relay
+  sessions go on, as over a phone's cellular. `restore-wifi` reverses it with another network change. A Mac's loopback
+  test homes read no local facts at all, so there only the links and the network change show.
+- **cellular on|off** (Android): the plugin's Kotlin (`tauri/android/src/netsim/`, compiled only with
+  `SZFRIENDS_TEST_NETSIM=1`, whose manifest alone holds `CHANGE_NETWORK_STATE`) requests the phone's cellular network
+  beside Wi-Fi and binds the process to it, so every socket opened from then on goes over cellular; then the network
+  change. With `drop-wifi` it is a phone on cellular alone. `off` unbinds.
+
+Two loopback test homes on one Mac, as the checks run them (`--features netsim`, `examples/befriend`,
+`examples/loopback-peer`, `$SZFRIENDS_TEST_LOOPBACK`): `tools/netsim mac:<home> rate all both 2mbit`, then `status`
+twice a few seconds apart for the bytes carried.
+
 ## Firewalls on Linux
 
 The helper never changes firewall settings (ADR 0015 § 15). With firewalld's `public` zone (Fedora Server, RHEL)

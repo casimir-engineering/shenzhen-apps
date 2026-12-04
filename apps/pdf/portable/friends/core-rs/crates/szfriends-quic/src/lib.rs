@@ -12,6 +12,8 @@
 //!   fingerprint the authenticated signalling carried ([`Fingerprint`]).
 
 mod config;
+#[cfg(feature = "netsim")]
+pub mod netsim;
 mod stream;
 mod tls;
 
@@ -101,6 +103,15 @@ fn udp_socket(address: SocketAddr) -> io::Result<std::net::UdpSocket> {
 fn endpoint(shared: &Shared, address: SocketAddr, server: Option<quinn::ServerConfig>) -> io::Result<quinn::Endpoint> {
     let socket = udp_socket(address)?;
     let _context = shared.handle.enter();
+    // A test build's network conditions act on every datagram (`netsim.rs`).
+    #[cfg(feature = "netsim")]
+    {
+        use quinn::Runtime;
+        let runtime = Arc::new(quinn::TokioRuntime);
+        let socket = netsim::wrap(runtime.wrap_udp_socket(socket)?);
+        quinn::Endpoint::new_with_abstract_socket(quinn::EndpointConfig::default(), server, socket, runtime)
+    }
+    #[cfg(not(feature = "netsim"))]
     quinn::Endpoint::new(quinn::EndpointConfig::default(), server, socket, Arc::new(quinn::TokioRuntime))
 }
 

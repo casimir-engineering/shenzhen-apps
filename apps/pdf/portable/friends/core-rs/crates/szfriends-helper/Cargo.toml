@@ -32,6 +32,10 @@ bluetooth = ["dep:bluer", "dep:tokio", "dep:futures", "dep:dbus"]
 # and dialled first when a peer advertises it. On in the desktop helper and the phone builds; without it the helper is
 # a protocol 2 helper on TCP alone.
 quic = ["dep:szfriends-quic"]
+# Test builds only, never a default nor in a release: network conditions set at run time (rate, delay, jitter, loss,
+# blocks per route kind, Wi-Fi dropped, Android's real cellular) through a control port on 127.0.0.1 (`src/netsim/`,
+# tools/netsim). A helper built with it logs `netsim compiled in` at every start.
+netsim = ["szfriends-quic?/netsim"]
 
 [dependencies]
 szfriends-core.workspace = true

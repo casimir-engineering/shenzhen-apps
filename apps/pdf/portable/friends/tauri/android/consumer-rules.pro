@@ -7,3 +7,5 @@
 -keepclassmembers class app.shenzhen.friends.nearby.** extends android.bluetooth.BluetoothGattCallback {
     public void onConnectionUpdated(android.bluetooth.BluetoothGatt, int, int, int, int);
 }
+# Test builds only: the network-conditions tool's cellular binding (src/netsim/), found by reflection when compiled in.
+-keep class app.shenzhen.friends.netsim.** { *; }

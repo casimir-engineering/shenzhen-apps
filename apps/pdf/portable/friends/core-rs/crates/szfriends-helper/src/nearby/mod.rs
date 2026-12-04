@@ -261,6 +261,12 @@ pub fn connect_any(addresses: &[SocketAddr], timeout: std::time::Duration) -> Op
 pub fn connect_first(addresses: &[SocketAddr], timeout: std::time::Duration) -> std::io::Result<TcpStream> {
     let mut last = std::io::Error::new(std::io::ErrorKind::AddrNotAvailable, "no address");
     for address in addresses {
+        // A test build's blocked route or dropped Wi-Fi (`crate::netsim`).
+        #[cfg(feature = "netsim")]
+        if let Err(error) = crate::netsim::dial(*address) {
+            last = error;
+            continue;
+        }
         match TcpStream::connect_timeout(address, timeout) {
             Ok(stream) => return Ok(stream),
             Err(error) => last = error,

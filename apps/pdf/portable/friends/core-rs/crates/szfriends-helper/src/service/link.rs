@@ -138,14 +138,33 @@ pub struct Link {
     radio: Option<Arc<RadioPace>>,
     /// A LAN or direct Wi-Fi link's write rate (`write_rate.rs`), which sizes its in-flight budget.
     written: Option<Arc<WriteRate>>,
+    /// A test build's network conditions know this link while it lives (`link_netsim.rs`).
+    #[cfg(feature = "netsim")]
+    netsim: Option<crate::netsim::Registration>,
 }
 
 impl Link {
     /// Starts both threads for `stream`; events go to `events` wrapped by `wrap`. `emulated`: a test home's emulated
     /// route; `None` everywhere else. `bluetooth`: the stream is a Bluetooth channel, paced to its radio
     /// (`radio_pace.rs`) when the platform owns it. `fast`: a LAN or direct Wi-Fi link, whose write rate is measured
-    /// (`write_rate.rs`).
+    /// (`write_rate.rs`). `route`: what a test build's network conditions shape it as (`link_netsim.rs`).
     pub fn start<E: Send + 'static>(
+        id: u64,
+        stream: LinkStream,
+        (events, wrap): (Sender<E>, fn(LinkEvent) -> E),
+        emulated: Option<Emulated>,
+        (bluetooth, fast): (bool, bool),
+        route: szfriends_core::wire::RouteMethod,
+    ) -> std::io::Result<Self> {
+        #[cfg(feature = "netsim")]
+        if let Some(kind) = crate::netsim::Kind::of_route(route) {
+            return Self::start_netsim(kind, id, stream, (events, wrap), emulated, (bluetooth, fast));
+        }
+        let _ = route;
+        Self::start_plain(id, stream, events, wrap, emulated, (bluetooth, fast))
+    }
+
+    fn start_plain<E: Send + 'static>(
         id: u64,
         stream: LinkStream,
         events: Sender<E>,
@@ -256,7 +275,7 @@ impl Link {
                 None => outgoing(None),
             }
         });
-        Self { writer, finished: false, radio: None, written: None }
+        Self::with_writer(writer)
     }
 
     fn start_tcp<E: Send + 'static>(
@@ -333,7 +352,7 @@ impl Link {
             finishing.store(true, Ordering::SeqCst);
             let _ = out.set_read_timeout(Some(Duration::from_secs(2)));
         });
-        Ok(Self { writer, finished: false, radio: None, written: None })
+        Ok(Self::with_writer(writer))
     }
 
     /// Both threads for a data channel the online driver opened: its messages in, the session's bytes out, and on
@@ -379,7 +398,18 @@ impl Link {
             out.drain(Duration::from_secs(2));
             out.close();
         });
-        Self { writer, finished: false, radio: None, written: None }
+        Self::with_writer(writer)
+    }
+
+    fn with_writer(writer: Sender<WriterMessage>) -> Self {
+        Self {
+            writer,
+            finished: false,
+            radio: None,
+            written: None,
+            #[cfg(feature = "netsim")]
+            netsim: None,
+        }
     }
 
     /// The friend acknowledged `bytes` that crossed this link (a HAVE's pieces): a Bluetooth link paces itself by
@@ -416,6 +446,9 @@ impl Link {
     }
 }
 
+#[cfg(feature = "netsim")]
+#[path = "link_netsim.rs"]
+mod netsim;
 #[cfg(feature = "quic")]
 #[path = "link_quic.rs"]
 mod quic;

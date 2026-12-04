@@ -17,7 +17,11 @@ fn is_tunnel(name: &str) -> bool {
 pub fn read() -> Option<PlatformStatus> {
     #[cfg(target_os = "linux")]
     {
-        linux::read()
+        let status = linux::read();
+        // A test build's dropped Wi-Fi hides it here, below the planner (`crate::netsim`).
+        #[cfg(feature = "netsim")]
+        let status = status.map(crate::netsim::mask_status);
+        status
     }
     #[cfg(not(target_os = "linux"))]
     {

@@ -26,6 +26,7 @@ const run = (...args) => {
 // § Locked builds), in Cargo.lock's place; Cargo.lock is put back afterwards, so builds without Friends keep the
 // placeholder.
 const friendsLock = 'src-tauri/friends/Cargo.lock';
+const netsim = process.env.SZFRIENDS_TEST_NETSIM === '1';
 function friendsArguments() {
   const setup = (...args) =>
     spawnSync(process.execPath, ['scripts/friends/setup-tauri-friends.mjs', ...args], { encoding: 'utf8' });
@@ -51,7 +52,10 @@ function friendsArguments() {
   // descriptions on iOS, and the core's phone.toml (the bundled SQLite's flags, ADR 0015 § 12) beside Friends' size
   // profile.
   if (phone) {
-    const tauri = ['--features', 'friends-online', '--config', 'src-tauri/friends/phones.conf.json'];
+    // SZFRIENDS_TEST_NETSIM=1: a test build with the core's network-conditions tool (android-release.mjs --netsim);
+    // releases refuse every SZFRIENDS_TEST_ switch.
+    const features = netsim ? 'friends-online,friends-netsim' : 'friends-online';
+    const tauri = ['--features', features, '--config', 'src-tauri/friends/phones.conf.json'];
     // Absolute: cargo runs from the Android or Xcode project, and takes a path it cannot find for a key.
     // SHENZHEN_FAST_TEST_BUILD=1: a test APK without fat LTO (phones-profile-test.toml); releases never set it.
     const profile = process.env.SHENZHEN_FAST_TEST_BUILD === '1' ? 'phones-profile-test.toml' : 'phones-profile.toml';
@@ -93,6 +97,13 @@ else if (friends) {
     const manifest = 'src-tauri/gen/android/app/src/main/AndroidManifest.xml';
     const { mobile } = JSON.parse(readFileSync('src-tauri/friends/phones.conf.json', 'utf8')).plugins['deep-link'];
     writeFileSync(manifest, withLinkFilters(readFileSync(manifest, 'utf8'), mobile));
+    // The network-conditions tool's `cellular on` asks for the phone's cellular network beside Wi-Fi: that build alone
+    // holds CHANGE_NETWORK_STATE (the manifest is put back afterwards).
+    if (netsim) {
+      const permission = '<uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />';
+      const text = readFileSync(manifest, 'utf8');
+      if (!text.includes(permission)) writeFileSync(manifest, text.replace(/(<manifest[^>]*>)/, `$1\n    ${permission}`));
+    }
   }
   const command = platform === 'desktop' ? ['build'] : [platform, 'build'];
   const status = npmRun('run', 'tauri', '--', ...command, ...tauri, ...extra, '--', ...cargo);

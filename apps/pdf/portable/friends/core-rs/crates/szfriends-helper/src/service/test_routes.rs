@@ -56,5 +56,7 @@ pub(super) fn compiled_test_switches() -> Vec<&'static str> {
     ]
     .into_iter()
     .filter_map(|(name, value)| value.map(|_| name))
+    // The network-conditions tool (cargo feature `netsim`, `crate::netsim`).
+    .chain(cfg!(feature = "netsim").then_some("netsim"))
     .collect()
 }

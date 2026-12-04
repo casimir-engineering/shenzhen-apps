@@ -68,7 +68,7 @@ impl PlatformStatus {
             bytes.filter(|b| !b.is_empty() && b.len() <= 32)
         });
         let lan6 = object.get("lan6").and_then(Value::as_str).and_then(|a| a.parse::<Ipv6Addr>().ok()).map(prefix64);
-        Some(Self {
+        let status = Self {
             wifi: flag("wifi"),
             ethernet: flag("ethernet"),
             cellular: flag("cellular"),
@@ -81,7 +81,11 @@ impl PlatformStatus {
             vpn,
             vpn_interfaces,
             network: NetworkFacts { ssid, lan4, lan6 },
-        })
+        };
+        // A test build's dropped Wi-Fi hides it here, below the planner (`crate::netsim`).
+        #[cfg(feature = "netsim")]
+        let status = crate::netsim::mask_status(status);
+        Some(status)
     }
 }
 

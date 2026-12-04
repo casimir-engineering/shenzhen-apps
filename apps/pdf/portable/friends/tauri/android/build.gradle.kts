@@ -24,6 +24,14 @@ android {
     }
 }
 
+// Test builds only: the network-conditions tool's cellular binding (src/netsim/, the core's `netsim` feature), compiled
+// in when the build runs with SZFRIENDS_TEST_NETSIM=1 (apps/3d's android-release.mjs --netsim), which a release refuses
+// (tools/release: every SZFRIENDS_TEST_ switch). Through the new DSL type: AGP 9 refuses the old one's source sets.
+if (System.getenv("SZFRIENDS_TEST_NETSIM") == "1") {
+    extensions.getByType(com.android.build.api.dsl.LibraryExtension::class.java)
+        .sourceSets.getByName("main").java.srcDir("src/netsim/java")
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_1_8

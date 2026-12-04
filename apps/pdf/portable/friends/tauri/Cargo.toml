@@ -26,6 +26,10 @@ path = "src/lib.rs"
 online = ["szfriends-helper/online"]
 # Test builds of the app (Shenzhen 3D's friends-smoke): Config::state_dir is honoured in a release build too.
 test-homes = []
+# Test builds only, never a release (Shenzhen 3D's friends-netsim, android-release.mjs --netsim): the core's
+# network-conditions tool, its control port on 127.0.0.1:47300 and, on Android, the phone's real cellular network
+# (tools/netsim; core-rs/README.md § Network conditions).
+netsim = ["szfriends-helper/netsim"]
 
 [dependencies]
 tauri = { version = "2.12", default-features = false }
