@@ -1,12 +1,13 @@
 //! The QUIC paths of an attempt beside its data channels (`attempt_quic.rs`): a data channel's stream waits while a
-//! QUIC path of its kind may still carry, a data channel's failure waits for that path's outcome, and what a network
-//! change does to a QUIC connection.
+//! QUIC path of its kind may still carry (until that path fails, or the friend says it has none), a data channel's
+//! failure waits for that path's outcome, and what a network change does to a QUIC connection.
 
-use super::{slot, Held, HOLD};
+use super::{name, slot, Held, HOLD};
 use crate::driver::attempt::Attempt;
 use crate::driver::Ctx;
 use crate::quic::worker::{Command, Message};
-use crate::transport::{log_line, ChannelStream, Kind, Route};
+use crate::signal::items::{quic_flags, Item};
+use crate::transport::{log_line, ChannelStream, Kind, Role, Route};
 
 impl Attempt {
     /// A data channel's stream: on to the session now, or `None` while a QUIC path of its kind may still carry (it
@@ -32,6 +33,64 @@ impl Attempt {
         let until = ctx.context.now() + HOLD;
         self.quic.held = Some(Held { number, kind, stream, route, until });
         None
+    }
+
+    /// A path that did not connect (its time ran out, every candidate failed, the friend has none): one kept around
+    /// this side's VPN counts toward going through it, and the friend hears this side has no path (`tell`).
+    pub(super) fn quic_failed(&mut self, ctx: &mut Ctx<'_>, index: usize) {
+        self.quic_gone(ctx, index, true);
+    }
+
+    fn quic_gone(&mut self, ctx: &mut Ctx<'_>, index: usize, tell: bool) {
+        let (kind, number) = (self.quic.paths[index].kind, self.quic.paths[index].number);
+        log_line(&format!("online: attempt {}: its QUIC {} path did not connect", self.id, name(kind)));
+        if tell && self.quic.paths[index].started && self.quic.paths[index].path.around().is_some() {
+            szfriends_quic::online::note_around(false);
+        }
+        self.quic_remove(index);
+        if tell {
+            self.quic_send_none(ctx, kind, number);
+        }
+        if !self.quic.paths.iter().any(|p| p.kind == kind) {
+            self.quic_give_up(ctx, kind);
+            if std::mem::take(&mut self.quic.deferred[slot(kind)]) {
+                let (now, random) = (ctx.context.now(), ctx.context.random());
+                let actions = self.order.connection_failed(kind, now, random);
+                self.perform(ctx, actions);
+            }
+        }
+    }
+
+    /// Tells the friend this side has no QUIC path for its connection `number` of `kind`; with none of that kind
+    /// left here either, this side's data channel of that kind goes on at once too.
+    pub(super) fn quic_send_none(&mut self, ctx: &mut Ctx<'_>, kind: Kind, number: u8) {
+        if let Ok(fingerprint) = szfriends_quic::local_fingerprint() {
+            let offer = self.role == Role::Offerer;
+            self.send_items(vec![Item::quic(offer, number, kind as u8, &fingerprint, &[], quic_flags::NONE)]);
+        }
+        if !self.quic.paths.iter().any(|p| p.kind == kind) {
+            self.quic_give_up(ctx, kind);
+        }
+    }
+
+    /// No QUIC path of `kind` will carry: a data channel held for one goes on.
+    fn quic_give_up(&mut self, ctx: &mut Ctx<'_>, kind: Kind) {
+        self.quic.given_up[slot(kind)] = true;
+        if self.quic.held.as_ref().is_some_and(|h| h.kind == kind) {
+            self.quic_release(ctx);
+        }
+    }
+
+    /// The friend has no QUIC path for its connection `number` of `kind`: ours goes (a relay's numbers differ by side,
+    /// so any relay path that does not carry), and a data channel held for it goes on at once.
+    pub(super) fn quic_friend_has_none(&mut self, ctx: &mut Ctx<'_>, kind: Kind, number: u8) {
+        log_line(&format!("online: attempt {}: the friend has no QUIC {} path", self.id, name(kind)));
+        let ours = |p: &super::QuicPath| p.kind == kind && !p.carries && (kind == Kind::Relay || p.number == number);
+        match self.quic.paths.iter().position(ours) {
+            Some(index) => self.quic_gone(ctx, index, false),
+            None if !self.quic.paths.iter().any(|p| p.kind == kind) => self.quic_give_up(ctx, kind),
+            None => {}
+        }
     }
 
     pub(super) fn quic_release(&mut self, ctx: &mut Ctx<'_>) {
@@ -84,7 +143,9 @@ impl Attempt {
                 continue;
             }
             let local = path.path.connection_addresses().and_then(|(_, local)| local);
-            let gone = !ctx.context.loopback_only && local.is_some_and(|ip| !ip.is_unspecified() && !own.contains(&ip));
+            let around = szfriends_quic::online::host_addresses(path.path.around(), true);
+            let gone = !ctx.context.loopback_only
+                && local.is_some_and(|ip| !ip.is_unspecified() && !own.contains(&ip) && !around.contains(&ip));
             if gone {
                 self.quic_closed(ctx, index);
                 continue;

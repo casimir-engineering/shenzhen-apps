@@ -56,6 +56,11 @@ fn blocked_why(why: szfriends_core::routes::Blocked) -> &'static str {
 
 impl State {
     pub(super) fn act_on_plan(&mut self, key: &str, context: &Context, plan: &Plan, now: Instant) {
+        // Rule 6: around again once the inputs changed since going around failed twice.
+        #[cfg(feature = "quic")]
+        if plan.path == Some(szfriends_core::routes::Path::Around) && szfriends_quic::online::around_failures() >= 2 {
+            szfriends_quic::online::forget_around_failures();
+        }
         for &route in &plan.try_now {
             if let Some(pair) = self.routes.pairs.get_mut(key) {
                 let track = pair.tracks.entry(route as u8).or_default();

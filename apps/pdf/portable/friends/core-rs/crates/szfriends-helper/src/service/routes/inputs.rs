@@ -209,7 +209,8 @@ impl State {
         }
     }
 
-    /// The tries as the planner reads them: a route never tried is absent.
+    /// The tries as the planner reads them: a route never tried is absent; the Internet's with the direct QUIC paths
+    /// kept around this side's VPN that failed.
     pub(super) fn planner_tries(&self, key: &str, fingerprint: u64) -> BTreeMap<u8, TryState> {
         let Some(pair) = self.routes.pairs.get(key) else { return BTreeMap::new() };
         pair.tracks
@@ -222,7 +223,7 @@ impl State {
                     ended_ms: t.ended_ms,
                     failures: t.failures,
                     changed,
-                    around_failures: 0,
+                    around_failures: if *route == RouteMethod::Internet as u8 { around_failures() } else { 0 },
                 };
                 (*route, state)
             })
@@ -272,4 +273,12 @@ impl State {
         rate.totals = totals;
         rate.at = Some(now);
     }
+}
+
+/// Direct QUIC paths kept around this side's VPN that did not connect since the planner's inputs changed.
+fn around_failures() -> u32 {
+    #[cfg(feature = "quic")]
+    return szfriends_quic::online::around_failures();
+    #[cfg(not(feature = "quic"))]
+    0
 }

@@ -121,10 +121,12 @@ impl Attempt {
             return;
         }
         self.quic.started = true;
-        if !ctx.context.direct_paths_blocked() && self.order.direct_trying() {
-            if let Some(number) = self.take_number() {
-                self.quic_open(ctx, Kind::Direct, number);
-            }
+        let opened = !ctx.context.direct_paths_blocked()
+            && self.order.direct_trying()
+            && self.take_number().is_some_and(|number| self.quic_open(ctx, Kind::Direct, number));
+        if !opened {
+            // The friend's direct data channel need not wait for a path that will not come.
+            self.quic_send_none(ctx, Kind::Direct, 0);
         }
     }
 
@@ -189,6 +191,7 @@ impl Attempt {
             return false;
         };
         let path = Arc::new(path);
+        let around = path.around().map(|i| format!(", around this side's VPN on interface {i}"));
         let sink = ctx.context.inbox.clone();
         worker::spawn(path.clone(), receiver, Box::new(move |event| sink(Input::Quic(id, QuicInput::Worker(event)))));
         ctx.context.connections.insert(id, (self.id, number));
@@ -215,7 +218,12 @@ impl Attempt {
             let servers = [ctx.context.stun_primary, ctx.context.stun_secondary].into_iter().flatten().collect();
             self.quic_command(id, Command::Gather(servers));
         }
-        log_line(&format!("online: attempt {} opens a QUIC {} path", self.id, name(kind)));
+        log_line(&format!(
+            "online: attempt {} opens a QUIC {} path{}",
+            self.id,
+            name(kind),
+            around.unwrap_or_default()
+        ));
         true
     }
 
@@ -252,10 +260,13 @@ impl Attempt {
         }
         let Some(kind) = Kind::from_byte(item.byte(tag::KIND)).filter(|k| *k != Kind::ProbeHandover) else { return };
         let Some(fingerprint) = item.data(tag::FINGERPRINT).and_then(|f| Fingerprint::try_from(f).ok()) else { return };
-        let flags = item.byte(tag::QUIC_FLAGS);
+        let (flags, number) = (item.byte(tag::QUIC_FLAGS), item.byte(tag::CONNECTION));
+        if flags & quic_flags::NONE != 0 {
+            return self.quic_friend_has_none(ctx, kind, number);
+        }
         let remote = self.quic_remote(ctx, item, kind);
         if kind == Kind::Direct && ctx.context.direct_paths_blocked() {
-            return;
+            return self.quic_send_none(ctx, kind, number);
         }
         if flags & quic_flags::UPDATE != 0 {
             self.quic_update(remote);
@@ -267,12 +278,11 @@ impl Attempt {
             }
             return;
         }
-        let number = item.byte(tag::CONNECTION);
         let index = if offer {
             // The answerer's path for this offer; one that did not carry gives way to it.
             self.quic_close(Kind::Direct);
             if !self.quic_open(ctx, Kind::Direct, number) {
-                return;
+                return self.quic_send_none(ctx, kind, number);
             }
             self.quic.paths.len() - 1
         } else {
@@ -358,7 +368,7 @@ impl Attempt {
         let hosts: Vec<IpAddr> = if ctx.context.loopback_only {
             vec![IpAddr::from([127, 0, 0, 1])]
         } else {
-            crate::nat::endpoint::own_addresses().into_iter().filter(|ip| local.is_ipv6() || ip.is_ipv4()).collect()
+            szfriends_quic::online::host_addresses(self.quic.paths[index].path.around(), local.is_ipv6())
         };
         for ip in hosts {
             let technique = if ip.is_ipv6() { Technique::HostIpv6 } else { Technique::HostPrivate };
@@ -428,23 +438,6 @@ impl Attempt {
         }
     }
 
-    pub(super) fn quic_failed(&mut self, ctx: &mut Ctx<'_>, index: usize) {
-        let kind = self.quic.paths[index].kind;
-        log_line(&format!("online: attempt {}: its QUIC {} path did not connect", self.id, name(kind)));
-        self.quic_remove(index);
-        if !self.quic.paths.iter().any(|p| p.kind == kind) {
-            self.quic.given_up[slot(kind)] = true;
-            if self.quic.held.as_ref().is_some_and(|h| h.kind == kind) {
-                self.quic_release(ctx);
-            }
-            if std::mem::take(&mut self.quic.deferred[slot(kind)]) {
-                let (now, random) = (ctx.context.now(), ctx.context.random());
-                let actions = self.order.connection_failed(kind, now, random);
-                self.perform(ctx, actions);
-            }
-        }
-    }
-
     /// The session's stream on a QUIC path: it carries, unless a data channel of its kind already does.
     fn quic_stream(&mut self, ctx: &mut Ctx<'_>, index: usize, stream: szfriends_quic::QuicStream) {
         let kind = self.quic.paths[index].kind;
@@ -456,6 +449,9 @@ impl Attempt {
             return;
         }
         let route = self.quic_route(index);
+        if self.quic.paths[index].path.around().is_some() {
+            szfriends_quic::online::note_around(true);
+        }
         self.quic.paths[index].carries = true;
         self.quic.deferred[slot(kind)] = false;
         if let Some(held) = self.quic.held.take_if(|h| h.kind == kind) {

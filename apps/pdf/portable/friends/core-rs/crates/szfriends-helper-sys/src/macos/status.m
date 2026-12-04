@@ -4,8 +4,11 @@
 // from getifaddrs, power from IOKit's power sources. A VPN is told by the routes: a tunnel interface holding the route
 // toward the Internet is a full tunnel, or a proxy TUN when its address is in sing-box's or Clash's ranges
 // (198.18.0.0/15, 172.19.0.0/16); a tunnel with an IPv4 address that holds no such route is a split tunnel; it keeps
-// this Mac off the LAN when the LAN's gateway is routed through it. The Rust helper binds no interface of its own, so
-// it never goes around a tunnel (no "bypassable"). Written as the JSON object nearby::platform_status reads.
+// this Mac off the LAN when the LAN's gateway is routed through it. While a tunnel holds the route and the physical
+// interface beneath keeps a default route of its own, the Rust helper's direct QUIC paths can bind that interface and
+// go around it (ADR 0027 rule 6): "bypassable", with the interface's name and index. The interfaces holding each
+// family's route ("route4", "route6") stay on this Mac: they decide which host addresses a QUIC path may offer.
+// Written as the JSON object nearby::platform_status reads.
 
 #import <CoreWLAN/CoreWLAN.h>
 #import <IOKit/ps/IOPSKeys.h>
@@ -97,6 +100,31 @@ static NSString *RouteInterfaceTo(uint32_t address) {
         if (((const struct sockaddr_in *)(const void *)entry->ifa_addr)->sin_addr.s_addr == local.sin_addr.s_addr) {
             found = @(entry->ifa_name);
         }
+    }
+    freeifaddrs(list);
+    return found;
+}
+
+// The interface the system would send to `address` from (IPv6), as RouteInterfaceTo.
+static NSString *RouteInterfaceTo6(const char *address) {
+    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    if (fd < 0) return nil;
+    struct sockaddr_in6 to = {.sin6_len = sizeof to, .sin6_family = AF_INET6, .sin6_port = htons(9)};
+    struct sockaddr_in6 local = {0};
+    socklen_t length = sizeof local;
+    BOOL known = inet_pton(AF_INET6, address, &to.sin6_addr) == 1 &&
+                 connect(fd, (const struct sockaddr *)&to, sizeof to) == 0 &&
+                 getsockname(fd, (struct sockaddr *)&local, &length) == 0 &&
+                 !IN6_IS_ADDR_UNSPECIFIED(&local.sin6_addr);
+    close(fd);
+    if (!known) return nil;
+    NSString *found = nil;
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) != 0) return nil;
+    for (const struct ifaddrs *entry = list; entry != NULL && found == nil; entry = entry->ifa_next) {
+        if (entry->ifa_addr == NULL || entry->ifa_addr->sa_family != AF_INET6 || entry->ifa_name == NULL) continue;
+        const struct sockaddr_in6 *six = (const struct sockaddr_in6 *)(const void *)entry->ifa_addr;
+        if (memcmp(&six->sin6_addr, &local.sin6_addr, sizeof local.sin6_addr) == 0) found = @(entry->ifa_name);
     }
     freeifaddrs(list);
     return found;
@@ -256,6 +284,9 @@ static NSDictionary *LocalStatus(void) {
 
     // The VPN, from the routes: who holds the route toward the Internet (1.1.1.1 stands for any public address).
     NSString *holder = RouteInterfaceTo(htonl(0x01010101));
+    NSString *holder6 = RouteInterfaceTo6("2001:db8::1");
+    if (holder) status[@"route4"] = holder;
+    if (holder6) status[@"route6"] = holder6;
     if (holder != nil && !IsTunnel(holder.UTF8String)) holder = nil;
     NSString *kind = nil;
     if (holder != nil) {
@@ -272,6 +303,12 @@ static NSDictionary *LocalStatus(void) {
             if (through != nil && IsTunnel(through.UTF8String)) vpn[@"lanBlocked"] = @YES;
         }
         if (tunnelNames.count) vpn[@"interfaces"] = [tunnelNames.array componentsJoinedByString:@","];
+        unsigned aroundIndex = physical != nil && gateways[physical] != nil ? if_nametoindex(physical.UTF8String) : 0;
+        if (holder != nil && aroundIndex != 0) {
+            vpn[@"bypassable"] = @YES;
+            vpn[@"around"] = physical;
+            vpn[@"aroundIndex"] = @(aroundIndex);
+        }
         status[@"vpn"] = vpn;
     } else {
         status[@"vpn"] = @{@"kind" : @"none"};

@@ -86,6 +86,7 @@ mod linux {
         // The physical interface: the best default route not through a tunnel.
         let physical = defaults.iter().find(|r| !is_tunnel(&r.interface)).map(|r| (r.interface.clone(), r.gateway));
         let mut status = PlatformStatus::default();
+        status.route_holders[0] = defaults.first().map(|r| r.interface.clone());
         if let Some((interface, gateway)) = &physical {
             let wireless = std::path::Path::new("/sys/class/net").join(interface).join("wireless").exists();
             status.wifi = Some(wireless);

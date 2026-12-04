@@ -14,7 +14,7 @@
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -33,7 +33,14 @@ const WATCH_TICK: Duration = Duration::from_millis(500);
 #[path = "online_socket.rs"]
 mod socket;
 
-pub use socket::{canonical, set_bound_interface};
+#[path = "online_around.rs"]
+mod around;
+
+pub use around::{
+    around_failures, forget_around_failures, host_addresses, interface_may_offer, note_around, set_around_interface,
+    set_route_holders,
+};
+pub use socket::canonical;
 use socket::{path_socket, Mux, PathSocket};
 
 /// What a path reports, on the runtime's thread (hand it to a channel).
@@ -103,6 +110,11 @@ impl OnlinePath {
 
     pub fn kind(&self) -> PathKind {
         self.kind
+    }
+
+    /// The interface this path's socket is bound to, around this side's VPN; `None` when it follows the routes.
+    pub fn around(&self) -> Option<std::num::NonZeroU32> {
+        self.socket.lock().unwrap_or_else(|e| e.into_inner()).around
     }
 
     /// This path's socket address (as bound: the unspecified address when bound to all).
@@ -186,24 +198,43 @@ impl OnlinePath {
     }
 
     /// Client: connects to every one of `candidates` at once, pinning the server's certificate to `server`, and keeps
-    /// the first whose handshake completes; [`PathEvent::Failed`] when none did within `within`.
+    /// the first whose handshake completes; [`PathEvent::Failed`] when none did within `within`, or as soon as every
+    /// candidate's handshake failed.
     pub fn dial(&self, candidates: &[SocketAddr], server: Fingerprint, within: Duration) -> io::Result<()> {
         let crypto = tls::client_crypto(Some(server), Some(&self.shared.identity)).map_err(other)?;
         let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(crypto).map_err(other)?;
         let mut client = quinn::ClientConfig::new(Arc::new(crypto));
         client.transport_config(config::transport_online(0, self.kind == PathKind::Relay));
         let deadline = tokio::time::Instant::now() + within;
+        // Candidates whose handshake may still complete; the last one to fail fails the path.
+        let left = Arc::new(AtomicUsize::new(candidates.len()));
+        let fail_if_last = |left: &AtomicUsize, state: &State, events: &Events| {
+            if left.fetch_sub(1, Ordering::SeqCst) == 1
+                && !state.won.load(Ordering::SeqCst)
+                && !state.ended.swap(true, Ordering::SeqCst)
+            {
+                events(PathEvent::Failed);
+            }
+        };
         for &candidate in candidates {
             let connecting = {
                 let _context = self.shared.handle.enter();
                 match self.endpoint.connect_with(client.clone(), candidate, SERVER_NAME) {
                     Ok(connecting) => connecting,
-                    Err(_) => continue,
+                    Err(_) => {
+                        fail_if_last(&left, &self.state, &self.events);
+                        continue;
+                    }
                 }
             };
             let (state, events, handle) = (self.state.clone(), self.events.clone(), self.shared.handle.clone());
+            let left = left.clone();
             self.spawn(async move {
-                let Ok(Ok(connection)) = tokio::time::timeout_at(deadline, connecting).await else { return };
+                let connection = match tokio::time::timeout_at(deadline, connecting).await {
+                    Ok(Ok(connection)) => connection,
+                    Ok(Err(_)) => return fail_if_last(&left, &state, &events),
+                    Err(_) => return,
+                };
                 if state.won.swap(true, Ordering::SeqCst) || state.ended.load(Ordering::SeqCst) {
                     connection.close(VarInt::from_u32(0), b"");
                     return;

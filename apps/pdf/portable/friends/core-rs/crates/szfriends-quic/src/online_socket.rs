@@ -6,7 +6,6 @@ use std::io::{self, IoSliceMut};
 use std::net::{IpAddr, SocketAddr, SocketAddrV6};
 use std::num::NonZeroU32;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::task::{Context, Poll};
 
@@ -15,28 +14,6 @@ use quinn::{AsyncUdpSocket, Runtime, UdpPoller};
 
 use super::Control;
 use crate::{config, PathKind, Shared};
-
-/// The interface online paths bind to (ADR 0027 rule 6, "around" a VPN that allows it: the physical interface), by
-/// index; 0 for none (the system's routes). Apple platforms only, where `IP_BOUND_IF` does it without privileges.
-static BOUND_INTERFACE: AtomicU32 = AtomicU32::new(0);
-
-/// Binds the sockets of online paths opened from now on to this interface (`None`: follow the system's routes).
-pub fn set_bound_interface(index: Option<u32>) {
-    BOUND_INTERFACE.store(index.unwrap_or(0), Ordering::SeqCst);
-}
-
-fn bind_interface(socket: &socket2::Socket, ipv6: bool) {
-    let Some(index) = NonZeroU32::new(BOUND_INTERFACE.load(Ordering::SeqCst)) else { return };
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    {
-        let _ = if ipv6 {
-            socket.bind_device_by_index_v6(Some(index))
-        } else {
-            socket.bind_device_by_index_v4(Some(index))
-        };
-    }
-    let _ = (socket, ipv6, index);
-}
 
 /// IPv4-mapped IPv6 as IPv4, so one peer has one spelling.
 pub fn canonical(address: SocketAddr) -> SocketAddr {
@@ -77,6 +54,8 @@ pub(super) struct PathSocket {
     mux: Arc<Mux>,
     ipv6: bool,
     relay: bool,
+    /// The interface this socket is bound to, around this side's VPN (`online_around.rs`).
+    pub(super) around: Option<NonZeroU32>,
     pending: Mutex<VecDeque<Held>>,
 }
 
@@ -244,13 +223,13 @@ pub(super) fn path_socket(
     }
     let _ = socket.set_recv_buffer_size(config::SOCKET_BUFFER);
     let _ = socket.set_send_buffer_size(config::SOCKET_BUFFER);
-    if !bind.ip().is_loopback() {
-        bind_interface(&socket, ipv6);
-    }
+    let around = super::around::around_index().filter(|&index| {
+        kind == PathKind::Internet && !bind.ip().is_loopback() && super::around::bind(&socket, ipv6, index)
+    });
     socket.bind(&bind.into())?;
     let _context = shared.handle.enter();
     let inner = quinn::TokioRuntime.wrap_udp_socket(socket.into())?;
     #[cfg(feature = "netsim")]
     let inner = crate::netsim::wrap(inner, Some(kind));
-    Ok(Arc::new(PathSocket { inner, mux, ipv6, relay: kind == PathKind::Relay, pending: Mutex::default() }))
+    Ok(Arc::new(PathSocket { inner, mux, ipv6, relay: kind == PathKind::Relay, around, pending: Mutex::default() }))
 }

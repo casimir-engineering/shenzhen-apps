@@ -100,7 +100,7 @@ pub mod tag {
     /// Hello: the QUIC versions this side takes online, as bits ([`super::quic_versions`]).
     pub const QUIC: u8 = 19;
     /// QuicOffer, QuicAnswer: candidates, each `technique:u8 length:u8` then `host:port` in ASCII (an IPv6 host in
-    /// brackets), at most [`super::ENDPOINTS_MAX`] of them.
+    /// brackets), at most [`super::ENDPOINTS_MAX`] of them; none with the NONE flag.
     pub const ENDPOINTS: u8 = 20;
     /// QuicOffer, QuicAnswer: [`super::quic_flags`].
     pub const QUIC_FLAGS: u8 = 21;
@@ -118,6 +118,9 @@ pub mod quic_flags {
     pub const PHONE: u8 = 1;
     /// New candidates for a live path (the sender's network changed): punch toward them again.
     pub const UPDATE: u8 = 2;
+    /// The sender has no QUIC path for this connection (it could not open one, or it failed; ENDPOINTS empty): the
+    /// receiver's data channel of that kind goes on at once.
+    pub const NONE: u8 = 4;
 }
 
 /// Candidates one QuicOffer or QuicAnswer carries at most.
@@ -154,7 +157,7 @@ fn field_length(tag: u8) -> Option<(usize, usize)> {
         tag::CANDIDATE => (1, CANDIDATE_MAX),
         tag::ATTESTATION => (1, ATTESTATION_MAX),
         tag::FRAME => (1, FRAME_MAX),
-        tag::ENDPOINTS => (2, ENDPOINTS_FIELD_MAX),
+        tag::ENDPOINTS => (0, ENDPOINTS_FIELD_MAX),
         _ => return None,
     })
 }

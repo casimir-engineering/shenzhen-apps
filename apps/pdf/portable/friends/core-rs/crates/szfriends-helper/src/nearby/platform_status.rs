@@ -26,13 +26,17 @@ pub struct PlatformStatus {
     pub vpn: Option<Vpn>,
     pub vpn_interfaces: Option<String>,
     pub network: NetworkFacts,
+    /// The physical interface beneath a VPN this app may bind to go around it, by index (a Mac's; never sent).
+    pub around_index: Option<u32>,
+    /// The interfaces holding the IPv4 and IPv6 routes toward the Internet (never sent).
+    pub route_holders: [Option<String>; 2],
 }
 
 impl PlatformStatus {
     /// The plugin's `route` object: `{"wifi", "ethernet", "cellular", "validated", "metered", "lowPower", "background",
     /// "charging": bool, "battery": 0-100, "vpn": {"kind": "full"|"split"|"proxy", "bypassable", "lanBlocked",
-    /// "excluded": bool, "interfaces": "tun0"}, "lan4": {"address", "prefix", "gateway"}, "lan6": "2001:db8::1",
-    /// "ssid": hex}`.
+    /// "excluded": bool, "interfaces": "tun0", "around": "en0", "aroundIndex": 4}, "lan4": {"address", "prefix",
+    /// "gateway"}, "lan6": "2001:db8::1", "ssid": hex, "route4", "route6": "utun6"}`.
     pub fn from_json(value: &Value) -> Option<Self> {
         let object = value.as_object()?;
         let flag = |key: &str| object.get(key).and_then(Value::as_bool);
@@ -81,6 +85,12 @@ impl PlatformStatus {
             vpn,
             vpn_interfaces,
             network: NetworkFacts { ssid, lan4, lan6 },
+            around_index: object
+                .get("vpn")
+                .and_then(|v| v["aroundIndex"].as_u64())
+                .and_then(|i| u32::try_from(i).ok())
+                .filter(|i| *i != 0),
+            route_holders: ["route4", "route6"].map(|key| object.get(key).and_then(Value::as_str).map(str::to_owned)),
         };
         // A test build's dropped Wi-Fi hides it here, below the planner (`crate::netsim`).
         #[cfg(feature = "netsim")]
