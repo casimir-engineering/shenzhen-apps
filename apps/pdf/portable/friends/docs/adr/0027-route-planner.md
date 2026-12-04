@@ -59,7 +59,7 @@ a transfer moves. The receiver keeps the newest by `seq` per session and drops i
 | 3 | `wifi`: HMAC-SHA-256(h, "szf-net-wifi" ‖ SSID), first 8 bytes; absent when the SSID cannot be read | 8 | all |
 | 4 | `lan`: HMAC(h, "szf-net-lan" ‖ the Wi-Fi or Ethernet interface's IPv4 network address ‖ prefix length ‖ gateway address), 8 bytes | 8 | all |
 | 5 | `lan6`: HMAC(h, "szf-net-lan6" ‖ the first global /64 of that interface), 8 bytes | 8 | all |
-| 6 | `vpn`: kind u8 (0 none, 1 full tunnel, 2 split tunnel, 3 proxy TUN such as sing-box) ‖ flags u8 (bit 0 bypassable by this app, bit 1 keeps this app off the LAN, bit 2 this app's direct Internet connections go around it, bit 3 this app is excluded from it) | 2 | all |
+| 6 | `vpn`: kind u8 (0 none, 1 full tunnel, 2 split tunnel, 3 proxy TUN such as sing-box) ‖ flags u8 (bit 0 bypassable by this app, bit 1 keeps this app off the LAN, bit 2 the session's carrying Internet or relay path goes around it, bit 3 this app is excluded from it) | 2 | all |
 | 7 | `nat`: class u8 (0 unknown, 1 endpoint-independent, 2 per destination) ‖ step i16 | 3 | all |
 | 8 | `public4`: the server-reflexive IPv4 address of the direct path this side would use (around its VPN when it goes around) | 4 | own devices |
 | 9 | `measured`: up to 6 × (route u8 wire class, bytes per second u32 sent, bytes per second u32 received, round trip ms u16), the scheduler's last 10 s | ≤ 66 | all |
@@ -170,9 +170,11 @@ failures since the inputs last changed), whether the Friends host is reachable, 
    fail. Only the offerer opens it (the answerer's plan asks, and its order answers nothing, as for every relay); a
    test build that never relays answers nothing. Leaving the relay stays the order's (ADR 0020).
 6. **Internet through or around a VPN.** On a Mac whose VPN holds the default route and lets the app bind the
-   physical interface (`vpn` flag bit 0), direct connections go around it (ADR 0011, Revised), whatever the friend's
-   addresses look like: a peer inside a full tunnel is reached at its tunnel's exit, which the physical interface
-   reaches. Through the VPN only when around failed twice on this network since its inputs last changed. A connection
+   physical interface (`vpn` flag bit 0), direct connections and the relay connection go around it (ADR 0011,
+   Revised; iroh's UDP sockets bound with `IP_BOUND_IF`, its relay dialled through a proxy of ours that binds it),
+   whatever the friend's addresses look like: a peer inside a full tunnel is reached at its tunnel's exit, which the
+   physical interface reaches. Through the VPN only when around failed twice on this network since its inputs last
+   changed (direct Internet tries and relay connections counted apart). A connection
    is never ended early because the friend's host address looks inside our VPN's subnet: that rule (c134e42d,
    f411d3f5) is removed.
 7. **What the views show.** The plan names the routes carrying data now (the session's, then its lanes') and, for

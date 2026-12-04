@@ -3346,8 +3346,10 @@ dependencies = [
  "netwatch",
  "noq-proto",
  "noq-udp",
+ "socket2",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]

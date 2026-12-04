@@ -18,6 +18,7 @@
 //! Nothing here starts before the service asks (`activate`, or launch once the person was asked), so no prompt or
 //! firewall dialog ever appears before Friends is opened.
 
+pub mod around;
 pub mod bluetooth;
 #[cfg(all(target_os = "linux", feature = "bluetooth"))]
 pub mod bluez;

@@ -15,6 +15,7 @@
 //! iroh needs tokio: one small current-thread runtime runs on a thread of its own here (`szfriends-iroh`); every other
 //! thread of the core stays on std threads and channels. What this crate hands out blocks the calling thread.
 
+mod around;
 mod config;
 #[cfg(feature = "netsim")]
 pub mod netsim;
@@ -30,6 +31,8 @@ use std::time::Duration;
 use iroh::endpoint::{presets, BindOpts, Connection};
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr};
 
+pub use around::{failures as around_failures, forget_failures as forget_around_failures, going_around};
+pub use around::{note_try as note_around_try, relay_around, relay_news, CAN_GO_AROUND};
 pub use config::{IDLE_TIMEOUT, KEEP_ALIVE};
 pub use stream::{QuicReader, QuicStream, QuicWriter, Via};
 
@@ -124,9 +127,13 @@ fn free_port(wanted: u16, loopback: bool) -> u16 {
     std::net::UdpSocket::bind((ip, 0)).and_then(|s| s.local_addr()).map_or(0, |a| a.port())
 }
 
+/// Test builds may use n0's public relays instead of ours.
+fn n0_relays() -> bool {
+    cfg!(feature = "netsim") && std::env::var_os("SZFRIENDS_TEST_N0_RELAYS").is_some_and(|v| v == "1")
+}
+
 fn relay_mode(relay: Option<&str>) -> RelayMode {
-    #[cfg(feature = "netsim")]
-    if std::env::var_os("SZFRIENDS_TEST_N0_RELAYS").is_some_and(|v| v == "1") {
+    if n0_relays() {
         return RelayMode::Default;
     }
     match relay.and_then(|url| url.parse::<RelayUrl>().ok()) {
@@ -143,6 +150,10 @@ async fn bind(config: &Config, port: u16) -> io::Result<Endpoint> {
         .transport_config(config::transport())
         .relay_mode(relay_mode(config.relay.as_deref()))
         .clear_ip_transports();
+    // Our relay is reached through our own proxy, which can dial it around this side's VPN (`around.rs`).
+    if around::CAN_GO_AROUND && !config.loopback && !n0_relays() {
+        builder = builder.proxy_url(around::proxy().await?);
+    }
     #[cfg(feature = "netsim")]
     let netsim = netsim::enabled();
     #[cfg(not(feature = "netsim"))]
@@ -267,6 +278,48 @@ pub fn set_relay(relay: Option<&str>) {
         // A new relay map is only probed (and a home relay picked) on iroh's next report: ask for one now.
         endpoint.network_change().await;
     });
+}
+
+/// The physical interface the endpoint goes around this side's VPN on, by index (`None`: no VPN to go around, or one
+/// that leaves no such interface; Apple platforms only), set at every status pass: the relay connection opens there
+/// from now on, and again at once when going around starts or stops ([`udp_ports`] for the UDP sockets). Whether the
+/// endpoint goes around now.
+pub fn set_around_interface(index: Option<u32>) -> bool {
+    around::set_interface(index);
+    let around = around::going_around();
+    let Ok(shared) = shared() else { return around };
+    // A relay connection open on the other path reopens on this one (once: a reconnect resets what it says).
+    let wanted = around::relay_going_around();
+    if around::relay_around().is_some_and(|went| went != wanted) && around::relay_reopen(wanted) {
+        // The relay connection reopens on the new path.
+        let endpoint = shared.endpoint.clone();
+        shared.handle.spawn(async move {
+            for url in endpoint.addr().relay_urls().cloned().collect::<Vec<_>>() {
+                if let Some(config) = endpoint.remove_relay(&url).await {
+                    endpoint.insert_relay(url, config).await;
+                }
+            }
+        });
+    }
+    around
+}
+
+/// The interface the endpoint's sockets go around this side's VPN on now (none once that failed twice).
+pub fn around_index() -> Option<u32> {
+    around::index().map(std::num::NonZeroU32::get)
+}
+
+/// The ports of the endpoint's UDP sockets, which the helper binds to [`around_index`] (`IP_BOUND_IF` needs a call
+/// this crate does not make).
+pub fn udp_ports() -> Vec<u16> {
+    let Ok(shared) = shared() else { return Vec::new() };
+    #[allow(unused_mut)]
+    let mut ports: Vec<u16> = shared.endpoint.bound_sockets().iter().map(SocketAddr::port).collect();
+    #[cfg(feature = "netsim")]
+    ports.extend(netsim::port());
+    ports.sort_unstable();
+    ports.dedup();
+    ports
 }
 
 /// The network changed (interfaces, default route): iroh probes its paths again at once.

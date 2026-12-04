@@ -86,6 +86,7 @@ impl State {
         if status != self.routes.local || network_moved {
             if network_moved {
                 self.routes.network_generation += 1;
+                crate::nearby::around::forget_around_failures(true);
                 crate::nearby::quic::network_changed();
             }
             // A phone gets no network events (a desktop's come from the system): this status is how it learns its
@@ -107,22 +108,42 @@ impl State {
         }
     }
 
-    /// Whether this side's system routes session `id`'s Internet path into its VPN, judged on the path its iroh
-    /// connection or data channel takes now: the peer's address on this side's LAN, or behind the interface holding that family's route. `None` over a
-    /// relay, on another route, or where nothing here says (the VPN's flags decide then).
+    /// Whether this side's system routes session `id`'s Internet or relay path into its VPN, judged on the path its
+    /// iroh connection or data channel takes now: a direct path kept around the VPN, or to the peer's address on this
+    /// side's LAN or behind the interface holding that family's route; iroh's relay connection as it opened. `None` on
+    /// another route, or where nothing here says (the VPN's flags decide then).
     pub(in crate::service) fn path_through_our_vpn(&self, id: u64) -> Option<bool> {
         let session = self.sessions.map.get(&id)?;
-        if session.meta.race_route(&session.channel) != RouteMethod::Internet {
-            return None;
+        let iroh = session.meta.transport == Some("iroh");
+        let relay = || {
+            let vpn = self.routes.platform.vpn?;
+            if !vpn.active() {
+                return Some(false);
+            }
+            crate::nearby::around::relay_around().map(|around| !around)
+        };
+        match session.meta.race_route(&session.channel) {
+            RouteMethod::Internet => match (session.meta.iroh_path.as_ref()?.0)() {
+                Some(_) if iroh && crate::nearby::around::going_around() => Some(false),
+                Some(address) => through_vpn(&self.routes.platform, address.ip()),
+                // An iroh connection with no direct path goes over the relay.
+                None if iroh => relay(),
+                None => None,
+            },
+            RouteMethod::Relay if iroh => relay(),
+            _ => None,
         }
-        let address = (session.meta.iroh_path.as_ref()?.0)()?;
-        through_vpn(&self.routes.platform, address.ip())
     }
 
-    /// The VPN as STATUS says it: nothing here goes around it (ADR 0027 rule 6 waits for a way to bind iroh's
-    /// sockets to the physical interface).
+    /// The VPN as STATUS says it, and what iroh does about it (ADR 0027 rule 6): its relay connection and UDP sockets
+    /// go around it on the physical interface where the platform says this app may bind it, until that failed twice
+    /// since the planner's inputs changed. A VPN nothing here can go around is not bypassable.
     fn around_vpn(&self, platform: &PlatformStatus) -> Option<Vpn> {
-        platform.vpn.map(|v| Vpn { flags: v.flags & !vpn_flag::BYPASSABLE, ..v })
+        let bypassable = platform.vpn.is_some_and(|v| v.active() && v.has(vpn_flag::BYPASSABLE));
+        let index = platform.around_index.filter(|_| bypassable && crate::nearby::around::can_go_around());
+        crate::nearby::around::go_around(index);
+        let keep = if index.is_some() { u8::MAX } else { !vpn_flag::BYPASSABLE };
+        platform.vpn.map(|v| Vpn { flags: v.flags & keep, ..v })
     }
 }
 

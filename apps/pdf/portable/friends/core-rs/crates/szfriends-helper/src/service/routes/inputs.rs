@@ -208,7 +208,12 @@ impl State {
             let trying = real || track.pending_until.is_some_and(|until| until > now);
             if track.trying && !trying {
                 track.ended_ms = Some(now_ms);
-                track.failures = if input.live.route == Some(route) { 0 } else { track.failures + 1 };
+                let failed = input.live.route != Some(route);
+                track.failures = if failed { track.failures + 1 } else { 0 };
+                // Rule 6: a direct Internet try kept around this side's VPN that did not connect, or did.
+                if route == RouteMethod::Internet {
+                    crate::nearby::around::note_around_try(!failed);
+                }
                 track.inputs_at_end = fingerprint;
                 track.pending_until = None;
             }
@@ -282,8 +287,8 @@ impl State {
     }
 }
 
-/// Direct paths kept around this side's VPN that did not connect since the planner's inputs changed: none, since
-/// nothing goes around a VPN (iroh's sockets cannot be bound to the physical interface yet).
+/// Tries kept around this side's VPN (direct Internet tries, relay connections) that did not connect since the
+/// planner's inputs changed.
 fn around_failures() -> u32 {
-    0
+    crate::nearby::around::around_failures()
 }

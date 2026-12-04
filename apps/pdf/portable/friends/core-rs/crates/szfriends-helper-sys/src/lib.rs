@@ -20,6 +20,8 @@
 //! [`local_time`]: the computer's own time zone for the words about time; [`tcp_info`]: a TCP connection's counters
 //! from the kernel. Otherwise Linux needs no `unsafe` (rustix covers it).
 
+/// UDP sockets bound to the physical interface around a VPN after the fact (Apple platforms).
+pub mod bound_if;
 pub mod local_time;
 #[cfg(target_os = "macos")]
 pub mod macos;
