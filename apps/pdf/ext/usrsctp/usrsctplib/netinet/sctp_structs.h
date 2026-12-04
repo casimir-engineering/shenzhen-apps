@@ -305,6 +305,62 @@ struct rtcc_cc {
 	uint8_t  last_inst_ind; /* Last saved inst indication */
 };
 
+/*
+ * Shenzhen Friends: BBR congestion control (SCTP_CC_BBR, netinet/sctp_cc_bbr.c), BBRv1 per destination. Bytes,
+ * microseconds of a monotonic clock, bytes per second; gains in 1/256.
+ */
+struct sctp_bbr {
+	uint64_t delivered;        /* bytes delivered (acknowledged) to this destination */
+	uint64_t delivered_us;     /* when delivered last grew */
+	uint64_t first_sent_us;    /* send time of the chunk that gave the last rate sample */
+	uint64_t app_limited;      /* samples are app-limited until delivered passes this; 0: not */
+	uint64_t next_round_delivered;
+	uint64_t round_count;
+	uint64_t bw[3];            /* windowed maximum of the delivery rate over BBR_BW_ROUNDS rounds */
+	uint64_t bw_round[3];
+	uint64_t full_bw;
+	uint64_t min_rtt_us;
+	uint64_t min_rtt_stamp_us;
+	uint64_t probe_rtt_done_us;
+	uint64_t cycle_stamp_us;
+	uint64_t pacing_rate;      /* bytes per second; 0 until the first round trip is known */
+	int64_t  pace_tokens;      /* bytes pacing lets out now */
+	uint64_t pace_stamp_us;
+	uint64_t ack_epoch_us;     /* start of the current acknowledgement-aggregation epoch */
+	uint64_t ack_epoch_acked;  /* bytes acknowledged since then */
+	uint32_t extra_acked[2];   /* most acknowledged beyond the estimate in one epoch, two windows of 5 rounds */
+	/* What the chunks acknowledged by this SACK say, consumed once per SACK. */
+	uint64_t rs_prior_delivered;
+	uint64_t rs_prior_us;
+	uint64_t rs_send_elapsed_us;
+	uint64_t rs_rtt_us;
+	uint32_t rs_acked;
+	uint32_t rs_lost;
+	uint32_t rs_prior_inflight; /* flight before this SACK */
+	uint32_t last_acked;       /* bytes the last SACK acknowledged */
+	uint32_t cwnd;             /* the model's window; net->cwnd is this, less what pacing holds back */
+	uint32_t prior_cwnd;
+	uint32_t recovery_tsn;     /* recovery or loss ends once every TSN up to this one is acknowledged */
+	uint32_t pace_timer_ms;
+	uint16_t pacing_gain;
+	uint16_t cwnd_gain;
+	uint8_t  rs_have;
+	uint8_t  rs_app_limited;
+	uint8_t  mode;
+	uint8_t  ca_state;         /* 0 open, 1 recovery (fast retransmit), 2 loss (T3) */
+	uint8_t  cycle_idx;
+	uint8_t  full_bw_cnt;
+	uint8_t  full_bw_reached;
+	uint8_t  round_start;
+	uint8_t  packet_conservation;
+	uint8_t  probe_rtt_round_done;
+	uint8_t  idle_restart;
+	uint8_t  lost_pending;     /* the last SACK marked chunks lost; the next model update sees it */
+	uint8_t  has_seen_rtt;
+	uint8_t  extra_acked_win_rtts;
+	uint8_t  extra_acked_win_idx;
+};
+
 struct sctp_nets {
 	TAILQ_ENTRY(sctp_nets) sctp_next;	/* next link */
 
@@ -314,6 +370,7 @@ struct sctp_nets {
 	 */
 	struct sctp_timer pmtu_timer;
 	struct sctp_timer hb_timer;
+	struct sctp_timer pacing_timer;	/* Shenzhen Friends: BBR's pacing (SCTP_TIMER_TYPE_PACING) */
 
 	/*
 	 * The following two in combination equate to a route entry for v6
@@ -342,6 +399,7 @@ struct sctp_nets {
 	union cc_control_data {
 		struct htcp htcp_ca; 	/* JRS - struct used in HTCP algorithm */
 		struct rtcc_cc rtcc;    /* rtcc module cc stuff  */
+		struct sctp_bbr bbr;    /* Shenzhen Friends: bbr module */
 	} cc_mod;
 	int ref_count;
 
@@ -468,6 +526,12 @@ struct sctp_data_chunkrec {
 	uint8_t state_flags;
 	uint8_t chunk_was_revoked;
 	uint8_t fwd_tsn_cnt;
+	/* Shenzhen Friends: BBR's delivery-rate stamps, set at each (re)transmission (sctp_cc_bbr.c). */
+	uint8_t bbr_app_limited;
+	uint64_t bbr_delivered;
+	uint64_t bbr_delivered_us;
+	uint64_t bbr_first_sent_us;
+	uint64_t bbr_sent_us;
 };
 
 TAILQ_HEAD(sctpchunk_listhead, sctp_tmit_chunk);
@@ -774,6 +838,10 @@ struct sctp_cc_functions {
 			struct sctp_nets *net);
 	int (*sctp_cwnd_socket_option)(struct sctp_tcb *stcb, int set, struct sctp_cc_option *);
 	void (*sctp_rtt_calculated)(struct sctp_tcb *, struct sctp_nets *, struct timeval *);
+	/* Shenzhen Friends: a DATA chunk is about to be (re)transmitted to net; the pacing timer fired for net. */
+	void (*sctp_cwnd_chunk_sent)(struct sctp_tcb *stcb, struct sctp_nets *net,
+			struct sctp_tmit_chunk *chk);
+	void (*sctp_cwnd_pacing_timer)(struct sctp_tcb *stcb, struct sctp_nets *net);
 };
 
 /*

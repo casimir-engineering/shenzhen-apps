@@ -45,6 +45,7 @@
 #include <netinet/sctp_timer.h>
 #include <netinet/sctp_auth.h>
 #include <netinet/sctp_asconf.h>
+#include <netinet/sctp_cc_bbr.h>	/* Shenzhen Friends */
 #if defined(__FreeBSD__) && !defined(__Userspace__)
 #include <netinet/sctp_kdtrace.h>
 #endif
@@ -2489,6 +2490,42 @@ const struct sctp_cc_functions sctp_cc_functions[] = {
 	.sctp_cwnd_prepare_net_for_sack = sctp_cwnd_prepare_rtcc_net_for_sack,
 	.sctp_cwnd_socket_option = sctp_cwnd_rtcc_socket_option,
 	.sctp_rtt_calculated = sctp_rtt_rtcc_calculated
+#endif
+},
+/* Shenzhen Friends: SCTP_CC_BBR (sctp_cc_bbr.c) */
+{
+#if defined(_WIN32) && !defined(__MINGW32__)
+	sctp_bbr_set_initial_cc_param,
+	sctp_bbr_cwnd_update_after_sack,
+	sctp_bbr_cwnd_update_exit_pf,
+	sctp_bbr_cwnd_update_after_fr,
+	sctp_bbr_cwnd_update_after_timeout,
+	sctp_bbr_cwnd_update_after_ecn_echo,
+	sctp_bbr_cwnd_update_after_packet_dropped,
+	sctp_bbr_cwnd_update_after_output,
+	sctp_bbr_cwnd_update_packet_transmitted,
+	sctp_bbr_cwnd_update_tsn_acknowledged,
+	sctp_bbr_cwnd_new_transmission_begins,
+	sctp_bbr_cwnd_prepare_net_for_sack,
+	NULL,
+	NULL,
+	sctp_bbr_cwnd_chunk_sent,
+	sctp_bbr_cwnd_pacing_timer
+#else
+	.sctp_set_initial_cc_param = sctp_bbr_set_initial_cc_param,
+	.sctp_cwnd_update_after_sack = sctp_bbr_cwnd_update_after_sack,
+	.sctp_cwnd_update_exit_pf = sctp_bbr_cwnd_update_exit_pf,
+	.sctp_cwnd_update_after_fr = sctp_bbr_cwnd_update_after_fr,
+	.sctp_cwnd_update_after_timeout = sctp_bbr_cwnd_update_after_timeout,
+	.sctp_cwnd_update_after_ecn_echo = sctp_bbr_cwnd_update_after_ecn_echo,
+	.sctp_cwnd_update_after_packet_dropped = sctp_bbr_cwnd_update_after_packet_dropped,
+	.sctp_cwnd_update_after_output = sctp_bbr_cwnd_update_after_output,
+	.sctp_cwnd_update_packet_transmitted = sctp_bbr_cwnd_update_packet_transmitted,
+	.sctp_cwnd_update_tsn_acknowledged = sctp_bbr_cwnd_update_tsn_acknowledged,
+	.sctp_cwnd_new_transmission_begins = sctp_bbr_cwnd_new_transmission_begins,
+	.sctp_cwnd_prepare_net_for_sack = sctp_bbr_cwnd_prepare_net_for_sack,
+	.sctp_cwnd_chunk_sent = sctp_bbr_cwnd_chunk_sent,
+	.sctp_cwnd_pacing_timer = sctp_bbr_cwnd_pacing_timer
 #endif
 }
 };

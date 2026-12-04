@@ -889,6 +889,8 @@ sctp_stop_timers_for_shutdown(struct sctp_tcb *stcb)
 		                SCTP_FROM_SCTPUTIL + SCTP_LOC_16);
 		sctp_timer_stop(SCTP_TIMER_TYPE_HEARTBEAT, inp, stcb, net,
 		                SCTP_FROM_SCTPUTIL + SCTP_LOC_17);
+		sctp_timer_stop(SCTP_TIMER_TYPE_PACING, inp, stcb, net,
+		                SCTP_FROM_SCTPUTIL + SCTP_LOC_17);
 	}
 }
 
@@ -930,6 +932,8 @@ sctp_stop_association_timers(struct sctp_tcb *stcb, bool stop_assoc_kill_timer)
 		sctp_timer_stop(SCTP_TIMER_TYPE_PATHMTURAISE, inp, stcb, net,
 		                SCTP_FROM_SCTPUTIL + SCTP_LOC_30);
 		sctp_timer_stop(SCTP_TIMER_TYPE_HEARTBEAT, inp, stcb, net,
+		                SCTP_FROM_SCTPUTIL + SCTP_LOC_31);
+		sctp_timer_stop(SCTP_TIMER_TYPE_PACING, inp, stcb, net,
 		                SCTP_FROM_SCTPUTIL + SCTP_LOC_31);
 	}
 }
@@ -2045,6 +2049,17 @@ sctp_timeout_handler(void *t)
 		sctp_pathmtu_timer(inp, stcb, net);
 		did_output = false;
 		break;
+	case SCTP_TIMER_TYPE_PACING:
+		/* Shenzhen Friends: pacing let more out (sctp_cc_bbr.c). */
+		KASSERT(inp != NULL && stcb != NULL && net != NULL,
+		        ("timeout of type %d: inp = %p, stcb = %p, net = %p",
+		         type, inp, stcb, net));
+		if (stcb->asoc.cc_functions.sctp_cwnd_pacing_timer != NULL) {
+			(*stcb->asoc.cc_functions.sctp_cwnd_pacing_timer)(stcb, net);
+		}
+		sctp_chunk_output(inp, stcb, SCTP_OUTPUT_FROM_PACING_TMR, SCTP_SO_NOT_LOCKED);
+		did_output = true;
+		break;
 	case SCTP_TIMER_TYPE_SHUTDOWNACK:
 		KASSERT(inp != NULL && stcb != NULL && net != NULL,
 		        ("timeout of type %d: inp = %p, stcb = %p, net = %p",
@@ -2477,6 +2492,19 @@ sctp_timer_start(int t_type, struct sctp_inpcb *inp, struct sctp_tcb *stcb,
 		tmr = &net->pmtu_timer;
 		to_ticks = inp->sctp_ep.sctp_timeoutticks[SCTP_TIMER_PMTU];
 		break;
+	case SCTP_TIMER_TYPE_PACING:
+		/* Shenzhen Friends: when BBR's pacing lets the next packet out. */
+		if ((inp == NULL) || (stcb == NULL) || (net == NULL)) {
+#ifdef INVARIANTS
+			panic("sctp_timer_start of type %d: inp = %p, stcb = %p, net = %p",
+			      t_type, inp, stcb, net);
+#else
+			return;
+#endif
+		}
+		tmr = &net->pacing_timer;
+		to_ticks = sctp_msecs_to_ticks(net->cc_mod.bbr.pace_timer_ms);
+		break;
 	case SCTP_TIMER_TYPE_SHUTDOWNACK:
 		/* Here we use the RTO of the destination. */
 		if ((inp == NULL) || (stcb == NULL) || (net == NULL)) {
@@ -2822,6 +2850,17 @@ sctp_timer_stop(int t_type, struct sctp_inpcb *inp, struct sctp_tcb *stcb,
 #endif
 		}
 		tmr = &net->pmtu_timer;
+		break;
+	case SCTP_TIMER_TYPE_PACING:
+		if ((inp == NULL) || (stcb == NULL) || (net == NULL)) {
+#ifdef INVARIANTS
+			panic("sctp_timer_stop of type %d: inp = %p, stcb = %p, net = %p",
+			      t_type, inp, stcb, net);
+#else
+			return;
+#endif
+		}
+		tmr = &net->pacing_timer;
 		break;
 	case SCTP_TIMER_TYPE_SHUTDOWNACK:
 		if ((inp == NULL) || (stcb == NULL) || (net == NULL)) {

@@ -7679,6 +7679,10 @@ sctp_clean_up_datalist(struct sctp_tcb *stcb,
 		data_list[i]->sent = SCTP_DATAGRAM_SENT;
 		data_list[i]->snd_count = 1;
 		data_list[i]->rec.data.chunk_was_revoked = 0;
+		/* Shenzhen Friends: before the flight grows, so the first chunk to an idle net sees it empty. */
+		if (asoc->cc_functions.sctp_cwnd_chunk_sent) {
+			(*asoc->cc_functions.sctp_cwnd_chunk_sent)(stcb, data_list[i]->whoTo, data_list[i]);
+		}
 		if (SCTP_BASE_SYSCTL(sctp_logging_level) & SCTP_FLIGHT_LOGGING_ENABLE) {
 			sctp_misc_ints(SCTP_FLIGHT_LOG_UP,
 				       data_list[i]->whoTo->flight_size,
@@ -10540,6 +10544,10 @@ sctp_chunk_retransmission(struct sctp_inpcb *inp,
 						       data_list[i]->book_size,
 						       (uint32_t)(uintptr_t)data_list[i]->whoTo,
 						       data_list[i]->rec.data.tsn);
+				}
+				/* Shenzhen Friends: a retransmission is stamped and paced like a first one. */
+				if (asoc->cc_functions.sctp_cwnd_chunk_sent) {
+					(*asoc->cc_functions.sctp_cwnd_chunk_sent)(stcb, data_list[i]->whoTo, data_list[i]);
 				}
 				sctp_flight_size_increase(data_list[i]);
 				sctp_total_flight_increase(stcb, data_list[i]);

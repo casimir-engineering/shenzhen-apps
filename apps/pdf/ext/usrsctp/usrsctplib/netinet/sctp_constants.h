@@ -376,6 +376,7 @@ extern void getwintimeofday(struct timeval *tv);
 #define SCTP_OUTPUT_FROM_DRAIN          15
 #define SCTP_OUTPUT_FROM_CLOSING        16
 #define SCTP_OUTPUT_FROM_SOCKOPT        17
+#define SCTP_OUTPUT_FROM_PACING_TMR     18	/* Shenzhen Friends */
 
 /* SCTP chunk types are moved sctp.h for application (NAT, FW) use */
 
@@ -546,8 +547,9 @@ extern void getwintimeofday(struct timeval *tv);
 #define SCTP_TIMER_TYPE_ASOCKILL	15
 #define SCTP_TIMER_TYPE_ADDR_WQ		16
 #define SCTP_TIMER_TYPE_PRIM_DELETED	17
+#define SCTP_TIMER_TYPE_PACING		18	/* Shenzhen Friends: BBR's pacing, per destination */
 /* add new timers here - and increment LAST */
-#define SCTP_TIMER_TYPE_LAST		18
+#define SCTP_TIMER_TYPE_LAST		19
 
 #define SCTP_IS_TIMER_TYPE_VALID(t)	(((t) > SCTP_TIMER_TYPE_NONE) && \
 					 ((t) < SCTP_TIMER_TYPE_LAST))

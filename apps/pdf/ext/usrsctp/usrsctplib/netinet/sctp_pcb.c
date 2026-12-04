@@ -3066,6 +3066,11 @@ sctp_move_pcb_and_assoc(struct sctp_inpcb *old_inp, struct sctp_inpcb *new_inp,
 			net->hb_timer.ep = new_inp;
 			SCTP_INP_INCR_REF(new_inp);
 		}
+		if (net->pacing_timer.ep == old_inp) {
+			SCTP_INP_DECR_REF(old_inp);
+			net->pacing_timer.ep = new_inp;
+			SCTP_INP_INCR_REF(new_inp);
+		}
 		if (net->rxt_timer.ep == old_inp) {
 			SCTP_INP_DECR_REF(old_inp);
 			net->rxt_timer.ep = new_inp;
@@ -4422,6 +4427,7 @@ sctp_add_remote_addr(struct sctp_tcb *stcb, struct sockaddr *newaddr,
 	SCTP_OS_TIMER_INIT(&net->rxt_timer.timer);
 	SCTP_OS_TIMER_INIT(&net->pmtu_timer.timer);
 	SCTP_OS_TIMER_INIT(&net->hb_timer.timer);
+	SCTP_OS_TIMER_INIT(&net->pacing_timer.timer);
 
 	/* Now generate a route for this guy */
 #ifdef INET6
@@ -5132,6 +5138,8 @@ out:
 	sctp_timer_stop(SCTP_TIMER_TYPE_PATHMTURAISE, inp, stcb, net,
 	                SCTP_FROM_SCTP_PCB + SCTP_LOC_9);
 	sctp_timer_stop(SCTP_TIMER_TYPE_HEARTBEAT, inp, stcb, net,
+	                SCTP_FROM_SCTP_PCB + SCTP_LOC_10);
+	sctp_timer_stop(SCTP_TIMER_TYPE_PACING, inp, stcb, net,
 	                SCTP_FROM_SCTP_PCB + SCTP_LOC_10);
 	net->dest_state |= SCTP_ADDR_BEING_DELETED;
 	sctp_free_remote_addr(net);
