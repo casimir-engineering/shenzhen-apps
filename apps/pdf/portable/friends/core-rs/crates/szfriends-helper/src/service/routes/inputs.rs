@@ -203,6 +203,7 @@ impl State {
             })
             .collect();
         let Some(pair) = self.routes.pairs.get_mut(key) else { return };
+        let mut bluetooth_ended = None;
         for (route, real) in running {
             let track = pair.tracks.entry(route as u8).or_default();
             let trying = real || track.pending_until.is_some_and(|until| until > now);
@@ -214,10 +215,18 @@ impl State {
                 if route == RouteMethod::Internet {
                     crate::nearby::around::note_around_try(!failed);
                 }
+                if route == RouteMethod::Bluetooth {
+                    bluetooth_ended = Some(failed);
+                }
                 track.inputs_at_end = fingerprint;
                 track.pending_until = None;
             }
             track.trying = trying;
+        }
+        match bluetooth_ended {
+            Some(true) => self.bluetooth_failed(key, now),
+            Some(false) => self.bluetooth_worked(key),
+            None => {}
         }
     }
 

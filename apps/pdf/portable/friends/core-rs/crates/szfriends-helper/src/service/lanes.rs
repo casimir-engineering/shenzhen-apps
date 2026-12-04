@@ -425,6 +425,9 @@ impl State {
         else {
             return None;
         };
+        if route == RouteMethod::Bluetooth && self.bluetooth_waiting(&conversation) {
+            return None;
+        }
         let group = self.sessions.groups.by_head.get(&head)?;
         let identity = *group.lanes.identity();
         let now = unix_now();

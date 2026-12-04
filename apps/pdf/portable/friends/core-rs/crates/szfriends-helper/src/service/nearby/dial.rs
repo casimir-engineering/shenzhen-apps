@@ -469,6 +469,9 @@ impl State {
     /// Unreachable endpoints are normal (a device that just left); only a person's own attempts back off.
     pub(crate) fn dial_failed(&mut self, plan: &DialPlan) {
         self.lane_dial_failed(plan);
+        if let (RouteMethod::Bluetooth, Some(key)) = (plan.route, plan.conversation.as_deref()) {
+            self.bluetooth_failed(key, std::time::Instant::now());
+        }
         match (&plan.purpose, &plan.attempt_key, &plan.conversation) {
             (Purpose::Browse, _, _) => self.browse_failed(&plan.endpoint),
             (_, Some(key), _) => self.by_id_attempt_failed(key),

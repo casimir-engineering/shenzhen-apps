@@ -107,6 +107,9 @@ impl State {
             return false;
         }
         let name = format!("dev-{}", hex(&device));
+        if self.bluetooth_waiting(&name) {
+            return false;
+        }
         let who = format!("own device {}", &name[4..12]);
         let sighting = self
             .nearby

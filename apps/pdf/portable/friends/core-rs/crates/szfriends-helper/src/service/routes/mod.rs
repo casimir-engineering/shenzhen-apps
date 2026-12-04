@@ -7,6 +7,7 @@
 //! never starves it.
 
 mod act;
+mod bluetooth_wait;
 mod inputs;
 mod local;
 mod status;
@@ -62,6 +63,8 @@ pub(crate) struct Pair {
     alive_at: Instant,
     /// When the plan last asked the online driver to open the relay (rule 5); none while the plan does not want it.
     relay_asked_at: Option<Instant>,
+    /// Bluetooth held back while it cannot work (`bluetooth_wait.rs`).
+    bluetooth_wait: Option<bluetooth_wait::Wait>,
 }
 
 impl Pair {
@@ -75,6 +78,7 @@ impl Pair {
             rate: Rate::default(),
             alive_at: now,
             relay_asked_at: None,
+            bluetooth_wait: None,
         }
     }
 }
@@ -300,6 +304,7 @@ impl State {
         }
         let fingerprint = inputs::fingerprint(&input, self.routes.network_generation);
         self.update_tracks(key, &context, &input, fingerprint, now);
+        self.hold_bluetooth(key, &mut input, now);
         input.tries = self.planner_tries(key, fingerprint);
         let plan = evaluate(&input);
         let next = now + Duration::from_millis(plan.next_eval_ms.max(100) as u64);
@@ -366,7 +371,7 @@ impl State {
     }
 
     /// The racer's attempts for `candidate`, without the routes this side's VPN blocks, nor a LAN that cannot reach
-    /// them now.
+    /// them now, nor Bluetooth while it waits.
     pub(crate) fn usable_attempts(
         &mut self,
         candidate: &szfriends_core::nearby::merger::Candidate,
@@ -377,6 +382,8 @@ impl State {
         let mut attempts = self.nearby.racer.attempts(candidate, self.nearby.merger.matcher(), now);
         attempts.retain(|a| !(blocked && matches!(a.sighting.route, RouteMethod::Lan | RouteMethod::PeerToPeerWifi)));
         attempts.retain(|a| !(gone && a.sighting.route == RouteMethod::Lan));
+        let waiting = candidate.conversation_id.as_deref().is_some_and(|key| self.bluetooth_waiting(key));
+        attempts.retain(|a| !(waiting && a.sighting.route == RouteMethod::Bluetooth));
         attempts
     }
 }

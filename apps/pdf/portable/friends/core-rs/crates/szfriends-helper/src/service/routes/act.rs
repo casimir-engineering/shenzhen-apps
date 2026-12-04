@@ -54,6 +54,14 @@ fn blocked_why(why: szfriends_core::routes::Blocked) -> &'static str {
     }
 }
 
+/// A pair as the log names it: `friend 05f65912`, `own device 1a2b3c4d`.
+pub(super) fn pair_name(key: &str) -> String {
+    match super::own_device(key) {
+        Some(device) => format!("own device {}", &crate::service::hex(&device)[..8]),
+        None => format!("friend {}", crate::service::nearby::short(key)),
+    }
+}
+
 impl State {
     pub(super) fn act_on_plan(&mut self, key: &str, context: &Context, plan: &Plan, now: Instant) {
         // Rule 6: around again once the inputs changed since going around failed twice.
@@ -143,10 +151,7 @@ impl State {
     /// One line per plan change per pair: `plan friend 05f65912: carried [internet, bluetooth], try [lan], blocked lan
     /// (peer VPN keeps apps off the LAN), vpn theirs`.
     pub(super) fn say_plan(&mut self, key: &str, plan: &Plan) {
-        let who = match super::own_device(key) {
-            Some(device) => format!("own device {}", &crate::service::hex(&device)[..8]),
-            None => format!("friend {}", crate::service::nearby::short(key)),
-        };
+        let who = pair_name(key);
         let mut parts = vec![format!("carried [{}]", names(&plan.carried))];
         if !plan.try_now.is_empty() {
             parts.push(format!("try [{}]", names(&plan.try_now)));
