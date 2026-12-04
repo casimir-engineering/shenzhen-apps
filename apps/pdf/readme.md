@@ -8,7 +8,7 @@ Reads PDF, EPUB, Markdown, plain text, code, images and camera RAW photos. Fill 
 
 Apple Silicon · macOS 12+ · Signed and notarized
 
-<sub>Latest <b>26.11.29-1</b></sub> · [Release notes](https://github.com/casimir-engineering/shenzhen-pdf/releases/latest) · [Website](https://casimir-engineering.github.io/shenzhen-pdf/) · [中文](https://casimir-engineering.github.io/shenzhen-pdf/zh/)
+<sub>Latest <b>26.12.4-1</b></sub> · [Release notes](https://github.com/casimir-engineering/shenzhen-pdf/releases/latest) · [Website](https://casimir-engineering.github.io/shenzhen-pdf/) · [中文](https://casimir-engineering.github.io/shenzhen-pdf/zh/)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/portable/readme-reader-dark.png">
@@ -49,7 +49,7 @@ The assistant needs an [OpenRouter](https://openrouter.ai) account with credits.
 **Annotate** (⌥⌘F) opens a palette of tools over the document: on PDFs, pictures and blank canvases. A Markdown or text document is first saved as a PDF, beside the original.
 
 - **Fill & Sign.** A PDF with a form opens ready to fill: click a field, tick a box, and Tab to the next one. Typed text snaps to lines and boxes on any PDF. Draw or type your signature and initials, or take them from a picture; they stay on this Mac. **File › Save Final Copy…** makes a copy to send, with what you filled in as part of the pages.
-- **Every Paint tool.** Pencil, brushes, airbrush, eraser, fill and colour picker; shapes, lines, arrows and text; selections you can move, resize, turn, crop, flip and skew.
+- **Every Paint tool.** Pencil, brushes, airbrush, eraser, fill and colour picker; shapes, lines, arrows, double arrows and text; selections you can move, resize, turn, crop, flip and skew.
 - **PDF pages stay as they are.** What you draw goes on top of the page and is saved into the PDF as annotations, so other PDF readers show it too.
 - **Pictures** stay as they are under what you draw; crop, resize, rotate and flip change the whole picture. A picture is saved with your drawing in its own format, and Collection keeps the version from before your first change.
 - **Layers.** The page or picture is the base layer; add layers, hide, lock or fade them, and move objects between them with a right-click. Keep them in a Shenzhen Paint project (.szpaint).
@@ -90,7 +90,7 @@ Message people nearby or by their Friends ID, and send them documents. Friends a
 - Paste (⌘V) to attach files copied in Finder, or a screenshot.
 - Drop files on the Friends button to send them.
 - Each friend's row shows the latest message in your conversation.
-- Files go over every connection you share at once, such as your network and Bluetooth LE, and pick up where they stopped.
+- Files go over every connection you share at once, such as your network and Bluetooth, and pick up where they stopped.
 - See how each file travels: an icon for each way it's using, and a bar showing how much each one carried, with the size, percentage, speed and time left.
 - Friends always tries a direct connection first, also while your Mac uses a VPN, and stops using the relay as soon as one works.
 - Direct Wi-Fi to a nearby Mac or phone is used only when neither of you is on a Wi-Fi network, so your Wi-Fi keeps its full speed.
