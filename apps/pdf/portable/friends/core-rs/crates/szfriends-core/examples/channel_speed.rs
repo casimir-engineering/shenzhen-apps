@@ -12,9 +12,16 @@ use szfriends_core::transfer::frames;
 use szfriends_core::wire::consts::{CAPABILITY_AES_LANES, CAPABILITY_FAST_TRANSFERS};
 use szfriends_core::wire::{NoiseCipher, Pattern, RouteMethod};
 
+#[cfg(unix)]
 fn cpu_seconds() -> f64 {
     let t = rustix::time::clock_gettime(rustix::time::ClockId::ProcessCPUTime);
     t.tv_sec as f64 + t.tv_nsec as f64 / 1e9
+}
+
+/// No process CPU clock read here (rustix is Unix only): the CPU column reads 0.
+#[cfg(not(unix))]
+fn cpu_seconds() -> f64 {
+    0.0
 }
 
 fn run(cipher: NoiseCipher, batches: bool) -> (f64, f64) {
