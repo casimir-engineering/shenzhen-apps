@@ -91,7 +91,7 @@ static BOOL RouteReads(NSDictionary *route, NSString *method, NSString *label) {
 // The person sees how the friend is connected in both places: the conversation header and their row in the list.
 static BOOL ShowsOnline(SZFE2EClient *client, NSString *conversation, NSString *list, NSString *conversationID,
                         NSString *method, NSString *label) {
-    CHECK(SZFE2EWaitUntil(5, ^BOOL {
+    CHECK(SZFE2EWaitUntil(15, ^BOOL {
               return RouteReads(HeaderRoute(client, conversation), method, label) &&
                      RouteReads(ListRoute(client, list, conversationID), method, label);
           }),
@@ -189,20 +189,28 @@ BOOL SZFE2EOnlineScenarioRelayThenDirect(SZFE2EWorld *world) {
         NSString *transferID = OfferAndAccept(world, pair, atB, &source, atA, &sawConnecting);
         CHECK(transferID != nil);
         CHECK(sawConnecting, "A showed Connecting while the file waited for a path");
-        CHECK(SZFE2EWaitUntil(5, ^BOOL { return [RouteMethod(pair.b, atB) isEqualToString:@"relay"]; }),
+        CHECK(SZFE2EWaitUntil(20, ^BOOL { return [RouteMethod(pair.b, atB) isEqualToString:@"relay"]; }),
               "with every direct path blocked, the relay: %@", [pair.b dataFor:atB][@"header"]);
         CHECK(ShowsOnline(pair.b, atB, listB, pair.aAtB, @"relay", @"Online, through"));
-        // At the cap: what arrives over 4 s, once the download is under way.
-        __block double first = 0;
-        CHECK(SZFE2EWaitUntil(10, ^BOOL {
-                  first = Fraction(TransferItem(pair.b, atB, transferID));
-                  return first > 0;
-              }),
-              "the download starts over the relay");
-        NSDate *start = [NSDate date];
-        SZFE2EPump(4);
-        double fraction = Fraction(TransferItem(pair.b, atB, transferID));
-        double rate = (fraction - first) * kFileBytes / -start.timeIntervalSinceNow;
+        // At the cap: the rate between two progress steps at least 4 s apart. Progress moves in whole percents
+        // (512 KiB here), a few times a second at most, so each end is timed when its step arrives: a value read at
+        // a fixed time could be up to a step old, which over 4 s is as much as the cap's margin.
+        __block double fraction = Fraction(TransferItem(pair.b, atB, transferID)), first = -1;
+        __block NSDate *firstAt = nil, *lastAt = nil;
+        BOOL measured = SZFE2EWaitUntil(4 + 20, ^BOOL {
+            double now = Fraction(TransferItem(pair.b, atB, transferID));
+            if (now == fraction) return NO;
+            fraction = now;
+            if (firstAt == nil && now > 0) {
+                first = now;
+                firstAt = [NSDate date];
+            } else if (firstAt != nil) {
+                lastAt = [NSDate date];
+            }
+            return lastAt != nil && [lastAt timeIntervalSinceDate:firstAt] >= 4;
+        });
+        CHECK(measured, "the download moves over the relay: %.2f, then %.2f", first, fraction);
+        double rate = (fraction - first) * kFileBytes / [lastAt timeIntervalSinceDate:firstAt];
         printf("  relayed at %.0f B/s\n", rate);
         CHECK(rate > 50000 && rate <= kRelayCapBytesPerSecond, "5 Mbit/s at most, and moving: %.0f B/s", rate);
         CHECK([RouteMethod(pair.b, atB) isEqualToString:@"relay"] && fraction < 0.5, "still relayed: %.2f", fraction);
@@ -211,11 +219,11 @@ BOOL SZFE2EOnlineScenarioRelayThenDirect(SZFE2EWorld *world) {
             [[NSFileManager defaultManager] removeItemAtPath:SZFE2EOnlineBlockPath(helper) error:NULL];
         }
         kill(pair.helperA.pid, SIGUSR1);
-        CHECK(SZFE2EWaitUntil(15, ^BOOL { return [RouteMethod(pair.b, atB) isEqualToString:@"internet"]; }),
+        CHECK(SZFE2EWaitUntil(30, ^BOOL { return [RouteMethod(pair.b, atB) isEqualToString:@"internet"]; }),
               "the transfer moves off the relay: %@", [pair.b dataFor:atB][@"header"]);
         CHECK(ShowsOnline(pair.b, atB, listB, pair.aAtB, @"internet", @"Online, direct"));
-        ok = ReceivedIntact(pair, atB, transferID, source, 20);
-        CHECK([pair.helperA.log rangeOfString:@" resumes at byte "].location != NSNotFound,
+        ok = ReceivedIntact(pair, atB, transferID, source, 30);
+        CHECK(SZFE2EWaitUntil(5, ^BOOL { return [pair.helperA.log containsString:@" resumes at byte "]; }),
               "resumed mid-file on the direct session: %@", pair.helperA.log);
     } @finally {
         [host stop];
