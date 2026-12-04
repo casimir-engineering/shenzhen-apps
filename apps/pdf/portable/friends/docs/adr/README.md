@@ -154,3 +154,9 @@ and 0007 (search no longer holds mentions' IDs and keys).
   association, direct or through the relay, sends with BBR, a module added to the vendored usrsctp
   (`ext/_patches/usrsctp-bbr.patch`), in place of RFC 4960's Reno; the sender's choice alone, so released peers
   interoperate. LAN TCP and Bluetooth keep theirs. Measured with `path_bench`.
+- [0028 One core, one IP transport](0028-one-core-one-ip-transport.md) (Accepted, the owner's decision): the Mac
+  helper becomes the Rust helper with Objective-C glue only (CoreBluetooth, Bonjour and AWDL, Keychain, network
+  facts, notifications, thumbnails), and every IP route (LAN, direct Wi-Fi, Internet, relay over TURN) becomes QUIC
+  under the same Noise sessions, with migration on network change; peers keyed by a hash of their static key, STATUS
+  as the announce over every route. Friends protocol 3 (handshake bit 10) negotiates it; protocols 1 and 2 keep TCP
+  and data channels until the owner retires them (stage 4).
