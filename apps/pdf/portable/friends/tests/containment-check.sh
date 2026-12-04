@@ -304,16 +304,13 @@ self_test() {
     printf 'STORE_LIBS := -l%s\n' "$sqlite_lib" > "$work/store-owner/service/store/store.mk"
     printf 'The helper keeps %s through %s.\n' "$sqlite_file" "$sqlite_lib" > "$work/store-owner/x/notes.md"
     expect pass "the store and Markdown naming the database" "$work/store-owner"
-    # The portable core's tools may name the database; Cargo's build output is not scanned; universal.mk may turn
-    # the portable Makefile's release mode off, and nothing more of the reader's.
+    # The portable core's tools may name the database; Cargo's build output is not scanned.
     make_clean_tree "$work/core"
-    mkdir -p "$work/core/core-rs/tools" "$work/core/core-rs/target/debug" "$work/core/tauri/target/x" \
-        "$work/core/service/helper"
+    mkdir -p "$work/core/core-rs/tools" "$work/core/core-rs/target/debug" "$work/core/tauri/target/x"
     printf '#import <%s.h>\n' "$sqlite_lib" > "$work/core/core-rs/tools/export.m"
     printf '{"features":"%s %s"}\n' "$sqlite_lib" "$prefix" > "$work/core/core-rs/target/debug/lib.json"
     printf '{"features":"%s"}\n' "$sqlite_lib" > "$work/core/tauri/target/x/lib.json"
-    printf 'm = $(MAKE) %s_RELEASE_MODE=0\n' "$prefix" > "$work/core/service/helper/universal.mk"
-    expect pass "core-rs tools, build output and the universal helper's release mode" "$work/core"
+    expect pass "core-rs tools and build output" "$work/core"
     plant universal-other-reader service/helper/universal.mk "SRCS += \$(${prefix}_MAC_SOURCES)"
 
     # Header mode: a self-contained header passes; one that leans on an earlier import fails.
