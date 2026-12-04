@@ -138,6 +138,7 @@ static void TestLaptopSendsItsChainFirst(NSString *scratch) {
     SZFriendsPeerLink *link = SZFNDeviceLink(nearby, stranger, YES);
     link.conversationID = lena.conversationID;
     link.adopted = YES;
+    nearby.activeLinks[lena.conversationID] = link; // the session carrying the conversation, where the request goes
     [nearby deliverPendingOnLink:link];
     NSArray<SZFriendsFrame *> *sent = ((SZFNFakeChannel *)(id)link.channel).sent;
     NSUInteger chainAt = NSNotFound, requestAt = NSNotFound;
