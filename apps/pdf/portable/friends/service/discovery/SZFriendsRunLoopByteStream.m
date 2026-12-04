@@ -101,8 +101,10 @@ static void OnStreamThread(dispatch_block_t block) {
     NSUInteger _writtenOfFirst;
     BOOL _started, _finished, _closeRequested, _spaceSignalled, _outputEnded;
     // What the stream moved since _meterSince: one line in the system log per 2 s while it moves (`log show
-    // --predicate 'category == "streams"'`), so a slow link shows whether the radio or the session waits.
-    uint64_t _meterSince, _meterRead, _meterWritten, _meterReads, _meterWrites;
+    // --predicate 'category == "streams"'`), so a slow link shows whether the radio or the session waits: how long
+    // writes waited for the stream to take more, and the most one write took.
+    uint64_t _meterSince, _meterRead, _meterWritten, _meterReads, _meterWrites, _meterWaited, _meterLargest;
+    uint64_t _waitingSince; // writes are queued and the stream said it is full, since then; 0 otherwise
 }
 
 @synthesize onData = _onData;
@@ -201,14 +203,18 @@ static void OnStreamThread(dispatch_block_t block) {
     _meterWritten += written;
     if (read) _meterReads++;
     if (written) _meterWrites++;
+    if (written > _meterLargest) _meterLargest = written;
     double seconds = (now - _meterSince) / 1e9;
     if (seconds < 2) return;
     if (_meterRead || _meterWritten) {
-        os_log(log, "stream %p: read %.1f KB/s in %llu reads, wrote %.1f KB/s in %llu writes, over %.1f s", self,
-               _meterRead / 1e3 / seconds, _meterReads, _meterWritten / 1e3 / seconds, _meterWrites, seconds);
+        os_log(log,
+               "stream %p: read %.1f KB/s in %llu reads, wrote %.1f KB/s in %llu writes (at most %llu B, waited %.0f ms "
+               "for room), over %.1f s",
+               self, _meterRead / 1e3 / seconds, _meterReads, _meterWritten / 1e3 / seconds, _meterWrites, _meterLargest,
+               _meterWaited / 1e6, seconds);
     }
     _meterSince = now;
-    _meterRead = _meterWritten = _meterReads = _meterWrites = 0;
+    _meterRead = _meterWritten = _meterReads = _meterWrites = _meterWaited = _meterLargest = 0;
 }
 
 - (void)stream:(NSStream *)stream handleEvent:(NSStreamEvent)event {
@@ -220,6 +226,10 @@ static void OnStreamThread(dispatch_block_t block) {
     case NSStreamEventHasSpaceAvailable:
         // Signalled once per write; remembered, because it may arrive while nothing is queued.
         _spaceSignalled = YES;
+        if (_waitingSince) {
+            _meterWaited += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - _waitingSince;
+            _waitingSince = 0;
+        }
         [self flush];
         break;
     case NSStreamEventEndEncountered:
@@ -276,6 +286,7 @@ static void OnStreamThread(dispatch_block_t block) {
         [_completions removeObjectAtIndex:0];
         [self complete:done error:nil];
     }
+    if (_writes.count && !_waitingSince) _waitingSince = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (_closeRequested && !_writes.count) [self finishWithError:nil notify:NO];
 }
 
