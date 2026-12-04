@@ -111,6 +111,7 @@ FRIENDS_HELPER_LICENSES := ../ext/libsodium/LICENSE=libsodium ../ext/cjson/LICEN
 FRIENDS_HELPER_ICON := $(FRIENDS_HELPER_DIR)/AppIcon.icns
 # The bundle around an executable, in $(1) from $(2): what both helpers' bundles are made of (rust-bundle.mk calls it
 # too), so the apps see the same identifier, keys, icon, licences, resources and signature whichever runs inside.
+# $(3): more licences, as FRIENDS_HELPER_LICENSES lists them (the Rust helper's crates).
 define friends_helper_assemble
 rm -rf "$(1)"
 mkdir -p "$(1)/Contents/MacOS" "$(1)/Contents/Resources/Licenses"
@@ -121,7 +122,7 @@ cp "$(FRIENDS_HELPER_DIR)/Info.plist" "$(1)/Contents/Info.plist"
 plutil -lint -s "$(1)/Contents/Info.plist"
 cp "$(2)" "$(1)/Contents/MacOS/$(FRIENDS_HELPER_APP_NAME)"
 cp "$(FRIENDS_HELPER_ICON)" "$(1)/Contents/Resources/AppIcon.icns"
-@for entry in $(FRIENDS_HELPER_LICENSES); do \
+@for entry in $(FRIENDS_HELPER_LICENSES) $(3); do \
 	echo "cp $${entry%%=*} Licenses/$${entry#*=}.txt"; \
 	cp "$${entry%%=*}" "$(1)/Contents/Resources/Licenses/$${entry#*=}.txt" || exit 1; \
 done

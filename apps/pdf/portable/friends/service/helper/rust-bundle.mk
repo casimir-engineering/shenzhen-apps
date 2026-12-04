@@ -1,7 +1,8 @@
 # The Rust helper (core-rs's szfriends-helper, ADR 0028) packaged as the apps embed a helper: "Shenzhen Friends.app"
 # with the Objective-C helper's identifier, Info.plist keys, icon, licences, resources and signing (helper.mk's
 # friends_helper_assemble), so the apps' spawn, the client's signature check and the Keychain item's access list see
-# the same helper. Included by friends/friends.mk's wildcard, after helper.mk.
+# the same helper; plus Licenses/rust-crates.txt, the licences of the crates it links. Included by friends/friends.mk's
+# wildcard, after helper.mk.
 #
 #   friends-helper-rust-bundle   $(FRIENDS_HELPER_RUST_APP): the release build for each of FRIENDS_HELPER_RUST_ARCHS
 #                                (default the app's MAC_ARCH, arm64; "arm64 x86_64" joins the two with lipo, which
@@ -58,23 +59,35 @@ $(FRIENDS_HELPER_RUST_EXE): friends-helper-rust-cargo $(FRIENDS_HELPER_RUST_CONF
 	if [ $$# -eq 1 ]; then cp "$$1" "$@.new"; else lipo -create "$$@" -output "$@.new"; fi; \
 	if cmp -s "$@.new" "$@"; then rm -f "$@.new"; else mv -f "$@.new" "$@"; echo "new $@"; fi
 
-$(FRIENDS_HELPER_RUST_STAMP): $(FRIENDS_HELPER_RUST_EXE) $(FRIENDS_HELPER_RUST_CONFIG) \
+# The licences of every third-party crate the executable links (core-rs/tools/crate-licences.py, from cargo tree and
+# cargo metadata), as Contents/Resources/Licenses/rust-crates.txt beside the C libraries' own. Made after the cargo
+# build, which has fetched every crate's sources; again when Cargo.lock or the helper's manifest changes.
+FRIENDS_HELPER_RUST_LICENCES := $(FRIENDS_HELPER_RUST_DIR)/rust-crates.txt
+$(FRIENDS_HELPER_RUST_LICENCES): $(FRIENDS_CORE_RS_DIR)/Cargo.lock $(FRIENDS_CORE_RS_DIR)/tools/crate-licences.py \
+		$(FRIENDS_CORE_RS_DIR)/crates/szfriends-helper/Cargo.toml | $(FRIENDS_HELPER_RUST_EXE)
+	python3 -I $(FRIENDS_CORE_RS_DIR)/tools/crate-licences.py $(FRIENDS_CORE_RS_DIR)/Cargo.toml \
+		$(subst arm64,aarch64,$(firstword $(FRIENDS_HELPER_RUST_ARCHS)))-apple-darwin "$@" $(FRIENDS_HELPER_RUST_CARGO)
+
+$(FRIENDS_HELPER_RUST_STAMP): $(FRIENDS_HELPER_RUST_EXE) $(FRIENDS_HELPER_RUST_CONFIG) $(FRIENDS_HELPER_RUST_LICENCES) \
 		$(FRIENDS_HELPER_DIR)/Info.plist $(FRIENDS_HELPER_DIR)/helper.mk $(FRIENDS_HELPER_DIR)/rust-bundle.mk \
 		$(FRIENDS_HELPER_ICON) $(foreach license,$(FRIENDS_HELPER_LICENSES),$(firstword $(subst =, ,$(license)))) \
 		$$(FRIENDS_HELPER_RESOURCE_SOURCES)
-	$(call friends_helper_assemble,$(FRIENDS_HELPER_RUST_APP),$(FRIENDS_HELPER_RUST_EXE))
+	$(call friends_helper_assemble,$(FRIENDS_HELPER_RUST_APP),$(FRIENDS_HELPER_RUST_EXE),\
+		$(FRIENDS_HELPER_RUST_LICENCES)=rust-crates)
 	$(call friends_helper_rust_check,$(FRIENDS_HELPER_RUST_APP))
 	@touch "$@"
 
 # What a Rust helper bundle must be before an app embeds it ($(1)): the build its stamp carries is its CFBundleVersion
 # and SZFriendsBuildNumber, each slice runs on the app's macOS floor and links only the system, and the signature holds.
-# The executable is run with --version, which prints its stamp and does nothing else.
+# The executable is run with --version, which prints its stamp and does nothing else (in a test home of its own all
+# the same, so a helper that did more could never reach the person's).
 define friends_helper_rust_check
 @exe="$(1)/Contents/MacOS/$(FRIENDS_HELPER_APP_NAME)"; plist="$(1)/Contents/Info.plist"; \
 	build=$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$$plist"); \
 	test "$$build" = "$$(/usr/libexec/PlistBuddy -c 'Print :SZFriendsBuildNumber' "$$plist")" || \
 		{ echo "$$plist: CFBundleVersion and SZFriendsBuildNumber differ" >&2; exit 1; }; \
-	stamp=$$("$$exe" --version) || { echo "$$exe --version failed" >&2; exit 1; }; \
+	stamp=$$(SZFRIENDS_STATE_DIR="$(abspath $(FRIENDS_HELPER_RUST_DIR))/version-check" "$$exe" --version) || \
+		{ echo "$$exe --version failed" >&2; exit 1; }; \
 	case "$$stamp" in *" build $$build "*) ;; \
 		*) echo "the Rust helper's stamp ($$stamp) is not CFBundleVersion $$build" >&2; exit 1;; esac; \
 	for arch in $$(lipo -archs "$$exe"); do \
