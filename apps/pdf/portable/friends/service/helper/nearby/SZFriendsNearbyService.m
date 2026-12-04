@@ -72,6 +72,8 @@ static const NSTimeInterval SZFriendsShutdownFlush = 1.0;
 }
 
 - (void)startAtLaunch {
+    // The route planner (+Routes, ADR 0027): its passes wait for a profile, so a home that gets one later plans too.
+    [self startRoutes];
     self.removedFromProfile = self.services.store != nil && [self computeThisComputerRemoved];
     if (![self ready]) return;
     [self rebuildTagMatcher];
@@ -89,7 +91,6 @@ static const NSTimeInterval SZFriendsShutdownFlush = 1.0;
     [self scheduleReconsider];
     [self resumeSecretRenewalAfterStart]; // a while later (+Devices)
     [self startDirectWiFiForOwnHome];     // ADR 0019; never in a test home (+Boost)
-    [self startRoutes];                   // the route planner (+Routes, ADR 0027)
 }
 
 - (void)activate {

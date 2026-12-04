@@ -118,6 +118,7 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
     dispatch_source_set_timer(state.timer, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
     dispatch_resume(state.timer);
     [self routesArmAt:RoutesNowMs()];
+    SZFriendsHelperLog(@"route planner: started");
 }
 
 - (void)stopRoutes {
@@ -160,7 +161,9 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
 - (void)routesLocalChanged {
     SZFRoutesState *state = [self routesState];
     if (state == nil) return;
-    [self traceKey:@"routes|local" line:[@"local status: " stringByAppendingString:state.local.summary]];
+    if (state.local.summary.length > 0) {
+        [self traceKey:@"routes|local" line:[@"local status: " stringByAppendingString:state.local.summary]];
+    }
     for (SZFRoutePair *pair in state.pairs.allValues) [self routesInputsChangedOfPair:pair];
     [self routesScheduleStatus];
     [self routesEvaluateSoon:nil];
@@ -178,6 +181,7 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
     SZFRoutesState *state = [self routesState];
     NSString *name = [self routesNameOfLink:link];
     if (state == nil || name == nil || link.closed) return;
+    if (!link.ownDevice && ![self linkIsWithFriend:link]) return; // a request's session: no STATUS to strangers
     SZFRoutePair *pair = state.pairs[name];
     [self routesNoteRoute:link.raceRoute cameLiveForPair:pair];
     [self routesSendStatusOnLink:link measured:NO];
@@ -381,8 +385,11 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
     SZFRoutesState *state = [self routesState];
     if (state == nil || self.shutDown) return;
     state.timerDueMs = INFINITY;
-    if (![self ready] || self.resetting) return;
     double now = RoutesNowMs();
+    if (![self ready] || self.resetting) {
+        [self routesArmAt:now + 10000]; // no profile yet: looked at again later, and at once on any event
+        return;
+    }
     if (now - state.localReadMs >= kLocalRereadMs) {
         state.localReadMs = now;
         [state.local refresh]; // a VPN's around state follows the transport's tunnel memory
@@ -404,12 +411,12 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
         for (SZFriendsRouteTry *tried in pair.tries.allValues) trying |= tried.trying;
         if (![names containsObject:pair.name] && !trying) [state.pairs removeObjectForKey:pair.name];
     }
-    double next = INFINITY;
+    double next = now + 10000; // someone may become a pair without an event (a request accepted on its session)
     for (SZFRoutePair *pair in state.pairs.allValues) {
         if (pair.dueMs <= now) [self routesEvaluatePair:pair nowMs:now];
         next = MIN(next, pair.dueMs);
     }
-    if (next < INFINITY) [self routesArmAt:next];
+    [self routesArmAt:next];
 }
 
 #pragma mark - One pair
@@ -543,7 +550,9 @@ static NSData *_Nullable KeyFromHex(NSString *hex) {
         [self traceKey:[@"plan|" stringByAppendingString:pair.name]
                   line:[NSString stringWithFormat:@"plan %@: %@", who, line]];
     }
-    if (work == SZFriendsPlanWorkMoving && head != nil && now - head.statusSentMs >= kMeasuredEveryMs) {
+    if (head != nil && [self routesState].sent[@(head.traceID)] == nil) {
+        [self routesSendStatusOnLink:head measured:NO]; // a session that became a friend's after it was adopted
+    } else if (work == SZFriendsPlanWorkMoving && head != nil && now - head.statusSentMs >= kMeasuredEveryMs) {
         [self routesSendStatusOnLink:head measured:YES];
     }
 }
