@@ -1,6 +1,6 @@
 // The Bluetooth links the L2CAP channels run on (BleRadio): the connection interval each one gets (fast while it
-// carries a copy, balanced otherwise), the LE 2M PHY, and a log line for what the stack granted
-// (`adb logcat -s SZFriendsBle`).
+// carries a copy, low-power beside another link's copy, balanced otherwise), the LE 2M PHY, and a log line for what the
+// stack granted (`adb logcat -s SZFriendsBle`).
 
 package app.shenzhen.friends.nearby
 
@@ -52,6 +52,13 @@ private const val BURST_MILLIS = 1_000L
  */
 private const val BALANCED_INTERVAL_UNITS = 24
 
+/**
+ * The shortest interval CONNECTION_PRIORITY_LOW_POWER asks for (100 ms, in 1.25 ms units): every other link while one
+ * carries a copy. The radio is one for all links, and each other link's connection events, every 30 ms at the
+ * balanced interval, cut the copying link's events short.
+ */
+private const val LOW_POWER_INTERVAL_UNITS = 80
+
 /** The longest interval CONNECTION_PRIORITY_HIGH asks for (15 ms, in 1.25 ms units). */
 private const val FAST_INTERVAL_UNITS = 12
 
@@ -84,6 +91,14 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
 
     /** The links carrying a copy now (fast). */
     private val copying: MutableSet<Link> = ConcurrentHashMap.newKeySet()
+
+    /** Every link with a channel open. */
+    private val live: MutableSet<Link> = ConcurrentHashMap.newKeySet()
+
+    /** On the handler: a copy started or ended, so every other link steps aside for it or comes back. */
+    private fun copiesChanged() {
+        for (link in live) link.settle()
+    }
 
     /**
      * Whether a link with another device than [address] carries a copy: a connection to [address] waits. While a phone
@@ -162,6 +177,7 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
                 runCatching { "tx ${socket.maxTransmitPacketSize} rx ${socket.maxReceivePacketSize}" }.getOrDefault("?")
             } else "?"
             Log.i(TAG, "link $why: MTU asked $mtu, send buffer $buffer, packets $sizes")
+            live.add(this)
             if (fast.get()) handler.post { askFast() } else handler.postDelayed(idleCheck, IDLE_MILLIS)
         }
 
@@ -183,6 +199,7 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
                     handler.removeCallbacks(idleCheck)
                     askFast()
                     handler.postDelayed(idleCheck, COPY_IDLE_MILLIS)
+                    copiesChanged()
                 }
             }
         }
@@ -197,11 +214,36 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
             }
             fast.set(false)
             copying.remove(this)
+            relaxed = null
+            settled = true
+            settle()
+            if (copying.isEmpty()) copiesChanged()
+        }
+
+        /** The priority last asked while not fast: LOW_POWER beside another link's copy, else BALANCED. */
+        private var relaxed: Int? = null
+
+        /** Past its first [IDLE_MILLIS], or its first copy: the link is set up and may be relaxed. */
+        private var settled = false
+
+        /**
+         * On the handler, for a link without a copy of its own once its first [IDLE_MILLIS] are over: LOW_POWER while
+         * another link carries a copy, BALANCED otherwise.
+         */
+        fun settle() {
             val connected = gatt ?: return
-            if (interval()?.let { it >= BALANCED_INTERVAL_UNITS } == true) return
-            val priority = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
-            val balanced = runCatching { connected.requestConnectionPriority(priority) }
-            Log.i(TAG, "link $why: idle, balanced priority ${balanced.getOrNull()}")
+            if (ended || fast.get() || !settled) return
+            val beside = copying.any { it !== this }
+            val priority =
+                if (beside) BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER else BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+            if (relaxed == priority) return
+            relaxed = priority
+            val has = interval()
+            if (!beside && has != null && has in BALANCED_INTERVAL_UNITS until LOW_POWER_INTERVAL_UNITS) return
+            if (beside && has != null && has >= LOW_POWER_INTERVAL_UNITS) return
+            val asked = runCatching { connected.requestConnectionPriority(priority) }
+            val what = if (beside) "beside a copy, low-power" else "idle, balanced"
+            Log.i(TAG, "link $why: $what priority ${asked.getOrNull()}")
         }
 
         private fun askFast() {
@@ -223,7 +265,8 @@ internal class BleLinkSpeed(private val context: Context, private val handler: H
         /** The channel ended: nothing more is asked, and the link's interval is forgotten. */
         override fun close() {
             ended = true
-            copying.remove(this)
+            live.remove(this)
+            if (copying.remove(this)) handler.post { copiesChanged() }
             handler.removeCallbacks(idleCheck)
             address?.let { intervals.remove(it) }
             alsoClose?.invoke()
