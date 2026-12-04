@@ -108,6 +108,11 @@ impl OnlineRoutes {
         links: Box<dyn szfriends_online::links::LinkFiles>,
         policy: Arc<Mutex<super::nearby::policy::PolicyView>>,
     ) -> Option<Self> {
+        // A test build that measures Bluetooth alone never checks in, so no Internet or relay route forms.
+        if option_env!("SZFRIENDS_TEST_BLUETOOTH_ONLY").is_some() {
+            log!("online: off in this Bluetooth-only test build");
+            return None;
+        }
         let test_home = std::env::var_os(ENV_STATE_DIR).is_some();
         // A computer another of the person's computers removed never checks in again (the host would refuse it).
         let by_host = szfriends_core::store::sync_log::state(store.connection(), REMOVED_BY_HOST);

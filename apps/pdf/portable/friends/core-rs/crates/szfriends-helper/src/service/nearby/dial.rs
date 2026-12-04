@@ -24,7 +24,8 @@ use super::{DialPlan, Purpose};
 
 /// Test builds only (SZFRIENDS_TEST_INTERNET_ONLY when the core is compiled; szfriends_online::order says more).
 const TEST_INTERNET_ONLY: bool = option_env!("SZFRIENDS_TEST_INTERNET_ONLY").is_some();
-/// Test builds only (SZFRIENDS_TEST_BLUETOOTH_ONLY when the core is compiled): our own devices only over Bluetooth.
+/// Test builds only (SZFRIENDS_TEST_BLUETOOTH_ONLY when the core is compiled): own devices and friends only over
+/// Bluetooth, and nothing online.
 pub(crate) const TEST_BLUETOOTH_ONLY: bool = option_env!("SZFRIENDS_TEST_BLUETOOTH_ONLY").is_some();
 use crate::service::sessions::deliverable;
 use crate::service::State;
@@ -344,8 +345,11 @@ impl State {
         if TEST_INTERNET_ONLY && matches!(plan.purpose, Purpose::OwnDevice | Purpose::Friend | Purpose::Lane) {
             return false;
         }
-        // A test build that measures Bluetooth between our own devices dials them on nothing else.
-        if TEST_BLUETOOTH_ONLY && plan.purpose == Purpose::OwnDevice && plan.method != Method::Bluetooth {
+        // A test build that measures Bluetooth dials our own devices and friends on nothing else.
+        if TEST_BLUETOOTH_ONLY
+            && matches!(plan.purpose, Purpose::OwnDevice | Purpose::Friend)
+            && plan.method != Method::Bluetooth
+        {
             return false;
         }
         if self.nearby.dialing.contains(&plan.dial_key) || !self.nearby.has_adapter(plan.method) {

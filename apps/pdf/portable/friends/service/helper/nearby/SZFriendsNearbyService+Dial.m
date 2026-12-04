@@ -345,8 +345,9 @@ BOOL SZFriendsNearbyDialIsPointless(SZFriendsRouteMethod live, SZFriendsRouteMet
     if (SZFRIENDS_TEST_INTERNET_ONLY &&
         (plan.purpose == SZFriendsLinkPurposeOwnDevice || plan.purpose == SZFriendsLinkPurposeFriend))
         return NO;
-    // A test build that measures Bluetooth between our own devices dials them on nothing else.
-    if (SZFRIENDS_TEST_BLUETOOTH_ONLY && plan.purpose == SZFriendsLinkPurposeOwnDevice &&
+    // A test build that measures Bluetooth dials our own devices and friends on nothing else.
+    if (SZFRIENDS_TEST_BLUETOOTH_ONLY &&
+        (plan.purpose == SZFriendsLinkPurposeOwnDevice || plan.purpose == SZFriendsLinkPurposeFriend) &&
         plan.sighting.method != SZFriendsDiscoveryMethodBluetooth)
         return NO;
     // A test build that measures a Bluetooth link our own phone dialled never dials our devices over Bluetooth itself.
