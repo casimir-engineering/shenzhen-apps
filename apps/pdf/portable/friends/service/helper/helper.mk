@@ -89,10 +89,10 @@ FRIENDS_HELPER_OBJC_STAMP := $(FRIENDS_HELPER_BUILD)/bundle.stamp
 # Which helper $(FRIENDS_HELPER_APP) holds, and so which one the apps embed (ShenzhenPDF's MAC_FRIENDS_EMBED, Shenzhen
 # Files' and Shenzhen 3D's setup-friends.sh, which build friends-helper-bundle and copy that path): objc, this
 # directory's, or rust, the Rust helper of ADR 0028 in the same bundle (rust-bundle.mk). Set on make's command line
-# or in the environment. objc until stage 1d ships; every other target is the same either way.
+# or in the environment. rust since stage 1d; every other target is the same either way.
 # FRIENDS_HELPER_BUNDLE_STAMP is the shipped bundle's stamp. A record of the choice, rewritten as make reads this file
 # only when it changes, is a prerequisite of both, so switching makes $(FRIENDS_HELPER_APP) again.
-FRIENDS_HELPER_IMPL ?= objc
+FRIENDS_HELPER_IMPL ?= rust
 $(if $(filter-out objc rust,$(FRIENDS_HELPER_IMPL)),$(error FRIENDS_HELPER_IMPL must be objc or rust, not \
 	'$(FRIENDS_HELPER_IMPL)'))
 FRIENDS_HELPER_IMPL_STAMP := $(FRIENDS_HELPER_BUILD)/impl
