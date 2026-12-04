@@ -18,8 +18,8 @@ $(FRIENDS_TRANSFER_BUILD)/%.o: $(FRIENDS_TRANSFER_DIR)/%.m $(FRIENDS_TRANSFER_HD
 	@mkdir -p "$(@D)"
 	clang $(PORTABLE_OPTFLAGS) $(FRIENDS_OBJC_FLAGS) $(FRIENDS_SODIUM_CFLAGS) $(FRIENDS_BLAKE3_CFLAGS) -c "$<" -o "$@"
 
-# The scheduler's scenario table through the simulator (tests/), the lane group's rules, and the Wi-Fi Direct boost
-# against the shared vectors and a mocked Wi-Fi (ADR 0019). Compiled on every run.
+# The scheduler's scenario table through the simulator (tests/), the lane group's rules, the Wi-Fi Direct boost
+# against the shared vectors and a mocked Wi-Fi (ADR 0019), and the route planner's scenarios (ADR 0027). Compiled on every run.
 FRIENDS_TRANSFER_TEST := $(FRIENDS_TRANSFER_BUILD)/SZFriendsTransferTests
 FRIENDS_TEST_TARGETS += friends-transfer-check
 .PHONY: friends-transfer-check
@@ -37,5 +37,6 @@ friends-transfer-check: $(FRIENDS_SODIUM_LIB) $(FRIENDS_BLAKE3_LIB)
 		$(FRIENDS_TRANSFER_DIR)/SZFriendsDirectWiFiBoost.m $(FRIENDS_TRANSFER_DIR)/SZFriendsDirectWiFiCoordinator.m \
 		$(FRIENDS_TRANSFER_DIR)/SZFriendsDirectWiFiRejoin.m \
 		friends/service/session/SZFriendsFrame.m friends/service/session/SZFriendsFrameSchema.m \
+		$(FRIENDS_TRANSFER_DIR)/SZFriendsRoutePlanner.m friends/service/session/SZFriendsStatus.m \
 		$(FRIENDS_SODIUM_LIB) $(FRIENDS_BLAKE3_LIB) -framework Foundation -o "$(FRIENDS_TRANSFER_TEST)"
-	"$(FRIENDS_TRANSFER_TEST)" friends/fixtures/scheduler/scenarios.json
+	"$(FRIENDS_TRANSFER_TEST)" friends/fixtures/scheduler/scenarios.json friends/fixtures/routes/planner.json
