@@ -10,7 +10,7 @@ enable_metrics = false
 accept_conn_limit = 20.0
 accept_conn_burst = 50
 
-# Each client sends at most 5 Mbit/s through the relay, as coturn's max-bps for TURN.
+# Each client sends at most 10 Mbit/s through the relay (2026-12-05; meerkat's one vCPU carries about 20-30 Mbit/s of relay traffic through the ingress).
 [limits.client.rx]
-bytes_per_second = 625000
+bytes_per_second = 1250000
 max_burst_bytes = 1250000
