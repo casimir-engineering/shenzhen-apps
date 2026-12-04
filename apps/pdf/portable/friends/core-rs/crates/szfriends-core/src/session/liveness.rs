@@ -22,6 +22,8 @@ pub(super) struct Liveness {
     heard_at: Duration,
     /// When the timers last ran: a longer gap is this side's own stall (a busy loop, sleep), not the peer's silence.
     checked_at: Option<Duration>,
+    /// The newest STATUS a PING brought (ADR 0027 § 1), until the driver takes it.
+    pub(super) peer_status: Option<Vec<u8>>,
 }
 
 impl SecureChannel {
@@ -40,6 +42,25 @@ impl SecureChannel {
         }
         live.keepalive = keepalive;
         live.watch = watch;
+    }
+
+    /// Sends a PING carrying `status` (ADR 0027 § 1: STATUS, field 57). A released peer reads a plain PING. `false`
+    /// when the session is not live or the field is over its limit.
+    pub fn send_status(&mut self, status: Vec<u8>, now: Duration) -> bool {
+        if self.state != State::Established {
+            return false;
+        }
+        let frame = Frame::new(FrameType::Ping).with(szfriends_wire::tag::STATUS, status);
+        let Ok(plaintext) = frame.encode() else { return false };
+        self.control_queue.push_back(plaintext);
+        self.liveness.sent_at = now;
+        self.pump_writes(now);
+        true
+    }
+
+    /// The newest STATUS the peer sent since the last call, as its field's bytes.
+    pub fn take_peer_status(&mut self) -> Option<Vec<u8>> {
+        self.liveness.peer_status.take()
     }
 
     /// Whether the session is watching for silence (tests and logs).

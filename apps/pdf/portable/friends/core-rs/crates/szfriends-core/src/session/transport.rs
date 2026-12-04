@@ -331,7 +331,12 @@ impl SecureChannel {
                 self.rekeys_received += 1;
                 return;
             }
-            FrameType::Ping => return,
+            FrameType::Ping => {
+                if let Some(status) = frame.fields.get(&tag::STATUS) {
+                    self.liveness.peer_status = Some(status.clone());
+                }
+                return;
+            }
             FrameType::Close => {
                 let reason = frame.integer(tag::REASON).unwrap_or(CloseReason::Normal as u64) as u8;
                 self.terminate(Some(SessionError::PeerClosed(reason)), None);

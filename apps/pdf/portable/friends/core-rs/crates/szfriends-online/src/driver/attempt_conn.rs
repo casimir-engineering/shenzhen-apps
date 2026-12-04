@@ -395,6 +395,16 @@ impl Attempt {
         self.flush(ctx);
     }
 
+    /// The route planner wants direct tried now (ADR 0027 rule 3).
+    pub fn try_direct_now(&mut self, ctx: &mut Ctx<'_>) {
+        if self.ended {
+            return;
+        }
+        let actions = self.order.try_direct_now(ctx.context.now());
+        self.perform(ctx, actions);
+        self.flush(ctx);
+    }
+
     pub fn network_changed(&mut self, ctx: &mut Ctx<'_>) {
         let now = ctx.context.now();
         let actions = self.order.network_changed(now);

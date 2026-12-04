@@ -100,6 +100,9 @@ pub enum DriverEvent {
     },
     /// An attempt started or ended.
     ReachChanged([u8; 32]),
+    /// Whether a direct try toward this friend runs now (ADR 0027: the planner's try state for the Internet), and when
+    /// one ends whether direct carries the stream.
+    DirectTry { friend: [u8; 32], trying: bool, direct: bool },
     /// An attempt ended; its technique log entry.
     AttemptEnded {
         friend: [u8; 32],
@@ -115,6 +118,10 @@ pub struct Driver {
     next_attempt: u64,
     backoff_until: HashMap<[u8; 32], f64>,
     backoff_wait: HashMap<[u8; 32], f64>,
+    /// Friends whose backoff is for nobody answering (presence, which the planner leaves alone), not for no path.
+    backoff_nobody: std::collections::HashSet<[u8; 32]>,
+    /// What [`DriverEvent::DirectTry`] last said per friend.
+    direct_trying: HashMap<[u8; 32], bool>,
     replay: ReplayCache,
     stopped: bool,
     events: Vec<DriverEvent>,
@@ -141,6 +148,8 @@ impl Driver {
             next_attempt: 1,
             backoff_until: HashMap::new(),
             backoff_wait: HashMap::new(),
+            backoff_nobody: Default::default(),
+            direct_trying: HashMap::new(),
             replay: ReplayCache::new(REPLAY_CAPACITY),
             stopped: false,
             events: Vec::new(),
@@ -183,6 +192,35 @@ impl Driver {
         for output in out {
             self.output(output, peer, host);
         }
+        self.report_direct(peer);
+    }
+
+    /// Tells the helper when a direct try toward `peer` starts or ends (ADR 0027).
+    fn report_direct(&mut self, peer: [u8; 32]) {
+        let mine = || self.attempts.values().filter(|a| a.peer() == peer && !a.ended());
+        let trying = mine().any(|a| a.order.direct_trying());
+        let direct = mine().any(|a| a.order.phase() == crate::order::Phase::Direct);
+        if self.direct_trying.get(&peer).copied().unwrap_or(false) != trying {
+            self.direct_trying.insert(peer, trying);
+            self.events.push(DriverEvent::DirectTry { friend: peer, trying, direct });
+        }
+    }
+
+    /// The route planner wants a direct try toward this friend now (ADR 0027 rule 3): the attempt standing by tries at
+    /// once, or a new one starts. A wait for a path that was not found ends; a wait for a friend nobody answered for
+    /// stays (presence, not route choice).
+    pub fn try_direct_now(&mut self, key: &[u8; 32], host: &mut dyn SignalHost) {
+        if self.stopped {
+            return;
+        }
+        if !self.backoff_nobody.contains(key) {
+            self.backoff_until.remove(key);
+        }
+        let id = self.attempts.values().find(|a| a.peer() == *key && !a.ended()).map(|a| a.id);
+        match id {
+            Some(id) => self.with_attempt(id, host, Attempt::try_direct_now),
+            None => self.reach_friend(key, host),
+        }
     }
 
     fn output(&mut self, output: Output, peer: [u8; 32], host: &mut dyn SignalHost) {
@@ -202,6 +240,11 @@ impl Driver {
                     let wait = self.backoff_wait.get(&peer).map_or(BACKOFF_FIRST, |w| (w * 2.0).min(BACKOFF_MAX));
                     self.backoff_wait.insert(peer, wait);
                     self.backoff_until.insert(peer, self.context.now() + wait);
+                    if nobody {
+                        self.backoff_nobody.insert(peer);
+                    } else {
+                        self.backoff_nobody.remove(&peer);
+                    }
                 }
                 let entry = attempt.order.log_entry();
                 self.events.push(DriverEvent::AttemptEnded { friend: peer, role: attempt.role(), entry });
@@ -219,6 +262,7 @@ impl Driver {
         self.context.measure_nat_class();
         self.events.push(DriverEvent::ReachChanged(peer));
         self.with_attempt(id, host, Attempt::start);
+        self.report_direct(peer);
         let other = self.other_route(&peer, Some(id));
         if self.attempts.get(&id).is_some_and(|a| !a.ended()) {
             self.with_attempt(id, host, |a, ctx| a.nearby_route_changed(ctx, other));

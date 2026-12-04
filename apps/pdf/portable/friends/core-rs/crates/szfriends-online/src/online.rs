@@ -76,6 +76,12 @@ pub enum OnlineEvent {
         initiator: bool,
     },
     ReachChanged([u8; 32]),
+    /// A direct try toward this friend started or ended (ADR 0027); `direct`: direct carries the stream now.
+    DirectTry {
+        friend: [u8; 32],
+        trying: bool,
+        direct: bool,
+    },
     AttemptEnded {
         friend: [u8; 32],
         entry: crate::order::LogEntry,
@@ -96,6 +102,7 @@ enum Input {
     Driver(driver::Input),
     Host(HostInput),
     Reach([u8; 32]),
+    TryDirect([u8; 32]),
     NearbyRoutesChanged,
     NetworkChanged,
     MembershipChanged,
@@ -136,6 +143,11 @@ impl Online {
     /// The helper wants a session with this friend and no route ranking before Internet carries one.
     pub fn reach(&self, friend: [u8; 32]) {
         self.send(Input::Reach(friend));
+    }
+
+    /// The route planner wants a direct try toward this friend now (ADR 0027 rule 3).
+    pub fn try_direct_now(&self, friend: [u8; 32]) {
+        self.send(Input::TryDirect(friend));
     }
 
     pub fn nearby_routes_changed(&self) {
@@ -336,6 +348,11 @@ impl World {
             Input::Driver(input) => self.driver.input(input, &mut Host { client: &mut self.host }),
             Input::Host(input) => self.host.input(input),
             Input::Reach(friend) => self.reach(friend),
+            Input::TryDirect(friend) => {
+                if self.host.is_checked_in() && self.host.host_id().is_some() {
+                    self.driver.try_direct_now(&friend, &mut Host { client: &mut self.host });
+                }
+            }
             Input::NearbyRoutesChanged => self.driver.nearby_routes_changed(&mut Host { client: &mut self.host }),
             Input::NetworkChanged => {
                 self.host.network_changed();
@@ -435,6 +452,7 @@ impl World {
                     OnlineEvent::Stream { friend, stream, route, initiator }
                 }
                 DriverEvent::ReachChanged(friend) => OnlineEvent::ReachChanged(friend),
+                DriverEvent::DirectTry { friend, trying, direct } => OnlineEvent::DirectTry { friend, trying, direct },
                 DriverEvent::AttemptEnded { friend, entry, .. } => OnlineEvent::AttemptEnded { friend, entry },
             };
             let _ = self.events.send(event);

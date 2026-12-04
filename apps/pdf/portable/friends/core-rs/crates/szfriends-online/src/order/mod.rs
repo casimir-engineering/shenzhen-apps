@@ -8,9 +8,9 @@
 //! signalling and has no timers): Signalling until both descriptions are applied; PlainChecks for 5 s; HardNAT for up
 //! to 12 s more when exactly one side maps per destination; Relay once the budget ran out with no other route working;
 //! Relayed while the relay carries the stream (direct retried again and again, RELAYED_RETRY_GAP ±20% after each try
-//! ends: the owner's relay rule, ADR 0020); Standby while another route carries the session (direct retried after
-//! 30 s, doubling to 300 s, ±20%; when that route goes, direct is tried once more before the relay opens); Direct;
-//! Ended.
+//! ends: the owner's relay rule, ADR 0020); Standby while another route carries the session (no timer of its own:
+//! the route planner asks for each direct try with [`Order::try_direct_now`], ADR 0027 rule 3; when that route goes,
+//! direct is tried once more before the relay opens); Direct; Ended.
 
 mod peer;
 #[cfg(test)]
@@ -24,12 +24,10 @@ use crate::transport::{Kind, Purpose, Role, Route, Technique};
 
 pub const PLAIN_CHECKS_BUDGET: f64 = 5.0;
 pub const HARD_NAT_BUDGET: f64 = 12.0;
-pub const RETRY_FIRST: f64 = 30.0;
 /// Test builds only, never a release: set SZFRIENDS_TEST_INTERNET_ONLY when compiling the core and own devices and
 /// friends are reached over the Internet's direct routes alone (no nearby dial to them, no relay), so a test measures
 /// the peer-to-peer route by itself. The Mac helper's FRIENDS_TEST_BUILD_FLAGS does the same.
 pub const TEST_INTERNET_ONLY: bool = option_env!("SZFRIENDS_TEST_INTERNET_ONLY").is_some();
-pub const RETRY_MAX: f64 = 300.0;
 pub const RETRY_JITTER: f64 = 0.2;
 pub const RETRY_SIGNALLING_LIMIT: f64 = 10.0;
 /// While the relay carries the stream, the next direct try starts this long (±20%) after the last one ended: the relay
@@ -135,7 +133,6 @@ pub struct Order {
     retry_hard_nat_due: bool,
     retry_deadline: f64,
     retry_at: f64,
-    retry_interval: f64,
     /// The route carrying the session outside this attempt went while in Standby: direct is tried once more, and only
     /// when that try fails does the relay open (ADR 0020: the relay only once every other route failed).
     relay_after_retry: bool,
@@ -161,7 +158,6 @@ impl Order {
             retry_hard_nat_due: false,
             retry_deadline: f64::INFINITY,
             retry_at: f64::INFINITY,
-            retry_interval: RETRY_FIRST,
             relay_after_retry: false,
             first_descriptions_at: None,
             log: LogEntry {
@@ -368,7 +364,7 @@ impl Order {
         self.end_with(EndReason::StreamClosed)
     }
 
-    fn leave_relay_for_other_route(&mut self, now: f64, random: f64) -> u32 {
+    fn leave_relay_for_other_route(&mut self, _now: f64, _random: f64) -> u32 {
         let mut actions = 0;
         if self.relay_open {
             actions |= action::CLOSE_RELAY;
@@ -378,9 +374,7 @@ impl Order {
             self.carrier = None;
         }
         self.phase = Phase::Standby;
-        if !self.retry_running {
-            self.schedule_periodic_retry(RETRY_FIRST, now, random);
-        }
+        self.retry_at = f64::INFINITY;
         actions
     }
 
@@ -430,11 +424,26 @@ impl Order {
                 self.log.direct_retries += 1;
                 actions | action::OPEN_DIRECT
             }
-            _ => {
-                self.retry_interval = RETRY_FIRST / 2.0;
-                self.open_retry(now)
-            }
+            _ => self.open_retry(now),
         }
+    }
+
+    /// The route planner wants a direct try now (ADR 0027 rule 3): in Standby or Relayed, and no try running, one
+    /// opens at once. Only the offerer tries; anything else (a try or the first checks running, direct carrying, the
+    /// relay opening) answers nothing.
+    pub fn try_direct_now(&mut self, now: f64) -> u32 {
+        if self.ended() || self.role != Role::Offerer || self.retry_running {
+            return 0;
+        }
+        if !matches!(self.phase, Phase::Standby | Phase::Relayed) {
+            return 0;
+        }
+        self.open_retry(now)
+    }
+
+    /// Whether a direct try runs now: the first checks, or a retry beside another route.
+    pub fn direct_trying(&self) -> bool {
+        !self.ended() && (self.retry_running || matches!(self.phase, Phase::Signalling | Phase::PlainChecks | Phase::HardNat))
     }
 
     pub fn local_nat_class_changed(&mut self, local: NatClass) -> u32 {
