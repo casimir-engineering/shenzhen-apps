@@ -450,7 +450,9 @@ static NSInteger SZFLeavesRank(SZFriendsRouteMethod route) {
 }
 
 - (uint64_t)acknowledgedBytesOfTransfer:(NSString *)transferID {
-    return _senders[transferID].serve.acknowledgedBytes;
+    SZFriendsBlockSend *send = _senders[transferID];
+    if (send == nil) return 0;
+    return MIN(send.serve.geometry.size, send.serve.acknowledgedBytes + send.slices.ackedBytes);
 }
 
 - (void)lane:(SZFriendsLaneID)lane retransmitted:(double)share {

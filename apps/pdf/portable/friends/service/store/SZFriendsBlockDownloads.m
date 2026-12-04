@@ -166,7 +166,7 @@ static const NSTimeInterval SZFriendsBlockBatchInterval = 1.0;
     return open;
 }
 
-- (uint64_t)blockBytesComplete:(NSString *)transferID {
+- (uint64_t)blockBytesArrived:(NSString *)transferID {
     __block uint64_t bytes = 0;
     [self.store performOnWriter:^(SZFriendsStoreDB *_Nullable db) {
         (void)db;
@@ -177,6 +177,7 @@ static const NSTimeInterval SZFriendsBlockBatchInterval = 1.0;
         uint64_t block = 1ull << geometry.shift, last = geometry.size - (uint64_t)(geometry.blocks - 1) * block;
         bytes = (uint64_t)complete.members * block;
         if ([complete contains:geometry.blocks - 1]) bytes = bytes - block + last;
+        bytes = MIN(geometry.size, bytes + download.assembly.partialArrivedBytes);
     }];
     return bytes;
 }

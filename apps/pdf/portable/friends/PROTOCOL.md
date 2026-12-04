@@ -1600,9 +1600,13 @@ change for what follows: it adds no intent, view, field or capability, only thes
 by route adds fields to `progress` and a client capability; the Wi-Fi Direct boost (last item) adds two intents and a
 client capability.
 
-- **Progress.** A transfer's `progress` counts the blocks that arrived and were checked, so it only ever goes up, and
-  it keeps its value through a route change, sleep or a restart of either computer: a transfer that stops and starts
-  again carries on from where it was, and after a route change only what was on the way is sent again. Blocks may arrive out of order; `progress` is still a fraction of the file.
+- **Progress.** A transfer's `progress` counts the bytes as they arrive, on both sides: the receiver the bytes it has,
+  the sender those the receiver acknowledged (HAVE, pieces included), so a slow route moves the bar from the first
+  second rather than once per checked block. Blocks are still checked whole; one that fails its check takes its bytes
+  back, the only time `progress` goes down. Checked blocks keep their value through a route change, sleep or a restart
+  of either computer: a transfer that stops and starts again carries on from where it was (less the bytes of blocks
+  not yet checked when a computer restarted), and after a route change only what was on the way is sent again. Blocks
+  may arrive out of order; `progress` is still a fraction of the file.
 - **Several routes.** `route_note` keeps its rule (only when the file moves slowly enough that the time left helps
   the person decide) and names the routes that carry the file. When Bluetooth helps a slow network, "Over your network
   and Bluetooth, about 2 min" (catalog `estimate.network_and_bluetooth`, through `estimate.with_time`). When Bluetooth

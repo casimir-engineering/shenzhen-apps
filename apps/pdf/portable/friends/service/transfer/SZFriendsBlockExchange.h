@@ -158,7 +158,8 @@ extern const SZFriendsLaneID SZFriendsHeadLane; // 0
 // lanes it tried, for helper.log.
 - (void)lane:(SZFriendsLaneID)lane retransmitted:(double)share;
 - (NSArray<SZFriendsLaneVerdict *> *)takeVerdicts;
-// Bytes of one of our files the receiver acknowledged on this group (its row's progress); 0 when not sending it.
+// Bytes of one of our files the receiver acknowledged on this group (its row's progress): whole blocks, and the pieces
+// of the others as they arrive; 0 when not sending it.
 - (uint64_t)acknowledgedBytesOfTransfer:(NSString *)transferID;
 @end
 
