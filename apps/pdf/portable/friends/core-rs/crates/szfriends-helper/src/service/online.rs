@@ -9,7 +9,8 @@
 //! What starts it: a person's own home checks in with the bundled signed list over `wss://`, as the Mac helper does. A
 //! test home (`$SZFRIENDS_STATE_DIR`) never does: it goes online only when `$SZFRIENDS_TEST_HOST_LIST` and
 //! `$SZFRIENDS_TEST_HOST_KEYS` name a signed list of loopback hosts, as the Mac helper's tests give theirs, with
-//! `$SZFRIENDS_TEST_HOST_CA` naming the CA a `wss://` test host's certificate chains to.
+//! `$SZFRIENDS_TEST_HOST_CA` naming the CA a `wss://` test host's certificate chains to, or, in a `netsim` test build
+//! with `$SZFRIENDS_TEST_REAL_HOST=1`, with the bundled list's real host for a device check over the Internet.
 
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
@@ -43,6 +44,9 @@ use crate::state::ENV_STATE_DIR;
 pub const ENV_TEST_HOST_LIST: &str = "SZFRIENDS_TEST_HOST_LIST";
 pub const ENV_TEST_HOST_KEYS: &str = "SZFRIENDS_TEST_HOST_KEYS";
 pub const ENV_TEST_HOST_CA: &str = "SZFRIENDS_TEST_HOST_CA";
+/// `1`: a test home checks in with the bundled list's real Friends host, as a person's own home does, for device checks
+/// over the Internet against a phone. Test builds (`netsim`) only; it registers the test identity with that host.
+pub const ENV_TEST_REAL_HOST: &str = "SZFRIENDS_TEST_REAL_HOST";
 /// Tests: while this file exists in the state directory, no direct candidate is sent or applied.
 pub const BLOCK_DIRECT_FILE: &str = "online-block-direct";
 
@@ -114,6 +118,8 @@ impl OnlineRoutes {
             return None;
         }
         let test_home = std::env::var_os(ENV_STATE_DIR).is_some();
+        let real_host = cfg!(feature = "netsim") && std::env::var_os(ENV_TEST_REAL_HOST).is_some_and(|v| v == "1");
+        let test_host = test_home && !real_host;
         // A computer another of the person's computers removed never checks in again (the host would refuse it).
         let by_host = szfriends_core::store::sync_log::state(store.connection(), REMOVED_BY_HOST);
         if devices::is_revoked_device(store.connection(), &identity.public_key()).unwrap_or(false)
@@ -121,7 +127,7 @@ impl OnlineRoutes {
         {
             return None;
         }
-        let (list, pinned, host_roots) = if test_home {
+        let (list, pinned, host_roots) = if test_host {
             let list = std::fs::read(std::env::var_os(ENV_TEST_HOST_LIST)?).ok()?;
             let (pinned, _) = pinned_keys(&std::fs::read(std::env::var_os(ENV_TEST_HOST_KEYS)?).ok()?)?;
             let Some(list) = HostList::from_signed(&list, &pinned).filter(HostList::is_loopback_only) else {
@@ -153,7 +159,7 @@ impl OnlineRoutes {
                 url: entry.urls[0].clone(),
                 stun: entry.turn_uris.iter().filter(|u| u.starts_with("stun:")).cloned().collect(),
                 roots: host_roots.clone(),
-                loopback: test_home,
+                loopback: test_host,
             });
         // The ID this profile shows is the one asked for first; a collision draws another.
         let shown: Option<String> = store
@@ -167,7 +173,7 @@ impl OnlineRoutes {
             app_version: crate::stamp::own().version,
             list,
             pinned,
-            loopback_only: test_home,
+            loopback_only: test_host,
             direct_blocked: test_home
                 .then(|| -> szfriends_online::driver::DirectBlocked { Arc::new(move || block.exists()) }),
             friends: Box::new(Shared(directory.clone(), policy)),
@@ -201,7 +207,7 @@ impl OnlineRoutes {
                 }
             })
             .ok()?;
-        log!("online: checking in with {}", if test_home { "the test host" } else { "the Friends host" });
+        log!("online: checking in with {}", if test_host { "the test host" } else { "the Friends host" });
         Some(Self { online, directory, available: false, link_origin, guest, list: host_list })
     }
 
