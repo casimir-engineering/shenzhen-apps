@@ -373,7 +373,10 @@ impl State {
             Rival::OtherDevice => {
                 // both stay: this one stands by (ADR 0016)
                 let current = self.sessions.live_for(conversation);
-                return self.trace_race(id, current, "both stay (another of their devices)");
+                self.trace_race(id, current, "both stay (another of their devices)");
+                // What that device offered is answered and received on this one.
+                self.resume_incoming(id, conversation);
+                return self.deliver_pending(id);
             }
             Rival::Same(current) => current,
         };

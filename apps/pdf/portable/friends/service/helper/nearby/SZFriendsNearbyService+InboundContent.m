@@ -100,8 +100,11 @@ static NSString *_Nullable SZFriendsCleanName(NSData *_Nullable bytes) {
                                              contentDigest:[frame dataForTag:SZFriendsFieldDigest] ?: [NSData data]
                                                     sentAt:[NSDate date]
                                                      error:&error];
-    // The tree it announced, kept for when the person accepts (ADR 0018 § 2).
+    // The tree it announced, kept for when the person accepts (ADR 0018 § 2); and which of their devices offered it.
     if (record != nil) [[self blocksOnLink:link] noteOffer:frame transferID:transferID];
+    if (record != nil && link.channel.remoteIdentityKey != nil) {
+        self.offerDevices[transferID] = link.channel.remoteIdentityKey;
+    }
     // Marked before the ACK, so a crash between the two writes leaves the sender to offer it again and mark it then.
     uint64_t assistant = 0;
     if (record != nil && [frame getUInt64:&assistant forTag:SZFriendsFieldViaAssistant] && assistant == 1) {
@@ -125,7 +128,7 @@ static NSString *_Nullable SZFriendsCleanName(NSData *_Nullable bytes) {
                   payload:@{@"frame" : @"offer_reply", @"transfer_id" : transferID, @"accept" : @YES}];
         // The answer first, then where the download stands: the sender starts on the PROGRESS that follows.
         [self deliverPendingForConversation:person.conversationID];
-        SZFriendsPeerLink *active = [self liveLinkForConversation:person.conversationID];
+        SZFriendsPeerLink *active = [self linkForTransfer:transferID conversation:person.conversationID];
         if (active != nil) [self startTransfersOnLink:active];
     }
     [self changed];

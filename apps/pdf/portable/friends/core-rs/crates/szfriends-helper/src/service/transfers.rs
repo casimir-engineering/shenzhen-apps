@@ -55,9 +55,12 @@ impl State {
 
     /// Hands the outbox to a live session with this friend, or dials them.
     pub fn deliver_to(&mut self, conversation_id: &str) {
-        match self.sessions.live_for(conversation_id) {
-            Some(id) => self.deliver_pending(id),
-            None => self.schedule_reconsider(),
+        let open = self.sessions.open_for(conversation_id);
+        if open.is_empty() {
+            return self.schedule_reconsider();
+        }
+        for id in open {
+            self.deliver_pending(id);
         }
     }
 
@@ -92,7 +95,7 @@ impl State {
     }
 
     /// Answers carry their verdict in the entry's payload.
-    pub fn answer_frame(&mut self, entry: &OutboxEntry) -> Option<(String, Frame)> {
+    pub fn answer_frame(&mut self, id: u64, entry: &OutboxEntry) -> Option<(String, Frame)> {
         let payload: serde_json::Value = serde_json::from_slice(entry.payload.as_deref()?).ok()?;
         if payload.get("transfer_id").is_none() {
             // Answers about the friendship itself carry the entry's own id.
@@ -114,8 +117,8 @@ impl State {
             "cancel" => id_frame(FrameType::Cancel, &wire),
             "offer_reply" if payload["accept"] == true => {
                 let record = self.store.transfer(&transfer).ok().flatten()?;
-                // Receiving from here: the chunks that follow have somewhere to go.
-                let id = self.sessions.live_for(&entry.conversation_id)?;
+                // Receiving on this session, the one with the device that offered it: the chunks that follow have
+                // somewhere to go.
                 if let Some(reply) = self.blocks_reply(id, &transfer, &entry.conversation_id) {
                     return Some((transfer, reply));
                 }
@@ -145,6 +148,10 @@ impl State {
             self.store.record_incoming_offer(&wire, conversation, name, file_type, size, &digest, unix_now());
         if recorded.is_ok() {
             self.offered_tree(id, frame, conversation, &wire);
+            // Which of their devices offered it: the answer and the file go on the session with that one (ADR 0016).
+            if let Some(device) = self.sessions.map.get(&id).and_then(|s| s.channel.remote_identity().copied()) {
+                self.sessions.offer_devices.insert(wire.clone(), device);
+            }
         }
         let bytes = frame.get(tag::ID).unwrap_or_default().to_vec();
         self.send_on(id, &id_frame(FrameType::Ack, &bytes));
@@ -177,7 +184,7 @@ impl State {
         );
         // The answer first, then where the download stands: a sender starts on the PROGRESS that follows (the
         // Objective-C helper's does), whatever the answer itself says.
-        if let Some(id) = self.sessions.live_for(&record.conversation_id) {
+        if let Some(id) = self.sessions.for_transfer(&record.conversation_id, transfer_id) {
             let now = monotonic_now();
             if let Some(session) = self.sessions.map.get_mut(&id) {
                 if let Some(receiver) = session.receivers.get(transfer_id) {
@@ -241,6 +248,12 @@ impl State {
                 self.close(id, CloseReason::ProtocolError);
             }
             self.changed();
+            return;
+        }
+        // Not an offer of ours: one another of our devices made, its PROGRESS sent on the session with this one (a
+        // released helper resumes on any of its sessions with the person). Nothing here to answer, as the
+        // Objective-C helper has it.
+        if !self.store.transfer(&offer).ok().flatten().is_some_and(|r| r.outgoing) {
             return;
         }
         // A new session resuming: the sender continues from the recipient's durable count, if the offer still holds.
@@ -324,6 +337,10 @@ impl State {
         let now = monotonic_now();
         let route = self.chunk_route(id);
         for record in self.store.unfinished_incoming_transfers(conversation).unwrap_or_default() {
+            // Each from the device that offered it (ADR 0016).
+            if self.sessions.for_transfer(conversation, &record.transfer_id) != Some(id) {
+                continue;
+            }
             if self.finishing.contains_key(&record.transfer_id) || self.resume_blocks(id, &record) {
                 continue;
             }

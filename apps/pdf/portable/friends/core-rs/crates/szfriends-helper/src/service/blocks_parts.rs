@@ -142,8 +142,9 @@ impl State {
         self.finishing.remove(&transfer);
         match self.store.complete_block_check(checked) {
             Ok(_) => {
-                // Acknowledged on the friend's live session; without one, their next WANT finds it saved.
-                if let (Some(id), Some(wire)) = (self.sessions.live_for(&conversation), unhex(&transfer)) {
+                // Acknowledged to the device that offered it (ADR 0016); without a session with it, their next WANT finds it saved.
+                if let (Some(id), Some(wire)) = (self.sessions.for_transfer(&conversation, &transfer), unhex(&transfer))
+                {
                     self.send_ack(id, &wire);
                     self.service(id);
                 }

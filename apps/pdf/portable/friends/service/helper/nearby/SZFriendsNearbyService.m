@@ -31,6 +31,7 @@ static const NSTimeInterval SZFriendsShutdownFlush = 1.0;
         _queue = queue;
         _links = [NSMutableSet set];
         _activeLinks = [NSMutableDictionary dictionary];
+        _offerDevices = [NSMutableDictionary dictionary];
         _publicProfiles = [NSMutableDictionary dictionary];
         _publicStaticKeys = [NSMutableDictionary dictionary];
         _publicPictures = [NSMutableDictionary dictionary];
@@ -284,7 +285,8 @@ static const NSTimeInterval SZFriendsShutdownFlush = 1.0;
     if (!running) [self stopTransfer:transferID];
     // The answer (OFFER_REPLY or CANCEL) goes first, so the sender learns of the acceptance before the PROGRESS.
     [self outboxChangedForConversation:transfer.conversationID];
-    SZFriendsPeerLink *link = [self liveLinkForConversation:transfer.conversationID];
+    SZFriendsPeerLink *link = transfer.outgoing ? nil : [self linkForTransfer:transferID
+                                                                conversation:transfer.conversationID];
     // A download accepted (or retried) now announces where it stands, so the sender starts at once.
     if (link != nil && !transfer.outgoing && transfer.state == SZFriendsTransferStateReceiving) {
         [link.endedTransfers removeObject:transferID];

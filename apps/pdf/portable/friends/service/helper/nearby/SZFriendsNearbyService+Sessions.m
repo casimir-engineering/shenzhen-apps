@@ -317,7 +317,7 @@
     // Another of this person's devices (ADR 0016): both sessions stay. The one carrying the conversation keeps it;
     // the other carries what its own device sends and asks for (Get again), and takes over if the first ends.
     NSData *newRemote = link.channel.remoteIdentityKey, *oldRemote = current.channel.remoteIdentityKey;
-    if (newRemote != nil && oldRemote != nil && ![newRemote isEqualToData:oldRemote]) return;
+    if (newRemote && oldRemote && ![newRemote isEqualToData:oldRemote]) return [self startStandbyLink:link];
     switch ([self raceOfLink:link against:current]) {
     case SZFriendsRaceKeepsNew:
         [self traceRaceOfLink:link against:current outcome:@"keeps the new one, the transfers move to it"];

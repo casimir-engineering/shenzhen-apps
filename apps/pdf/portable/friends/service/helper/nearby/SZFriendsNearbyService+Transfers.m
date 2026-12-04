@@ -28,14 +28,15 @@ static void SZFriendsUpdateLiveness(SZFriendsPeerLink *link) {
 
 - (void)startTransfersOnLink:(SZFriendsPeerLink *)link {
     NSString *conversationID = link.conversationID;
-    if (!link.live || !link.adopted || link.closed || conversationID == nil) return;
+    if (!link.live || link.closed || link.superseded || conversationID == nil) return;
     NSArray<SZFriendsTransferRecord *> *unfinished =
         [self.services.transfers unfinishedIncomingTransfersForConversation:conversationID];
     BOOL flushed = NO;
     SZFriendsBlockExchange *blocks = [self blocksOnLink:link];
     for (SZFriendsTransferRecord *__strong record in unfinished) {
-        if (link.receivers[record.transferID] != nil || [link.blocks.receiving containsObject:record.transferID]) {
-            continue;
+        if (link.receivers[record.transferID] != nil || [link.blocks.receiving containsObject:record.transferID] ||
+            [self linkForTransfer:record.transferID conversation:conversationID] != link) {
+            continue; // each from the device that offered it (ADR 0016)
         }
         // By blocks on a fast session, from exactly what is missing (ADR 0018 § 4); on any other, the map goes and
         // the CHUNK flow resumes from the durable prefix.
@@ -231,7 +232,10 @@ static void SZFriendsUpdateLiveness(SZFriendsPeerLink *link) {
     SZFriendsTransferRecord *transfer =
         link.conversationID ? [self.services.transfers transferWithID:transferID inConversation:link.conversationID]
                             : nil;
-    if (transfer == nil || !transfer.outgoing || transfer.state != SZFriendsTransferStateSending ||
+    // A PROGRESS for our offer still waiting is the recipient's acceptance, as the Rust helper takes it: an answer that
+    // reached another of the person's devices first (released helpers answer on any of their sessions) loses nothing.
+    BOOL waiting = transfer.state == SZFriendsTransferStateOffered;
+    if (transfer == nil || !transfer.outgoing || (transfer.state != SZFriendsTransferStateSending && !waiting) ||
         transfer.stagedPath == nil) {
         return;
     }

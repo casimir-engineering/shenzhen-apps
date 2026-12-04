@@ -36,6 +36,8 @@ extern const NSTimeInterval SZFriendsNearbyConnectingTimeout;
 @property(nonatomic, readonly) SZFriendsVisibility *visibility;
 @property(nonatomic, readonly) NSMutableSet<SZFriendsPeerLink *> *links;
 @property(nonatomic, readonly) NSMutableDictionary<NSString *, SZFriendsPeerLink *> *activeLinks; // by conversation
+// A friend's offers, by transfer id: the identity key of their device that sent each (ADR 0016), this run only.
+@property(nonatomic, readonly) NSMutableDictionary<NSString *, NSData *> *offerDevices;
 // From browse handshakes, by identity key hex: the profile fields a public entry served, and its static key.
 @property(nonatomic, readonly) NSMutableDictionary<NSString *, NSDictionary<NSNumber *, NSData *> *> *publicProfiles;
 @property(nonatomic, readonly) NSMutableDictionary<NSString *, NSData *> *publicStaticKeys;
@@ -411,6 +413,11 @@ NSString *_Nullable SZFriendsNearbyFriendDeviceConversation(NSString *_Nullable 
 @interface SZFriendsNearbyService (Delivery)
 - (void)deliverPendingForConversation:(NSString *)conversationID;
 - (void)deliverPendingOnLink:(SZFriendsPeerLink *)link;
+// The link with the device a friend's offer came from (ADR 0016): its answer goes there and its file comes from there.
+// The link carrying the conversation when that device is not known; nil while that device has no live link.
+- (nullable SZFriendsPeerLink *)linkForTransfer:(NSString *)transferID conversation:(NSString *)conversationID;
+// A link with another of the person's devices, standing by: what that device offered is answered and received on it.
+- (void)startStandbyLink:(SZFriendsPeerLink *)link;
 - (BOOL)hasDeliverableEntriesForPerson:(SZFriendsPersonRecord *)person;
 - (void)markConnectingForConversation:(NSString *)conversationID;
 - (void)handleAck:(SZFriendsFrame *)frame onLink:(SZFriendsPeerLink *)link;

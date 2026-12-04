@@ -72,9 +72,10 @@ uint64_t SZFriendsTakeLaneSerial(void) {
         SZFriendsNearbyService *strongSelf = weakSelf;
         SZFriendsPeerLink *strongLink = weakLink;
         if (strongLink == nil || strongLink.closed) {
-            // The session that received it ended during the check: acknowledged on the friend's live one.
+            // The session that received it ended during the check: acknowledged to the device that offered it.
             NSString *conversationID = [strongSelf.services.transfers transferWithID:transferID].conversationID;
-            SZFriendsPeerLink *live = conversationID ? [strongSelf liveLinkForConversation:conversationID] : nil;
+            SZFriendsPeerLink *live =
+                conversationID ? [strongSelf linkForTransfer:transferID conversation:conversationID] : nil;
             NSData *wire = SZFriendsLinkBytesFromHex(transferID);
             if (live != nil && wire != nil) {
                 [live.channel sendFrame:[SZFriendsFrame frameWithType:SZFriendsFrameTypeAck

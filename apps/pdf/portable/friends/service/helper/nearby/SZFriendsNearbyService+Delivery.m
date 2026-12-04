@@ -55,18 +55,50 @@ static BOOL SZFriendsIsRequestAnswer(SZFriendsOutboxEntry *entry) {
 #pragma mark - Sending
 
 - (void)deliverPendingForConversation:(NSString *)conversationID {
-    SZFriendsPeerLink *link = [self liveLinkForConversation:conversationID];
-    if (link != nil) [self deliverPendingOnLink:link];
+    SZFriendsPeerLink *carrying = [self liveLinkForConversation:conversationID];
+    if (carrying != nil) [self deliverPendingOnLink:carrying];
+    for (SZFriendsPeerLink *link in [self.links allObjects]) {
+        if (link != carrying && [link.conversationID isEqualToString:conversationID]) [self deliverPendingOnLink:link];
+    }
+}
+
+- (nullable SZFriendsPeerLink *)linkForTransfer:(NSString *)transferID conversation:(NSString *)conversationID {
+    NSData *device = self.offerDevices[transferID];
+    if (device == nil) return [self liveLinkForConversation:conversationID];
+    for (SZFriendsPeerLink *link in self.links) {
+        if (link.live && !link.closed && !link.superseded && [link.conversationID isEqualToString:conversationID] &&
+            [link.channel.remoteIdentityKey isEqualToData:device]) {
+            return link;
+        }
+    }
+    return nil;
+}
+
+// Where an entry goes: an answer to a friend's offer to the device that offered it, everything else on the link
+// carrying the conversation.
+- (nullable SZFriendsPeerLink *)linkForEntry:(SZFriendsOutboxEntry *)entry {
+    id transferID = entry.kind == SZFriendsOutboxKindAnswer ? SZFriendsAnswerPayload(entry)[@"transfer_id"] : nil;
+    if ([transferID isKindOfClass:[NSString class]]) {
+        return [self linkForTransfer:transferID conversation:entry.conversationID];
+    }
+    return [self liveLinkForConversation:entry.conversationID];
+}
+
+- (void)startStandbyLink:(SZFriendsPeerLink *)link {
+    [self startTransfersOnLink:link];
+    [self deliverPendingOnLink:link];
 }
 
 - (void)deliverPendingOnLink:(SZFriendsPeerLink *)link {
     NSString *conversationID = link.conversationID;
-    // Our traffic goes on the one link carrying the conversation; a standby copy only answers what arrives on it.
-    if (!link.live || !link.adopted || link.closed || link.superseded || conversationID == nil) return;
+    // Our traffic goes on the one link carrying the conversation; a standby copy carries only the answers to what
+    // its own device offered (ADR 0016), and answers what arrives on it.
+    if (!link.live || link.closed || link.superseded || conversationID == nil) return;
+    BOOL carrying = link.adopted;
     SZFriendsPersonRecord *person = [self.services.store personWithConversationID:conversationID];
     if (person == nil) return;
     // A request accepted on this session: the friend gets our chain now, so it knows our other computers (+Chain).
-    if (!link.chainSent) [self sendChainOnLink:link];
+    if (carrying && !link.chainSent) [self sendChainOnLink:link];
     // Entries still waiting for an ACK on another link (a superseded one draining) go again only once it ends.
     NSMutableSet<NSString *> *busy = [NSMutableSet set];
     for (SZFriendsPeerLink *other in self.links) {
@@ -88,6 +120,7 @@ static BOOL SZFriendsIsRequestAnswer(SZFriendsOutboxEntry *entry) {
     }
     for (SZFriendsOutboxEntry *entry in pending) {
         if ([busy containsObject:entry.entryID] || ![self entry:entry isDeliverableTo:person]) continue;
+        if ([self linkForEntry:entry] != link) continue;
         // A request or an answer may be the first they hear of us: our chain goes first (+Chain).
         if (entry.kind == SZFriendsOutboxKindRequest || entry.kind == SZFriendsOutboxKindAnswer) {
             [self sendFirstContactChainOnLink:link];
@@ -120,7 +153,7 @@ static BOOL SZFriendsIsRequestAnswer(SZFriendsOutboxEntry *entry) {
         moved = YES;
     }
     // Previews last: each after its offer, and behind everything queued above (+Thumbnails).
-    [self sendThumbnailsOnLink:link];
+    if (carrying) [self sendThumbnailsOnLink:link];
     if (moved) [self changed];
 }
 
