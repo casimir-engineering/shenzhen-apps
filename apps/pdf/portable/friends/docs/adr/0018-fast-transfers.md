@@ -267,6 +267,9 @@ halves its window at every loss and spends its time climbing back, while two los
 keep more of the link busy (what LocalSend gets from its parallel connections); on a clean link a second connection
 only splits the same bandwidth and is closed again by the 10 % rule.
 
+**Amended by ADR 0026.** SCTP's congestion control on Internet routes (direct and the relay) is BBR, a module added to
+the vendored usrsctp, not usrsctp's default RFC 4960 (Reno); TCP and Bluetooth are unchanged.
+
 **Losing a lane.** When a lane closes, every block assigned to it and not in a HAVE goes back to the front of the
 missing set and is assigned at once to the remaining lanes; parts of it that did arrive stay where they are and the
 block is simply completed by whichever copy finishes. **A silent lane** is one with blocks assigned that, for longer than

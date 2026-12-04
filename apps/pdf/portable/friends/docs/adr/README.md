@@ -150,3 +150,7 @@ and 0007 (search no longer holds mentions' IDs and keys).
   lane group (Bluetooth only, either side dials, crossed lanes admitted, no promotion), the puller dials a friend's
   lane by ADR 0018 § 6's rules, each lane is a holder of its own, and WANT BLOCKS asked on a lane is served there.
   No wire change; older helpers refuse own-device lanes and serve Get again as the session's.
+- [0026 BBR on Internet routes](0026-bbr-on-internet-routes.md) (Accepted, the owner's request): every data channel
+  association, direct or through the relay, sends with BBR, a module added to the vendored usrsctp
+  (`ext/_patches/usrsctp-bbr.patch`), in place of RFC 4960's Reno; the sender's choice alone, so released peers
+  interoperate. LAN TCP and Bluetooth keep theirs. Measured with `path_bench`.
