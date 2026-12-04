@@ -338,7 +338,7 @@ class BleRadio(private val context: Context) {
     /** Both values in one short connection; nothing read is reported as a failed read. */
     fun read(peripheral: String, public: Boolean) {
         val device = runCatching { adapter?.getRemoteDevice(peripheral) }.getOrNull()
-        if (device == null) {
+        if (device == null || links.copyingExcept(peripheral)) {
             send(JSObject().put("kind", "read").put("peripheral", peripheral))
             return
         }
@@ -422,6 +422,12 @@ class BleRadio(private val context: Context) {
         val radio = adapter
         val device = runCatching { radio?.getRemoteDevice(peripheral) }.getOrNull()
         if (Build.VERSION.SDK_INT < 29 || radio == null || device == null) {
+            send(JSObject().put("kind", "opened").put("dial", dial))
+            return
+        }
+        // Not while another device's link carries a copy (BleLinkSpeed.copyingExcept): the dial fails at once.
+        if (links.copyingExcept(peripheral)) {
+            Log.i(TAG, "open ${logName(peripheral)} psm=$psm: not now, a copy is on another link")
             send(JSObject().put("kind", "opened").put("dial", dial))
             return
         }

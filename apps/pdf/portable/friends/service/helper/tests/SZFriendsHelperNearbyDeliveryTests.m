@@ -68,6 +68,7 @@ void SZFNTestWrittenBeforeSend(NSString *scratch) {
       seen = [services.outbox entryWithID:message.entryID];
     };
     SZFriendsPeerLink *link = SZFNLiveLink(channel, friend.conversationID);
+    nearby.activeLinks[friend.conversationID] = link; // the session carrying the conversation, where messages go
     [nearby deliverPendingOnLink:link];
     EXPECT(channel.sent.count == 1 && seen.attempts == 1 && seen.state == SZFriendsOutboxStateSending,
            "written (attempts %lu, state %ld) before the channel has the frame", (unsigned long)seen.attempts,
@@ -79,6 +80,7 @@ void SZFNTestWrittenBeforeSend(NSString *scratch) {
     SZFNWatchingChannel *refusing = [[SZFNWatchingChannel alloc] init];
     refusing.refuses = YES;
     SZFriendsPeerLink *refusingLink = SZFNLiveLink(refusing, other.conversationID);
+    nearby.activeLinks[other.conversationID] = refusingLink;
     [nearby deliverPendingOnLink:refusingLink];
     SZFriendsOutboxEntry *after = [services.outbox entryWithID:refused.entryID];
     EXPECT(after.state == SZFriendsOutboxStateQueued && after.attempts == 1 &&

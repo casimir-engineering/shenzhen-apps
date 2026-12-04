@@ -49,6 +49,14 @@ const SAMPLE_ACKS: u32 = 2;
 const RATE_WINDOW: Duration = Duration::from_secs(4);
 /// Never slower than this, whatever was measured.
 const RATE_FLOOR: f64 = 4_000.0;
+/// The pace never goes slower than this, nor the stack's limit lower than this: what bounds a slower radio's queue is
+/// the limit and the stall cap, which hold parts until acknowledgements come back. A pace that followed its measured
+/// rate down learned 10 KB/s from a link that started at a slow interval, or from one stall, and then sent at 5 KB/s
+/// on a link that carried 75 (the pace only measures what it sends): a phone's copy to its Mac ran at 5 to 40 KB/s
+/// where the radio carried 75 to 98 unpaced (2026-12-04). At these floors a slow radio (20 KB/s) holds at most 3 to 4 s
+/// of parts in the stack; a fast one under a second.
+const PACE_FLOOR: f64 = 64_000.0;
+const LIMIT_FLOOR: f64 = 48.0 * 1024.0;
 /// The probing cycle: a quarter faster, a quarter slower, then even, for these long; on a slow radio the looks faster
 /// and slower last as long as one of its samples (two acknowledgements).
 const PROBE_UP: Duration = Duration::from_millis(400);
@@ -76,6 +84,9 @@ const FIRST_WINDOW: u64 = 32 * 1024;
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 /// Parts after this long without one start a new burst, which the first acknowledgement times.
 const BURST_GAP: Duration = Duration::from_secs(1);
+/// Parts after this long without one, and without an acknowledgement, find nothing earlier still to come: the friend
+/// cancelled what went before or has it all, so what it left unacknowledged no longer counts as waiting.
+const RESUME_GAP: Duration = Duration::from_secs(2);
 /// One piece: what a HAVE's Pieces name.
 const PIECE: f64 = (1u64 << PIECE_SHIFT) as f64;
 /// Parts held this long with no acknowledgement are not acknowledged (Bluetooth's silence closes a session at 12 s).
@@ -256,7 +267,7 @@ impl State {
     }
 
     fn pace(&self, now: Instant) -> f64 {
-        (self.rate * self.gain(now)).max(RATE_FLOOR)
+        (self.rate * self.gain(now)).max(PACE_FLOOR)
     }
 
     fn depth(&self) -> f64 {
@@ -299,6 +310,13 @@ impl State {
     /// says how long until it may.
     fn take(&mut self, length: usize, parts: usize, now: Instant) -> Option<Duration> {
         if parts > 0 {
+            let quiet = |at: Option<Instant>| at.map_or(true, |at| now.saturating_duration_since(at) >= RESUME_GAP);
+            if self.burst.is_some() && quiet(self.burst.map(|(_, last)| last)) && quiet(self.last_ack) {
+                self.parts_at_ack = self.parts;
+                self.empty = (self.handed.saturating_sub(self.acked), self.handed, now);
+                self.held = None;
+                self.sample = None;
+            }
             self.burst = match self.burst {
                 Some((first, last)) if now.saturating_duration_since(last) < BURST_GAP => Some((first, now)),
                 _ => Some((now, now)),
@@ -354,15 +372,7 @@ impl State {
         // The radio stalled: parts went and nothing came back. The rate stays what it was; the stack does not fill.
         let unanswered = self.parts.saturating_sub(self.parts_at_ack) as f64;
         if unanswered > self.stall_cap() {
-            let since = *self.held.get_or_insert(now);
-            if now.saturating_duration_since(since) < HOLD_MAX {
-                return Some(true);
-            }
-            // So long without one: what this link carries now is not acknowledged.
-            self.phase = Phase::Unpaced;
-            self.sample = None;
-            self.held = None;
-            return None;
+            return self.stalled(now);
         }
         // A slower radio's backlog drains before more parts join it, unless acknowledgements stopped with nothing
         // unanswered: then the stack is dry and the count held what is never acknowledged.
@@ -374,10 +384,23 @@ impl State {
             }
             if unanswered > 2.0 * PIECE {
                 // Nothing came back for parts that went: a stall, as above.
-                return Some(true);
+                return self.stalled(now);
             }
             self.mark_empty(now);
         }
+        None
+    }
+
+    /// Parts wait for a stall, at most [`HOLD_MAX`]: so long without an acknowledgement, what this link carries now
+    /// is not acknowledged, and it goes unpaced until one comes.
+    fn stalled(&mut self, now: Instant) -> Option<bool> {
+        let since = *self.held.get_or_insert(now);
+        if now.saturating_duration_since(since) < HOLD_MAX {
+            return Some(true);
+        }
+        self.phase = Phase::Unpaced;
+        self.sample = None;
+        self.held = None;
         None
     }
 
@@ -388,6 +411,6 @@ impl State {
 
     /// What the stack may hold before it is drained.
     fn limit(&self) -> f64 {
-        self.rate * QUEUE_LIMIT.as_secs_f64() + STACK_FLOOR
+        (self.rate * QUEUE_LIMIT.as_secs_f64() + STACK_FLOOR).max(LIMIT_FLOOR)
     }
 }
