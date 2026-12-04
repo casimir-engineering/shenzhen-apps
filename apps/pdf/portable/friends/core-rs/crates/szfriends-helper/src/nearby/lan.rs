@@ -11,8 +11,8 @@
 //! Wi-Fi), each entry is its own platform listener: a rotated entry is withdrawn from the air at once and closed after
 //! the same overlap, and dials go through the platform.
 //!
-//! Friends protocol 3 (ADR 0028 § 2): each listener of ours has a QUIC sibling whose port the entry carries as
-//! `q=<port>`, and an entry with `q=` is dialled over QUIC first, TCP 300 ms later (`quic.rs`).
+//! Friends protocol 3 (ADR 0028 § 2): each entry of ours carries the iroh endpoint's UDP port as `q=<port>`, and a
+//! dial to a device whose iroh endpoint is known goes over iroh first, TCP 300 ms later (`quic.rs`).
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -405,11 +405,11 @@ impl Adapter for LanAdapter {
             let name = endpoint.strip_prefix("n:").unwrap_or(endpoint);
             return self.backend.dial(name, dial);
         }
-        // Their QUIC sibling, at the same addresses, when they advertised one and we speak it too.
-        let quic = match quic_port.filter(|_| self.quic) {
-            Some(port) => addresses.iter().map(|a| SocketAddr::new(a.ip(), port)).collect(),
-            None => Vec::new(),
-        };
+        // Their iroh endpoint, at the entry's addresses, when we know which device this is and speak protocol 3.
+        let quic = super::quic::expected(endpoint).filter(|_| self.quic).map(|peer| {
+            let ips: Vec<std::net::IpAddr> = addresses.iter().map(SocketAddr::ip).collect();
+            super::quic::lan_peer(&peer, &ips, quic_port)
+        });
         let sink = self.sink.clone();
         let spawned = std::thread::Builder::new().name("szfriends-dial".into()).spawn(move || {
             let stream = super::quic::connect(addresses, quic, CONNECT_TIMEOUT, &format!("lan dial #{dial}"));

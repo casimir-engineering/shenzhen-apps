@@ -1,6 +1,7 @@
 //! The TCP listeners nearby friends connect to: each on its own accept thread, reporting connections to the service
-//! with the listener they came through and the address they count under for admission (`txt::admission_key`). Beside
-//! each, a QUIC listener where this helper speaks it (`quic.rs`), reporting its connections the same way.
+//! with the listener they came through and the address they count under for admission (`txt::admission_key`). Where
+//! this helper speaks protocol 3, its entries also carry the iroh endpoint's port (`quic.rs`), which takes connections
+//! on every interface for the whole run.
 
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
@@ -34,8 +35,8 @@ pub enum Binding {
 pub struct Listener {
     port: u16,
     stop: Arc<AtomicBool>,
-    /// Its QUIC sibling (Friends protocol 3), advertised as `q=`.
-    quic: Option<super::quic::QuicListener>,
+    /// Whether its entry advertises the iroh endpoint's port as `q=` (Friends protocol 3).
+    quic: bool,
 }
 
 fn accept_loop(listener: TcpListener, stop: Arc<AtomicBool>, public: bool, id: String, sink: Arc<Sink>) {
@@ -90,7 +91,7 @@ fn random_index(bound: usize) -> usize {
 
 impl Listener {
     /// Binds per `binding` and starts accepting; `id` names the listener for admission ("hidden", "public"). With
-    /// `quic`, a QUIC listener too, on the same port number where it is free.
+    /// `quic`, its entry advertises the iroh endpoint's port.
     pub fn start(binding: &Binding, public: bool, id: &str, sink: Arc<Sink>, quic: bool) -> std::io::Result<Self> {
         let mut last = std::io::Error::new(ErrorKind::AddrNotAvailable, "no address to listen on");
         for address in candidates(binding) {
@@ -109,8 +110,6 @@ impl Listener {
                                 .spawn(move || accept_loop(v6, stop, public, id, sink))?;
                         }
                     }
-                    let quic =
-                        quic.then(|| quic_beside(binding, address.ip(), port, public, id, sink.clone())).flatten();
                     let (thread_stop, id) = (stop.clone(), id.to_owned());
                     std::thread::Builder::new()
                         .name("szfriends-listen".into())
@@ -127,38 +126,9 @@ impl Listener {
         self.port
     }
 
-    /// The QUIC sibling's UDP port, for the entry's `q=`.
+    /// The iroh endpoint's UDP port, for the entry's `q=`.
     pub fn quic_port(&self) -> Option<u16> {
-        self.quic.as_ref().map(|quic| quic.port())
-    }
-}
-
-/// The QUIC listener beside a TCP one on `port`: dual-stack where the TCP one listens on both families; on another
-/// port only where any port is allowed (not within a firewall rule's ranges).
-fn quic_beside(
-    binding: &Binding,
-    ip: IpAddr,
-    port: u16,
-    public: bool,
-    id: &str,
-    sink: Arc<Sink>,
-) -> Option<super::quic::QuicListener> {
-    let any_port = matches!(binding, Binding::Network | Binding::Loopback);
-    let listen = |ip: IpAddr| {
-        let (id, sink) = (id.to_owned(), sink.clone());
-        super::quic::listen(ip, port, any_port, move |stream, from| {
-            let scope = match from {
-                SocketAddr::V6(v6) => v6.scope_id(),
-                SocketAddr::V4(_) => 0,
-            };
-            let address = Some(admission_key(from.ip(), scope));
-            sink(Event::Accepted { stream, route: RouteMethod::Lan, public, listener: id.clone(), address });
-        })
-    };
-    match binding {
-        // Both families on one socket, or IPv4 alone where the system has no IPv6.
-        Binding::Network => listen(IpAddr::V6(Ipv6Addr::UNSPECIFIED)).or_else(|| listen(ip)),
-        _ => listen(ip),
+        self.quic.then(super::quic::port).flatten()
     }
 }
 

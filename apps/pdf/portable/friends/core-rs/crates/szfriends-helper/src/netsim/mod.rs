@@ -5,7 +5,7 @@
 //!
 //! Where each condition acts (core-rs/README.md § Network conditions):
 //!
-//! - QUIC: on every datagram of quinn's UDP sockets (`szfriends-quic`'s `netsim`, judged by [`quic::Conditions`]):
+//! - iroh: on every datagram of the endpoint's direct paths (`szfriends-iroh`'s `netsim`, judged by [`quic::Conditions`]):
 //!   loss drops datagrams, a rate queues them behind each other (a queue of about 100 ms, then tail drops), delay and
 //!   jitter hold them; BBR, loss recovery and the idle timeout meet the real thing. A datagram's route kind is the one
 //!   its peer's session runs on, or before that a guess from the address (`kind_of_address`).
@@ -401,7 +401,7 @@ pub(crate) fn live_links(kind: Kind) -> usize {
     LINKS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|entry| entry.kind == kind).count()
 }
 
-/// Installs what QUIC's sockets ask; called once at start.
+/// Installs what the iroh endpoint's datagrams are judged by; called before the endpoint starts (once suffices).
 pub(crate) fn install() {
     #[cfg(feature = "quic")]
     quic::install();

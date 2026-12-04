@@ -184,6 +184,11 @@ pub fn running() -> bool {
     SHARED.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 
+/// The running endpoint's id.
+pub fn local_id() -> Option<EndpointId> {
+    shared().ok().map(|s| *s.endpoint.id().as_bytes())
+}
+
 /// This device's endpoint id, derived from its secret key.
 pub fn endpoint_id_of(secret: &[u8; 32]) -> EndpointId {
     *SecretKey::from_bytes(secret).public().as_bytes()

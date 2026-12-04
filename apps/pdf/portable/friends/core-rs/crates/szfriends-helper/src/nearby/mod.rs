@@ -165,6 +165,15 @@ pub trait Adapter: Send {
 pub fn adapters(state_dir: &Path, test_home: bool, sink: std::sync::Arc<Sink>) -> Vec<Box<dyn Adapter>> {
     let env = |key: &str| std::env::var_os(key);
     let mut adapters: Vec<Box<dyn Adapter>> = Vec::new();
+    // Friends protocol 3: the iroh endpoint, before any entry advertises its port. A test home takes 127.0.0.1 only,
+    // unless it checks the real network.
+    if quic::enabled(test_home) {
+        let loopback = test_home && env(ENV_TEST_REAL_NEARBY).is_none();
+        // A test build's network conditions act on the endpoint's datagrams from its first one.
+        #[cfg(feature = "netsim")]
+        crate::netsim::install();
+        quic::start(state_dir, loopback, sink.clone());
+    }
     if test_home {
         let quic = quic::enabled(true);
         if let Some(directory) = env(ENV_TEST_NETWORK).map(PathBuf::from).filter(|d| d.is_absolute() && d.is_dir()) {

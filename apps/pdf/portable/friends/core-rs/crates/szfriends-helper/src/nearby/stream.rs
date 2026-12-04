@@ -59,9 +59,9 @@ pub enum LinkStream {
     /// A data channel the online driver opened.
     #[cfg(feature = "online")]
     Online(szfriends_online::transport::ChannelStream),
-    /// One bidirectional QUIC stream (Friends protocol 3, ADR 0028).
+    /// One bidirectional stream of an iroh connection (Friends protocol 3, ADR 0028).
     #[cfg(feature = "quic")]
-    Quic(szfriends_quic::QuicStream),
+    Quic(szfriends_iroh::QuicStream),
 }
 
 impl LinkStream {
@@ -74,13 +74,22 @@ impl LinkStream {
         }
     }
 
+    /// The iroh endpoint id the peer of an iroh connection proved.
+    pub fn iroh_peer(&self) -> Option<[u8; 32]> {
+        match self {
+            #[cfg(feature = "quic")]
+            Self::Quic(stream) => Some(stream.remote_id()),
+            _ => None,
+        }
+    }
+
     /// The IP transport carrying the session, for the log ("LAN over QUIC"); `None` for a platform's stream or a data
     /// channel, which their route already names.
     pub fn transport(&self) -> Option<&'static str> {
         match self {
             Self::Tcp(_) => Some("TCP"),
             #[cfg(feature = "quic")]
-            Self::Quic(_) => Some("QUIC"),
+            Self::Quic(_) => Some("iroh"),
             _ => None,
         }
     }

@@ -190,6 +190,7 @@ impl State {
         let mut meta = meta;
         meta.tcp_fd = stream.tcp_fd();
         meta.transport = stream.transport();
+        meta.iroh_peer = stream.iroh_peer();
         let bluetooth = route == szfriends_core::wire::RouteMethod::Bluetooth;
         let fast =
             matches!(route, szfriends_core::wire::RouteMethod::Lan | szfriends_core::wire::RouteMethod::PeerToPeerWifi);

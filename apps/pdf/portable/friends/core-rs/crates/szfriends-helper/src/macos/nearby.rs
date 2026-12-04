@@ -5,15 +5,15 @@
 //!   `NWConnection` per dial (the platform owns its TCP connections), since only those reach AWDL, and the glue
 //!   follows the owner's rule itself (ADR 0021, 0022: AWDL only while this Mac is on no Wi-Fi network; LAN dials never
 //!   over it).
-//! - QUIC (ADR 0028 § 2) from the core's own UDP socket: each entry gets a QUIC listener beside it, advertised as
-//!   `q=<port>`, and a peer seen on the LAN that advertises `q=` is dialled over QUIC first and over the platform's
-//!   TCP 300 ms later, the first connection carrying the session, as on the other desktops.
+//! - Friends protocol 3 (ADR 0028 § 2) from the core's own iroh endpoint: each entry advertises its port as
+//!   `q=<port>`, and a device seen on the LAN whose endpoint id the core knows is dialled over iroh first and over the
+//!   platform's TCP 300 ms later, the first connection carrying the session, as on the other desktops.
 //! - The CoreBluetooth radio (bluetooth.m), its L2CAP channels crossing into the core as platform streams.
 //! - This Mac's side of the direct Wi-Fi rule and of STATUS (status.m).
 
 use std::collections::HashMap;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -29,11 +29,11 @@ use crate::log;
 use crate::nearby::bluetooth::Radio;
 use crate::nearby::platform::{self, PlatformDiscovery, Reports};
 use crate::nearby::platform_status::PlatformStatus;
-use crate::nearby::quic::{self, QuicListener};
+use crate::nearby::quic;
 use crate::nearby::radio::RadioReports;
 use crate::nearby::stream::{LinkStream, PlatformStream};
 
-/// How long resolving a peer's LAN addresses for a QUIC dial may take before the platform's TCP dial goes alone.
+/// How long resolving a peer's LAN addresses for an iroh dial may take before the platform's TCP dial goes alone.
 const RESOLVE_TIMEOUT: Duration = Duration::from_millis(1500);
 /// A raced dial gives up after this (the platform's own TCP dial answers within 10 s).
 const DIAL_TIMEOUT: Duration = Duration::from_secs(12);
@@ -66,10 +66,8 @@ pub(super) struct Shared {
     reports: Mutex<Option<Reports>>,
     pub(super) radio: Mutex<Option<RadioReports>>,
     found: Mutex<HashMap<String, Found>>,
-    /// Platform TCP dials a QUIC race waits for: their result goes to the race, not the core.
+    /// Platform TCP dials an iroh race waits for: their result goes to the race, not the core.
     raced: Mutex<HashMap<u64, Sender<RaceResult>>>,
-    /// Each entry's QUIC listener.
-    quic: Mutex<HashMap<String, QuicListener>>,
 }
 
 impl Shared {
@@ -192,7 +190,7 @@ fn parse_address(text: &str, port: u16) -> Option<SocketAddr> {
 }
 
 /// Whether a connection's address is on peer-to-peer Wi-Fi: a link-local address on an AWDL interface.
-fn is_peer_to_peer(from: &SocketAddr) -> bool {
+pub fn is_peer_to_peer(from: &SocketAddr) -> bool {
     match from {
         SocketAddr::V6(v6) if v6.scope_id() != 0 => {
             glue::interface_name(v6.scope_id()).is_some_and(|name| name.starts_with("awdl") || name.starts_with("llw"))
@@ -208,48 +206,27 @@ struct MacDiscovery {
 }
 
 impl MacDiscovery {
-    /// The entry's QUIC listener, made once per entry: every family, any free port.
-    fn quic_port(&self, name: &str) -> Option<u16> {
-        if !self.quic {
-            return None;
-        }
-        let mut listeners = lock(&self.shared.quic);
-        if let Some(listener) = listeners.get(name) {
-            return Some(listener.port());
-        }
-        let listen = |ip: IpAddr| {
-            let (shared, entry) = (Arc::downgrade(&self.shared), name.to_owned());
-            quic::listen(ip, 0, true, move |stream, from| {
-                let Some(reports) = shared.upgrade().and_then(|shared| shared.reports()) else { return };
-                let scope = match from {
-                    SocketAddr::V6(v6) => v6.scope_id(),
-                    SocketAddr::V4(_) => 0,
-                };
-                let address = Some(admission_key(from.ip(), scope));
-                reports.accepted_link(&entry, stream, address, is_peer_to_peer(&from));
-            })
-        };
-        let listener =
-            listen(IpAddr::V6(Ipv6Addr::UNSPECIFIED)).or_else(|| listen(IpAddr::V4(Ipv4Addr::UNSPECIFIED)))?;
-        let port = listener.port();
-        listeners.insert(name.to_owned(), listener);
-        Some(port)
-    }
-
-    /// QUIC from the core's socket first, the platform's TCP [`quic::TCP_AFTER`] later (at once when QUIC fails
+    /// iroh from the core's endpoint first, the platform's TCP [`quic::TCP_AFTER`] later (at once when iroh fails
     /// sooner): the first connection wins and the other is closed.
-    fn race(shared: Arc<Shared>, name: String, dial: u64, port: u16) {
+    fn race(shared: Arc<Shared>, name: String, dial: u64, port: Option<u16>, peer: quic::book::Peer) {
         let label = format!("lan dial #{dial}");
-        let addresses: Vec<SocketAddr> =
-            glue::net_resolve(&name, RESOLVE_TIMEOUT).iter().filter_map(|a| parse_address(a, port)).collect();
+        let ips: Vec<IpAddr> = match port {
+            Some(port) => glue::net_resolve(&name, RESOLVE_TIMEOUT)
+                .iter()
+                .filter_map(|a| parse_address(a, port))
+                .map(|a| a.ip())
+                .collect(),
+            None => Vec::new(),
+        };
+        let peer = quic::lan_peer(&peer, &ips, port);
         let (results, arrived) = channel::<RaceResult>();
         let mut pending = 0;
-        if !addresses.is_empty() {
+        if !peer.direct.is_empty() {
             let (results, label) = (results.clone(), label.clone());
             let spawned = std::thread::Builder::new()
-                .name("szfriends-dial-quic".into())
+                .name("szfriends-dial-iroh".into())
                 .spawn(move || {
-                    let _ = results.send((true, quic::connect_quic(&addresses, &label)));
+                    let _ = results.send((true, quic::connect_quic(&peer, &label)));
                 })
                 .is_ok();
             pending += usize::from(spawned);
@@ -300,7 +277,7 @@ impl MacDiscovery {
             drain(arrived, pending);
         }
         if winner.is_none() {
-            log!("{label}: neither QUIC nor TCP connected");
+            log!("{label}: neither iroh nor TCP connected");
         }
         if let Some(reports) = shared.reports() {
             reports.opened_link(dial, winner);
@@ -325,7 +302,7 @@ fn drain(arrived: Receiver<RaceResult>, pending: usize) {
 impl PlatformDiscovery for MacDiscovery {
     fn register(&self, service_type: &str, name: &str, _port: u16, txt: &[(String, String)]) -> io::Result<()> {
         let mut fields: Vec<(String, String)> = txt.iter().filter(|(key, _)| key != QUIC_KEY).cloned().collect();
-        if let Some(port) = self.quic_port(name) {
+        if let Some(port) = quic::port().filter(|_| self.quic) {
             fields.push((QUIC_KEY.to_owned(), port.to_string()));
         }
         match glue::net_register(service_type, name, &fields) {
@@ -336,7 +313,6 @@ impl PlatformDiscovery for MacDiscovery {
 
     fn unregister(&self, name: &str) {
         glue::net_unregister(name);
-        lock(&self.shared.quic).remove(name);
     }
 
     fn browse(&self, service_type: &str, reports: Reports) -> io::Result<()> {
@@ -347,7 +323,6 @@ impl PlatformDiscovery for MacDiscovery {
 
     fn stop(&self) {
         glue::net_stop();
-        lock(&self.shared.quic).clear();
         lock(&self.shared.found).clear();
         *lock(&self.shared.reports) = None;
     }
@@ -362,12 +337,14 @@ impl PlatformDiscovery for MacDiscovery {
 
     fn connect(&self, name: &str, dial: u64) -> bool {
         let found = lock(&self.shared.found).get(name).copied();
-        let quic_port = found.filter(|f| f.on_lan && self.quic).and_then(|f| f.quic);
-        let Some(port) = quic_port else { return glue::net_connect(name, dial) };
+        let peer = quic::expected(name).filter(|_| self.quic && quic::port().is_some());
+        let (Some(found), Some(peer)) = (found.filter(|f| f.on_lan), peer) else {
+            return glue::net_connect(name, dial);
+        };
         let (shared, name) = (self.shared.clone(), name.to_owned());
         std::thread::Builder::new()
             .name("szfriends-dial".into())
-            .spawn(move || Self::race(shared, name, dial, port))
+            .spawn(move || Self::race(shared, name, dial, found.quic, peer))
             .is_ok()
     }
 
@@ -381,7 +358,7 @@ impl PlatformDiscovery for MacDiscovery {
     }
 }
 
-/// Installs the Mac's discovery and radio for the core, once per process; `quic` whether this helper speaks QUIC.
+/// Installs the Mac's discovery and radio for the core, once per process; `quic` whether this helper speaks protocol 3.
 pub fn install(quic: bool) {
     static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
     let mut first = false;

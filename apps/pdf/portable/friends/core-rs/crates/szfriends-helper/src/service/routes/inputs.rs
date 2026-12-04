@@ -275,10 +275,8 @@ impl State {
     }
 }
 
-/// Direct QUIC paths kept around this side's VPN that did not connect since the planner's inputs changed.
+/// Direct paths kept around this side's VPN that did not connect since the planner's inputs changed: none, since
+/// nothing goes around a VPN (iroh's sockets cannot be bound to the physical interface yet).
 fn around_failures() -> u32 {
-    #[cfg(feature = "quic")]
-    return szfriends_quic::online::around_failures();
-    #[cfg(not(feature = "quic"))]
     0
 }

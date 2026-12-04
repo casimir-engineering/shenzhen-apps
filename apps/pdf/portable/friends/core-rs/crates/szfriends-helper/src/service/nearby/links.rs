@@ -38,6 +38,10 @@ pub enum Purpose {
 /// What the service tracks of one session beside its channel (`SZFriendsPeerLink`).
 #[derive(Clone, Debug, Default)]
 pub struct LinkMeta {
+    /// Over iroh (Friends protocol 3): the endpoint id the connection's peer proved, and whether it was checked against
+    /// the one bound to the identity the session authenticated (`routes::status`).
+    pub iroh_peer: Option<[u8; 32]>,
+    pub iroh_checked: bool,
     pub purpose: Purpose,
     pub dialed_route: RouteMethod,
     pub endpoint: Option<(Method, String)>,
@@ -86,7 +90,7 @@ pub struct LinkMeta {
     /// Its TCP socket, while the link runs, and the kernel's counters last read (`tcp_health.rs`).
     pub tcp_fd: Option<i32>,
     pub tcp_counters: Option<super::super::tcp_health::Counters>,
-    /// The IP transport under it ("TCP", "QUIC"), for the log; `None` on Bluetooth and data channels.
+    /// The IP transport under it ("TCP", "iroh"), for the log; `None` on Bluetooth and data channels.
     pub transport: Option<&'static str>,
 }
 
@@ -426,12 +430,12 @@ impl State {
         };
         let (new_route, new_key) = initiator_key(self, id);
         let (old_route, old_key) = initiator_key(self, current);
-        let quic = |link: u64| self.sessions.map[&link].meta.transport == Some("QUIC");
+        let quic = |link: u64| self.sessions.map[&link].meta.transport == Some("iroh");
         if new_route == old_route
             && matches!(new_route, RouteMethod::Internet | RouteMethod::Relay)
             && quic(id) != quic(current)
         {
-            // At equal rank online, a QUIC path wins over a data channel (ADR 0028 § 2); both ends see the same pair.
+            // At equal rank online, an iroh path wins over a data channel (ADR 0028 § 2); both ends see the same pair.
             return Some(quic(id));
         }
         if new_route == old_route && new_key == old_key {

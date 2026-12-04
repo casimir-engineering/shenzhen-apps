@@ -28,14 +28,14 @@ testing = ["szfriends-helper-sys/testing"]
 # the system's bluetoothd over the system bus. Its hardware tests run only where there is a radio
 # (tests/bluez_hardware.rs). Phones and the Tauri plugin leave it out.
 bluetooth = ["dep:bluer", "dep:tokio", "dep:futures", "dep:dbus"]
-# Friends protocol 3 on LAN and direct Wi-Fi (ADR 0028 § 2): QUIC beside TCP, advertised as `q=` in the DNS-SD entry
-# and dialled first when a peer advertises it. On in the desktop helper and the phone builds; without it the helper is
-# a protocol 2 helper on TCP alone. With `online`, QUIC online too (stage 2b): hole punched, and over TURN.
-quic = ["dep:szfriends-quic", "szfriends-online?/quic"]
+# Friends protocol 3 (ADR 0028 § 2): one iroh endpoint for every IP path, beside TCP on LAN (its port advertised as
+# `q=` in the DNS-SD entry) and beside the data channels online. On in the desktop helper and the phone builds; without
+# it the helper is a protocol 2 helper.
+quic = ["dep:szfriends-iroh"]
 # Test builds only, never a default nor in a release: network conditions set at run time (rate, delay, jitter, loss,
 # blocks per route kind, Wi-Fi dropped, Android's real cellular) through a control port on 127.0.0.1 (`src/netsim/`,
 # tools/netsim). A helper built with it logs `netsim compiled in` at every start.
-netsim = ["szfriends-quic?/netsim"]
+netsim = ["szfriends-iroh?/netsim"]
 
 [dependencies]
 szfriends-core.workspace = true
@@ -49,7 +49,7 @@ zeroize.workspace = true
 hex.workspace = true
 szfriends-helper-sys = { path = "../szfriends-helper-sys" }
 szfriends-online = { path = "../szfriends-online", optional = true }
-szfriends-quic = { path = "../szfriends-quic", optional = true }
+szfriends-iroh = { path = "../szfriends-iroh", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "fs", "process", "net", "event"] }

@@ -167,6 +167,7 @@ impl State {
     pub(crate) fn routes_pass(&mut self) {
         let now = Instant::now();
         self.take_peer_statuses();
+        self.check_iroh_bindings();
         self.gather_local_status(now);
         self.send_statuses(now);
         let signature = self.routes_signature();

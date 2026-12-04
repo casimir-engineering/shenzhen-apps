@@ -416,11 +416,6 @@ impl State {
             OnlineEvent::Stream { friend, stream, route, initiator } => {
                 self.online_stream(friend, LinkStream::Online(stream), route, initiator)
             }
-            #[cfg(feature = "quic")]
-            OnlineEvent::QuicStream { friend, stream, route, initiator } => {
-                self.online_stream(friend, LinkStream::Quic(stream), route, initiator)
-            }
-            #[cfg(not(feature = "quic"))]
             OnlineEvent::QuicStream { stream, .. } => match stream {},
             OnlineEvent::Reserved(id, attestation) => self.friends_id_reserved(&id, attestation),
             OnlineEvent::DirectTry { friend, trying, direct } => self.routes_direct_try(friend, trying, direct),

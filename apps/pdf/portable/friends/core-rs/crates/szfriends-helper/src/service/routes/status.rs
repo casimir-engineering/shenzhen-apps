@@ -33,6 +33,7 @@ impl State {
             };
             match Status::decode(&bytes) {
                 Ok(status) => {
+                    self.learn_endpoint(id, &status);
                     if self.routes.received.get(&id).is_none_or(|old| status.seq > old.seq) {
                         self.routes.received.insert(id, status);
                         arrived = true;
@@ -46,6 +47,42 @@ impl State {
         self.routes.sent.retain(|id, _| sessions.contains_key(id));
         if arrived {
             self.routes.events += 1;
+        }
+    }
+
+    /// Friends protocol 3: the iroh endpoint a device said it has, in a session that authenticated it, goes to the
+    /// book; a session over iroh whose peer is another endpoint than the one it says is its own is closed.
+    fn learn_endpoint(&mut self, id: u64, status: &Status) {
+        let Some(endpoint) = status.endpoint else { return };
+        let Some(session) = self.sessions.map.get(&id) else { return };
+        let Some(identity) = session.channel.remote_identity().copied() else { return };
+        if session.meta.iroh_peer.is_some_and(|peer| peer != endpoint) {
+            log!("session {id}: its iroh connection is not the endpoint its device names: closed");
+            return self.close(id, szfriends_core::wire::CloseReason::Normal);
+        }
+        let addrs = status.endpoint_addrs.clone();
+        crate::nearby::quic::book::learn(identity, crate::nearby::quic::book::Peer { id: endpoint, addrs });
+    }
+
+    /// Friends protocol 3: each session over iroh, once its handshake authenticated the peer, is checked against the
+    /// endpoint bound to that identity in the book; one whose iroh peer is another endpoint is closed.
+    pub(super) fn check_iroh_bindings(&mut self) {
+        let due: Vec<(u64, [u8; 32], [u8; 32])> = self
+            .sessions
+            .map
+            .iter()
+            .filter(|(_, s)| !s.meta.iroh_checked && s.channel.is_established())
+            .filter_map(|(id, s)| Some((*id, s.meta.iroh_peer?, *s.channel.remote_identity()?)))
+            .collect();
+        for (id, peer, identity) in due {
+            if let Some(session) = self.sessions.map.get_mut(&id) {
+                session.meta.iroh_checked = true;
+            }
+            let bound = crate::nearby::quic::book::get(&identity).map(|p| p.id);
+            if bound.is_some_and(|bound| bound != peer) {
+                log!("session {id}: its iroh peer is not the endpoint bound to the identity it proved: closed");
+                self.close(id, szfriends_core::wire::CloseReason::Normal);
+            }
         }
     }
 

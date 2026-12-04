@@ -60,6 +60,7 @@ impl State {
         }
         // The NAT as the online driver measured it on this network, and the address it was seen from (tags 7, 8).
         let (nat, public4) = self.online.as_ref().map(|o| o.nat()).unwrap_or_default();
+        let endpoint = crate::nearby::quic::local().filter(|_| self.speaks_quic());
         let status = Status {
             flags,
             nat,
@@ -67,6 +68,9 @@ impl State {
             vpn: self.around_vpn(&platform),
             battery: platform.battery,
             vpn_interfaces: platform.vpn_interfaces,
+            // Friends protocol 3: this device's iroh endpoint and where it is reached directly (tags 12 and 13).
+            endpoint: endpoint.as_ref().map(|(id, _)| *id),
+            endpoint_addrs: endpoint.map(|(_, addrs)| addrs).unwrap_or_default(),
             ..Status::default()
         };
         // Whether this side goes around its VPN is no move: going through after two failures must not forget them.
@@ -78,8 +82,7 @@ impl State {
         if status != self.routes.local || network_moved {
             if network_moved {
                 self.routes.network_generation += 1;
-                #[cfg(feature = "quic")]
-                szfriends_quic::online::forget_around_failures();
+                crate::nearby::quic::network_changed();
             }
             // A phone gets no network events (a desktop's come from the system): this status is how it learns its
             // network moved, and it does what a desktop does then. The Friends host connection is checked at once
@@ -98,28 +101,9 @@ impl State {
         }
     }
 
-    /// The VPN as STATUS says it, and what the QUIC paths do about it (ADR 0027 rule 6): around it on the physical
-    /// interface where the platform says this app may bind it, until that failed twice since the planner's inputs
-    /// changed; host addresses only from an interface that may offer them.
+    /// The VPN as STATUS says it: nothing here goes around it (ADR 0027 rule 6 waits for a way to bind iroh's
+    /// sockets to the physical interface).
     fn around_vpn(&self, platform: &PlatformStatus) -> Option<Vpn> {
-        #[cfg(feature = "quic")]
-        {
-            use szfriends_quic::online;
-            let holders = &platform.route_holders;
-            online::set_route_holders(holders[0].as_deref(), holders[1].as_deref());
-            let bypassable = platform.vpn.is_some_and(|v| v.active() && v.has(vpn_flag::BYPASSABLE));
-            let index = platform.around_index.filter(|_| bypassable);
-            online::set_around_interface(index);
-            let around = index.is_some() && online::around_failures() < 2;
-            if around != self.routes.local.vpn.is_some_and(|v| v.has(vpn_flag::AROUND)) {
-                crate::log!("direct QUIC paths {} this device's VPN", if around { "go around" } else { "go through" });
-            }
-            platform.vpn.map(|v| Vpn { flags: v.flags | if around { vpn_flag::AROUND } else { 0 }, ..v })
-        }
-        #[cfg(not(feature = "quic"))]
-        {
-            // Nothing here can bind an interface: nothing goes around.
-            platform.vpn.map(|v| Vpn { flags: v.flags & !vpn_flag::BYPASSABLE, ..v })
-        }
+        platform.vpn.map(|v| Vpn { flags: v.flags & !vpn_flag::BYPASSABLE, ..v })
     }
 }

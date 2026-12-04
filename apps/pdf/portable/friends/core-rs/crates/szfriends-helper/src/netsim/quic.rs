@@ -1,10 +1,10 @@
-//! What QUIC's sockets ask about each datagram (`szfriends-quic`'s `netsim`): its kind (an online path's own, else
-//! from its peer's address), then that kind's conditions in its direction.
+//! What the iroh endpoint's netsim transport asks about each datagram (`szfriends-iroh`'s `netsim`): its kind (from its
+//! peer's address), then that kind's conditions in its direction.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use szfriends_quic::netsim::{PathKind, Shaper, Verdict};
+use szfriends_iroh::netsim::{PathKind, Shaper, Verdict};
 
 use super::{count, datagram, kind_of_address, Dir, Kind};
 
@@ -40,5 +40,5 @@ fn kind_of(peer: SocketAddr, path: Option<PathKind>) -> Kind {
 }
 
 pub(super) fn install() {
-    szfriends_quic::netsim::install(Arc::new(Conditions));
+    szfriends_iroh::netsim::install(Arc::new(Conditions));
 }

@@ -2,7 +2,7 @@
 //! direct Wi-Fi while Wi-Fi is dropped, is refused. Over TCP, a platform's stream (Bluetooth, a Mac's or a phone's own
 //! connections) and a data channel, the bytes each way go through a pacer and a line: the pacer holds them while the
 //! kind is blocked and carries them at its rate, the line hands them on after the delay and jitter, in order. Loss is
-//! not applied to these reliable streams. Over QUIC the socket shapes the datagrams themselves (`szfriends-quic`'s
+//! not applied to these reliable streams. Over iroh the endpoint's transport shapes the datagrams themselves (`szfriends-iroh`'s
 //! `netsim`), so the link only notes its peer's kind for them. Every link can be ended from outside, as a lost route
 //! ends it: drop-wifi ends LAN and direct Wi-Fi links at once, a block ends its kind's links after its close time.
 
@@ -86,7 +86,7 @@ impl Link {
     }
 }
 
-/// QUIC is shaped at its socket, not here.
+/// iroh is shaped at its transport, not here.
 fn quic_like(stream: &LinkStream) -> bool {
     #[cfg(feature = "quic")]
     if matches!(stream, LinkStream::Quic(_)) {

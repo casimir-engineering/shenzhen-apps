@@ -435,6 +435,8 @@ impl State {
                 continue;
             }
             let dial = self.nearby.next_dial_id();
+            // Friends protocol 3: which device the dial is for, so the adapter can reach its iroh endpoint.
+            crate::nearby::quic::expect(&plan.endpoint, plan.options.expected_identity);
             let adapter = self.nearby.adapters.iter_mut().find(|a| a.method() == plan.method);
             let started = adapter.is_some_and(|a| a.dial(&plan.endpoint, dial));
             if started {

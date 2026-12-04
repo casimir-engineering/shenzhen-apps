@@ -2,6 +2,8 @@
 //! tag-length-value list in the frame fields' encoding (`tag:u8 len:u16be value`) with its own tag space. Unknown
 //! inner tags are skipped, duplicates refused, known tags must have their size; at most [`STATUS_MAX`] bytes.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
 use crate::error::WireError;
 
 /// The most a STATUS field holds.
@@ -10,6 +12,8 @@ pub const STATUS_MAX: usize = 512;
 pub const MEASURED_MAX: usize = 6;
 /// The most `vpn_interfaces` holds, in bytes.
 pub const VPN_INTERFACES_MAX: usize = 64;
+/// The most `endpoint_addrs` holds.
+pub const ENDPOINT_ADDRS_MAX: usize = 8;
 
 /// The inner tags. Wire values, never renumbered.
 pub mod inner {
@@ -24,6 +28,11 @@ pub mod inner {
     pub const MEASURED: u8 = 9;
     pub const BATTERY: u8 = 10;
     pub const VPN_INTERFACES: u8 = 11;
+    /// Friends protocol 3 (ADR 0028 § 2): this device's iroh endpoint id, 32 bytes.
+    pub const ENDPOINT: u8 = 12;
+    /// Friends protocol 3: the UDP addresses its iroh endpoint is reached at directly, each `family:u8` (4 or 6),
+    /// the address's bytes and `port:u16be`.
+    pub const ENDPOINT_ADDRS: u8 = 13;
 }
 
 /// `flags` bits.
@@ -130,6 +139,8 @@ pub struct Status {
     pub measured: Vec<Measured>,
     pub battery: Option<u8>,
     pub vpn_interfaces: Option<String>,
+    pub endpoint: Option<[u8; 32]>,
+    pub endpoint_addrs: Vec<SocketAddr>,
 }
 
 impl Status {
@@ -204,6 +215,26 @@ impl Status {
             }
             put(inner::VPN_INTERFACES, names.as_bytes());
         }
+        if let Some(v) = self.endpoint {
+            put(inner::ENDPOINT, &v);
+        }
+        if !self.endpoint_addrs.is_empty() {
+            let mut value = Vec::with_capacity(self.endpoint_addrs.len() * 19);
+            for address in self.endpoint_addrs.iter().take(ENDPOINT_ADDRS_MAX) {
+                match address.ip() {
+                    IpAddr::V4(ip) => {
+                        value.push(4);
+                        value.extend_from_slice(&ip.octets());
+                    }
+                    IpAddr::V6(ip) => {
+                        value.push(6);
+                        value.extend_from_slice(&ip.octets());
+                    }
+                }
+                value.extend_from_slice(&address.port().to_be_bytes());
+            }
+            put(inner::ENDPOINT_ADDRS, &value);
+        }
         if out.len() > STATUS_MAX {
             return Err(WireError::FieldOutOfLimits { tag: crate::tag::STATUS, length: out.len() });
         }
@@ -274,9 +305,33 @@ impl Status {
                     }
                     status.vpn_interfaces = Some(String::from_utf8_lossy(value).into_owned());
                 }
+                inner::ENDPOINT => status.endpoint = Some(value.try_into().map_err(|_| bad())?),
+                inner::ENDPOINT_ADDRS => status.endpoint_addrs = endpoint_addrs(value).ok_or_else(bad)?,
                 _ => {}
             }
         }
         Ok(status)
     }
+}
+
+/// `endpoint_addrs`' entries, or `None` when one is cut short, of an unknown family, or there are too many.
+fn endpoint_addrs(mut value: &[u8]) -> Option<Vec<SocketAddr>> {
+    let mut addrs = Vec::new();
+    while let Some((&family, rest)) = value.split_first() {
+        let length = match family {
+            4 => 4,
+            6 => 16,
+            _ => return None,
+        };
+        if rest.len() < length + 2 || addrs.len() == ENDPOINT_ADDRS_MAX {
+            return None;
+        }
+        let ip = match family {
+            4 => IpAddr::V4(Ipv4Addr::from(<[u8; 4]>::try_from(&rest[..4]).ok()?)),
+            _ => IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(&rest[..16]).ok()?)),
+        };
+        addrs.push(SocketAddr::new(ip, u16::from_be_bytes([rest[length], rest[length + 1]])));
+        value = &rest[length + 2..];
+    }
+    Some(addrs)
 }

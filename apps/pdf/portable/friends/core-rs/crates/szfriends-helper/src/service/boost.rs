@@ -43,7 +43,8 @@ struct Live {
     lane: Option<u64>,
     listener: Option<Arc<AtomicBool>>,
     /// Its QUIC sibling on the same port number (Friends protocol 3).
-    quic: Option<crate::nearby::quic::QuicListener>,
+    /// This device's address on the link while it hosts one (Friends protocol 3 counts iroh connections from it).
+    link: Option<std::net::IpAddr>,
 }
 
 #[derive(Default)]
@@ -187,7 +188,7 @@ impl State {
             estimate: boost::estimate(remaining, 0.0),
             lane: None,
             listener: None,
-            quic: None,
+            link: None,
         };
         self.boost.boosts.insert(head, live);
         self.with_boost(head, |_, _| {});
@@ -358,7 +359,7 @@ impl State {
             );
             let sorts_first = self.sorts_first(head);
             let boost = Boost::propose(bytes, platform.abilities(), platform.connectivity(), sorts_first);
-            self.boost.boosts.insert(head, Live { boost, transfer, estimate, lane: None, listener: None, quic: None });
+            self.boost.boosts.insert(head, Live { boost, transfer, estimate, lane: None, listener: None, link: None });
             self.with_boost(head, |_, _| {});
         }
     }
