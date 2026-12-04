@@ -29,7 +29,12 @@ pub trait Presentation: Send + Sync + 'static {
     fn disconnected(&self, _connection_id: u64) {}
 
     /// Sleep, wake or a network change (ADR 0015 § 16).
-    fn system_event(&self, _event: SystemEvent) {}
+    fn system_event(&self, event: SystemEvent) {
+        // Nothing to save: a sleep held for it may go on (events.rs).
+        if event == SystemEvent::Sleep {
+            crate::events::sleep_flushed();
+        }
+    }
 
     /// A chunk in flight or a store transaction open: a handover waits for it, at most 5 seconds.
     fn work_in_flight(&self) -> bool {
@@ -105,5 +110,8 @@ impl Presentation for StubPresentation {
 
     fn system_event(&self, event: SystemEvent) {
         self.events.lock().unwrap_or_else(|e| e.into_inner()).push(event);
+        if event == SystemEvent::Sleep {
+            crate::events::sleep_flushed();
+        }
     }
 }

@@ -18,6 +18,7 @@ use szfriends_core::store::{unix_now, Person, Relation};
 use szfriends_core::sync::friend_device_tag_secret;
 use szfriends_core::wire::RouteMethod;
 
+use super::phone_dials::Dialed;
 use super::Purpose;
 use crate::service::{hex, unhex, State};
 
@@ -93,7 +94,8 @@ impl State {
             };
             let mut plan = self.plan(&attempt.sighting, Purpose::Friend, options);
             plan.conversation = Some(conversation.clone());
-            self.dial(plan, attempt.delay);
+            let delay = self.bluetooth_dial_delay(attempt.sighting.method, Dialed::Device(&device), attempt.delay);
+            self.dial(plan, delay);
         }
         true
     }

@@ -221,6 +221,7 @@ impl State {
         if self.direct_wifi_refuses(id) {
             return self.close_under_rule(id); // the owner's rule (direct_wifi.rs)
         }
+        self.note_phone_dials(id); // whether a phone may be left to dial over Bluetooth (phone_dials.rs)
         let session = self.sessions.map.get(&id).expect("looked up");
         let (initiator, pattern) = (session.channel.is_initiator(), session.channel.pattern());
         let meta = session.meta.clone();

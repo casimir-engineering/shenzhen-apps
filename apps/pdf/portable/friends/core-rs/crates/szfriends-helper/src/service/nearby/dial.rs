@@ -20,6 +20,7 @@ use szfriends_core::session::HandshakeOptions;
 use szfriends_core::store::{unix_now, OutboxEvent, OutboxState, Person, Relation};
 use szfriends_core::wire::{Fields, Pattern, RouteMethod};
 
+use super::phone_dials::Dialed;
 use super::{DialPlan, Purpose};
 
 /// Test builds only (SZFRIENDS_TEST_INTERNET_ONLY when the core is compiled; szfriends_online::order says more).
@@ -197,9 +198,12 @@ impl State {
             let options = self.ik_options(person, route);
             let mut plan = self.plan(&attempt.sighting, Purpose::Friend, options);
             plan.conversation = Some(conversation.clone());
-            let dialing = self.dial(plan, attempt.delay);
+            // A phone dials a Mac over Bluetooth itself, faster (phone_dials.rs): the Mac's own dial waits for it.
+            let delay =
+                self.bluetooth_dial_delay(attempt.sighting.method, Dialed::Person(person.identity_key), attempt.delay);
+            let dialing = self.dial(plan, delay);
             notes.push(match dialing {
-                true => format!("{route} dialing in {:.1} s", attempt.delay),
+                true => format!("{route} dialing in {delay:.1} s"),
                 false => format!("{route} already being dialed"),
             });
             started |= dialing;

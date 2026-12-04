@@ -17,6 +17,7 @@ use szfriends_core::store::unix_now;
 use szfriends_core::sync::{device_tag_secret, friend_device_tag_secret, SyncError, SyncExchange};
 use szfriends_core::wire::{tag, CloseReason, Frame, FrameType, Pattern, RouteMethod};
 
+use super::phone_dials::Dialed;
 use super::Purpose;
 use crate::log;
 use crate::service::{hex, unhex, State};
@@ -153,9 +154,10 @@ impl State {
             let Some(options) = self.own_device_options(&device, route) else { return true };
             let mut plan = self.plan(&attempt.sighting, Purpose::OwnDevice, options);
             plan.conversation = candidate.conversation_id.clone();
-            let dialing = self.dial(plan, attempt.delay);
+            let delay = self.bluetooth_dial_delay(attempt.sighting.method, Dialed::Device(&device), attempt.delay);
+            let dialing = self.dial(plan, delay);
             notes.push(match dialing {
-                true => format!("{route} dialing in {:.1} s", attempt.delay),
+                true => format!("{route} dialing in {delay:.1} s"),
                 false => format!("{route} already being dialed"),
             });
             started = dialing || started;

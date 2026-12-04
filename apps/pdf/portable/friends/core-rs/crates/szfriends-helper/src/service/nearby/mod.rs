@@ -32,6 +32,7 @@ mod join_online;
 mod links;
 mod own;
 mod people;
+mod phone_dials;
 pub mod policy;
 mod removed;
 mod repeated;

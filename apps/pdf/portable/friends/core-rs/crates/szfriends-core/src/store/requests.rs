@@ -128,6 +128,23 @@ impl Store {
             .unwrap_or(false)
     }
 
+    /// Whether the last live session here with the device of this static key said it speaks Friends protocol 2
+    /// (handshake bit 8): an Android phone that does asks for full-size Bluetooth packets as it dials, so a Mac leaves
+    /// the Bluetooth dial to it (the Objective-C helper's +PhoneDials; same settings key).
+    /// FRIENDS-PROTOCOL-1: remove after 2027-06-30, once every phone sets bit 8.
+    pub fn static_key_sets_protocol_2(&self, static_key: &[u8; 32]) -> bool {
+        self.setting::<i64>(&phone_dials_setting(static_key)).unwrap_or(0) != 0
+    }
+
+    /// Notes what a live session with this static key said about protocol 2 (see above).
+    pub fn note_static_key_protocol_2(&mut self, static_key: &[u8; 32], sets: bool) -> Result<()> {
+        if self.static_key_sets_protocol_2(static_key) == sets {
+            return Ok(());
+        }
+        let one: i64 = 1;
+        self.set_setting(&phone_dials_setting(static_key), sets.then_some(&one as &dyn rusqlite::ToSql))
+    }
+
     fn setting<T: rusqlite::types::FromSql>(&self, key: &str) -> Option<T> {
         self.conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional().ok()?
     }
@@ -199,4 +216,10 @@ impl Store {
     pub fn people_with_relation(&self, relation: Relation) -> Vec<Person> {
         self.people_by_latest_interaction().unwrap_or_default().into_iter().filter(|p| p.relation == relation).collect()
     }
+}
+
+/// The settings key the Objective-C helper keeps the protocol 2 note under ("bluetooth_phone_dials.<hex>").
+fn phone_dials_setting(static_key: &[u8; 32]) -> String {
+    let hex: String = static_key.iter().map(|b| format!("{b:02x}")).collect();
+    format!("bluetooth_phone_dials.{hex}")
 }

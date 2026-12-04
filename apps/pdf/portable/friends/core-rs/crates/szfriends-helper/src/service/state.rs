@@ -160,6 +160,7 @@ impl State {
             // Before sleep, received bytes are made durable at a verified offset; sessions end with the network.
             SystemEvent::Sleep => {
                 let _ = self.store.flush_progress();
+                crate::events::sleep_flushed(); // a Mac holds its sleep until now (events.rs)
             }
             SystemEvent::Wake | SystemEvent::NetworkChanged => {
                 self.routes.network_changed();
