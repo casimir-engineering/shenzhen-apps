@@ -218,7 +218,9 @@ pub(super) fn insert_item(conn: &Connection, item: &Item) -> Result<bool> {
             .query_row("SELECT file_name FROM transfers WHERE transfer_id = ?1", [&item.transfer_id], |r| r.get(0))
             .optional()?;
     }
-    let folded = body.as_deref().map(super::search::fold);
+    // A message as a reader sees it, each mention as its "@Name" label (ADR 0007); a file's name as it is.
+    let message = item.kind == ItemKind::Message;
+    let folded = body.as_deref().map(|b| crate::presentation::search::fold_item(b, message));
     let via_assistant = item.via_assistant && item.kind != ItemKind::Event;
     conn.execute(
         "INSERT INTO messages (conversation_id, item_id, kind, direction, body, folded, transfer_id, sent_at, \

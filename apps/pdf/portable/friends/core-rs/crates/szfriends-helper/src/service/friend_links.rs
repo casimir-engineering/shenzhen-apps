@@ -126,7 +126,7 @@ impl State {
     /// open_link: the card, before anything happens. Only what the link's own bytes say, and whether they are a
     /// friend here already.
     pub(crate) fn open_link(&mut self, payload: &str, link: &LinkPayload, audience: Audience) -> Answer {
-        let builder = SnapshotBuilder::new(audience, None);
+        let builder = SnapshotBuilder::new(audience, szfriends_core::presentation::AnimalSet::bundled().cloned());
         let LinkPayload::Friend { identity_key, friends_id, name, .. } = link else {
             return Ok(json!({"card": builder.download_link_card(payload)}));
         };
@@ -150,7 +150,7 @@ impl State {
         let name = mention_name(Some(name), Some(&friends_id));
         let strings = Strings::new(audience.clone());
         let sent = self.add_from_mention(&friends_id, *identity_key, &name, &strings, Some(*invite_token))?;
-        let builder = SnapshotBuilder::new(audience, None);
+        let builder = SnapshotBuilder::new(audience, szfriends_core::presentation::AnimalSet::bundled().cloned());
         let message = builder.link_request_sent_message(&name, self.reaches_friends_online());
         Ok(json!({"conversation_id": sent["conversation_id"], "message": message}))
     }

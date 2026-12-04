@@ -5,10 +5,12 @@
 use std::collections::HashMap;
 
 use rusqlite::{params, OptionalExtension};
+use szfriends_core::presentation::{AnimalSet, Picture};
 use szfriends_core::presentation::{
     IdState, ItemFacts, ItemKind, OutboxState, PersonFacts, ProfileFacts, RouteKind, RouteMethod, TransferState,
 };
-use szfriends_core::store::{sync_files, Relation};
+use szfriends_core::store::sync_records::Picture as StoredPicture;
+use szfriends_core::store::{sync_files, Relation, ThumbnailSource};
 use szfriends_core::sync::holds_transfer;
 use szfriends_identity::friends_id::{system_uniform, word_count_for_new_id, WordList};
 
@@ -65,6 +67,7 @@ impl State {
 
     pub fn person_facts(&self, person: &szfriends_core::store::Person) -> PersonFacts {
         let mut facts = PersonFacts::from_store(person);
+        facts.picture = Picture::from_stored(&self.store.person_picture(&person.conversation_id));
         let conn = self.store.connection();
         if let Some(route) = self.live_route(&person.conversation_id) {
             facts.route_kind = RouteKind::Local;
@@ -171,6 +174,11 @@ impl State {
             item.file_extension =
                 std::path::Path::new(&transfer.file_name).extension().and_then(|e| e.to_str()).map(str::to_lowercase);
             item.file_size = transfer.size;
+            // What the views draw the file's icon from where the system names types (SZFriendsTypeIdentifierForFileName).
+            #[cfg(target_os = "macos")]
+            {
+                item.file_type_identifier = szfriends_helper_sys::macos::media::type_identifier(&transfer.file_name);
+            }
             // By blocks (ADR 0018), what checked so far, in any order; otherwise the durable prefix.
             item.bytes_done = self.store.block_progress(&transfer.transfer_id).unwrap_or(transfer.verified_bytes);
             item.finishing = !transfer.outgoing && self.shows_finishing(&transfer.transfer_id);
@@ -182,6 +190,18 @@ impl State {
                 TransferState::Delivered | TransferState::Received | TransferState::Cancelled | TransferState::Failed
             ) {
                 item.kept_route_bytes = self.store.transfer_route_bytes(&transfer.transfer_id).unwrap_or_default();
+            }
+            // A row whose file is gone shows no preview rather than a broken one, and a received file never shows
+            // the sender's picture: once it is here, only our own preview of it counts.
+            if let Some(thumbnail) = self.store.thumbnail(&transfer.transfer_id) {
+                let from_sender = thumbnail.source == ThumbnailSource::Sender;
+                let superseded = from_sender && transfer.state == TransferState::Received;
+                if !superseded && thumbnail.path.is_file() {
+                    item.thumbnail_path = Some(thumbnail.path.to_string_lossy().into_owned());
+                    item.thumbnail_width = thumbnail.width;
+                    item.thumbnail_height = thumbnail.height;
+                    item.thumbnail_from_sender = from_sender;
+                }
             }
             item.local_path = transfer.received_path.as_ref().map(|p| p.to_string_lossy().into_owned());
             if !item.outgoing {
@@ -305,14 +325,17 @@ impl State {
     /// This person's own profile; a first start draws a Friends ID (unreserved until a Friends host confirms it).
     pub fn profile_facts(&mut self) -> ProfileFacts {
         let conn = self.store.connection();
-        let row: Option<(Option<String>, Option<String>, i64)> = conn
-            .query_row("SELECT name, friends_id, friends_id_state FROM profile WHERE id = 1", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })
+        type Row = (Option<String>, Option<String>, i64, Option<String>);
+        let row: Option<Row> = conn
+            .query_row(
+                "SELECT name, friends_id, friends_id_state, previous_friends_id FROM profile WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
             .optional()
             .ok()
             .flatten();
-        let (name, friends_id, id_state) = row.unwrap_or((None, None, 0));
+        let (name, friends_id, id_state, previous_friends_id) = row.unwrap_or((None, None, 0, None));
         let friends_id = match friends_id {
             Some(id) => id,
             None => self.draw_friends_id(),
@@ -325,6 +348,8 @@ impl State {
                 2 => IdState::Changed,
                 _ => IdState::Unreserved,
             },
+            previous_friends_id,
+            picture: Picture::from_stored(&self.own_picture()),
             nearby_only: cfg!(not(feature = "online")),
             identity_public_key: Some(self.identity.public_key()),
             received: self.received_folder_facts(),
@@ -342,6 +367,24 @@ impl State {
             phone: self.store.received_defaults().phone,
             fallback: self.store.received_fallback(),
         }
+    }
+
+    /// This person's picture; a first start (or one that never had any) gets a random animal, as the Mac helper's
+    /// first start does.
+    pub fn own_picture(&mut self) -> StoredPicture {
+        let stored = self.store.profile_picture();
+        if stored.kind != StoredPicture::PLACEHOLDER {
+            return stored;
+        }
+        let Some(set) = AnimalSet::bundled().filter(|s| s.count() > 0) else { return stored };
+        let Picture::Animal { set: version, index } = set.default_picture(system_uniform(set.count() as u32)) else {
+            return stored;
+        };
+        let chosen = StoredPicture::animal(version, index);
+        if self.store.set_profile_picture(&chosen).is_err() {
+            return stored;
+        }
+        chosen
     }
 
     fn draw_friends_id(&mut self) -> String {

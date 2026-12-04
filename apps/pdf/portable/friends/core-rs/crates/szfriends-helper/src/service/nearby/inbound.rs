@@ -112,6 +112,9 @@ impl State {
                 self.block_frame(id, &frame, &conversation)
             }
             FrameType::Boost if person.relation == Relation::Friend => self.boost_frame(id, &frame),
+            FrameType::Thumbnail if person.relation == Relation::Friend => {
+                self.received_thumbnail(id, &frame, &conversation, &wire)
+            }
             _ => {}
         }
     }
@@ -164,7 +167,9 @@ impl State {
             return;
         }
         self.update_person_with_profile(&mut person, &fields);
-        if self.store.save_person(&person).is_ok() {
+        let picture = self.picture_from_profile(&fields);
+        let saved = self.store.save_person(&person).is_ok();
+        if saved | self.save_profile_picture_of(&person.conversation_id, &picture) {
             self.changed();
         }
     }
@@ -250,12 +255,16 @@ impl State {
                 p.last_interaction_at = now;
                 p.comparison_code = None; // a new request gets its own code, exchanged once it is stored
                 let pending = self.sessions.map.get_mut(&id).and_then(|s| s.meta.pending_profile.take());
+                let picture = pending.as_ref().map(|fields| self.picture_from_profile(fields));
                 if let Some(fields) = pending {
                     self.update_person_with_profile(&mut p, &fields);
                 }
                 if let Err(error) = self.store.save_person(&p) {
                     crate::log!("could not store a friend request: {error}");
                     return;
+                }
+                if let Some(picture) = picture {
+                    self.save_profile_picture_of(&p.conversation_id, &picture);
                 }
                 if let Some((chain, root, _)) = first {
                     let conn = self.store.connection();

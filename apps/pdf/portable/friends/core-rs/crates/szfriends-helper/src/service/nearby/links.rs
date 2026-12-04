@@ -314,9 +314,21 @@ impl State {
             }
             Some(known) if known == presented => false,
             Some(_) => {
-                if !person.key_change_pending {
+                // Their identity certified the new key: kept for review, so accept_key_change can make it the one we
+                // dial. Without a certificate that names them, only marked: continuing keeps the key we know.
+                let certificate =
+                    self.sessions.map.get(&id).and_then(|s| s.channel.remote_certificate().map(<[u8]>::to_vec));
+                let certified = certificate
+                    .and_then(|c| szfriends_identity::identity::identity_key_from_certificate(&c, &presented))
+                    .is_some_and(|key| Some(key) == person.identity_key);
+                let was_pending = person.key_change_pending;
+                if certified {
+                    let _ = self.store.hold_pending_static_key(conversation, &presented);
+                } else if !was_pending {
                     person.key_change_pending = true;
                     let _ = self.store.save_person(&person);
+                }
+                if !was_pending {
                     let _ = self.store.record_event(conversation, szfriends_core::store::requests::event::KEY_CHANGED);
                 }
                 self.close(id, CloseReason::Normal);

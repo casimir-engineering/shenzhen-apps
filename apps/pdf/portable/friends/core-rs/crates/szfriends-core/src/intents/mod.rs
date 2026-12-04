@@ -283,6 +283,9 @@ pub enum Wording {
     Named(String),
     /// Worded for the folder the person picked in Settings (set_received_folder), not for a file being sent.
     ReceivedFolder,
+    /// The area's own words for this failure: set_picture's, written for the person choosing their picture
+    /// (`SZFriendsPictureErrors.m`).
+    Fixed(&'static str),
 }
 
 /// A refused intent: the code and wire details, and how its message is worded.

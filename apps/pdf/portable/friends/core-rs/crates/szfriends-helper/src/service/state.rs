@@ -108,6 +108,7 @@ impl State {
             pulls: pulls::PullArea::default(),
             notify,
             shown_files: Default::default(),
+            thumbnails: Default::default(),
             dirty: false,
             views_at: None,
             stopped: None,

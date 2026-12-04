@@ -451,7 +451,7 @@ impl State {
             time_zone: super::local_time_zone(),
             ..Audience::default()
         };
-        let mut builder = SnapshotBuilder::new(audience, None);
+        let mut builder = SnapshotBuilder::new(audience, szfriends_core::presentation::AnimalSet::bundled().cloned());
         let (people, profile) = (self.people_facts(), self.profile_facts());
         builder.mention_directory = Some(MentionDirectory::new(&people, &profile));
         builder

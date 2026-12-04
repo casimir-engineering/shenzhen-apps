@@ -373,7 +373,7 @@ pub fn sync_insert_item(conn: &Connection, item: &SyncItem) -> Result<bool> {
             .optional()?;
     }
     let arguments = (!item.event_arguments.is_empty()).then(|| foundation_json(&item.event_arguments));
-    let folded = body.as_deref().map(super::search::fold);
+    let folded = body.as_deref().map(|b| crate::presentation::search::fold_item(b, item.kind == 0));
     conn.execute(
         "INSERT INTO messages (conversation_id, item_id, kind, direction, body, folded, transfer_id, event_kind, \
          event_args, sent_at, received_at, via_assistant) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",

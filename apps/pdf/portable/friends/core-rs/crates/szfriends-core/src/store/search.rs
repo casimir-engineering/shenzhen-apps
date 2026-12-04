@@ -5,8 +5,8 @@
 //! temporary triggers on this connection, exactly as the helper does (ADR 0003, Corrections), so the schema a Rust
 //! store holds is the helper's. Writes made without the index mark it stale and the next open rebuilds it.
 //!
-//! Mentions are folded as raw text for now: the label form (ADR 0007) arrives with the presentation area in wave 3, and
-//! until then this store never writes `meta.search_fold`.
+//! A message is folded as a reader sees it, each mention as its "@Name" label (ADR 0007,
+//! `presentation::search::fold_item`); a helper refolds older rows once per store (`presentation::search::refold`).
 
 use rusqlite::{Connection, OptionalExtension};
 use unicode_normalization::char::is_combining_mark;

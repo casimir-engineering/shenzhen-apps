@@ -162,7 +162,8 @@ impl State {
     pub fn refresh(&mut self, client_id: u64, subscription_id: &str, world: &World) -> bool {
         let Some(client) = self.clients.get(&client_id) else { return false };
         let Some(subscription) = client.subscriptions.get(subscription_id) else { return false };
-        let mut builder = SnapshotBuilder::new(client.audience.clone(), None);
+        let mut builder =
+            SnapshotBuilder::new(client.audience.clone(), szfriends_core::presentation::AnimalSet::bundled().cloned());
         builder.devices = world.devices.clone();
         let Some(data) = self.render(&builder, subscription, world) else { return false };
         if self.devices.missing_seen.take() {

@@ -70,6 +70,20 @@ impl State {
         (name, friends_id, *static_key)
     }
 
+    /// A stranger's picture from their public entry: their animal, otherwise the placeholder. A photo there is never
+    /// decoded: no one asked for it (`publicPictureForKey:fields:`).
+    fn public_picture(&self, key: &[u8; 32]) -> Picture {
+        let Some((fields, _)) = self.nearby.public_profiles.get(key) else { return Picture::Placeholder };
+        let number = |tag: u8| {
+            let bytes = fields.get(&tag).filter(|b| b.len() == 2)?;
+            Some(i64::from(u16::from_be_bytes([bytes[0], bytes[1]])))
+        };
+        match (number(tag::PICTURE_SET), number(tag::PICTURE_INDEX)) {
+            (Some(set), Some(index)) => Picture::animal(set, index),
+            _ => Picture::Placeholder,
+        }
+    }
+
     /// send_request: the stranger behind a Nearby row, or `None` when the row is gone or was never a stranger.
     pub(crate) fn stranger(&self, nearby_id: &str) -> Option<Stranger> {
         let candidate = self.nearby.merger.candidate(nearby_id)?;
@@ -97,7 +111,7 @@ impl State {
                     conversation_id: Some(person.conversation_id.clone()),
                     name: person.name.clone(),
                     friends_id: person.friends_id.clone(),
-                    picture: Picture::Placeholder,
+                    picture: Picture::from_stored(&self.store.person_picture(&person.conversation_id)),
                     relation: person.relation,
                     is_stranger: person.relation != Relation::Friend,
                     route_method,
@@ -113,7 +127,7 @@ impl State {
                         conversation_id: None,
                         name,
                         friends_id,
-                        picture: Picture::Placeholder,
+                        picture: self.public_picture(&key),
                         relation: Relation::Removed,
                         is_stranger: true,
                         route_method,

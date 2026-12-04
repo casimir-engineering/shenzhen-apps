@@ -117,4 +117,47 @@ void szf_mac_bt_unpublish(uint16_t psm);
 void szf_mac_bt_read(const char *peripheral, int public_entry);
 void szf_mac_bt_open(const char *peripheral, uint16_t psm, uint64_t dial);
 
+/* File previews and pictures (media.m). */
+/* A file's preview drawn by QuickLook, straight-alpha RGBA fitted to `max_side`, into `out` (width * height * 4 bytes
+ * of `cap`). `type_identifier` (a UTI, or NULL) names the type when the file's name does not. Blocks up to
+ * `timeout_ms`, then cancels the render. 1 when a picture came, 0 otherwise (a type QuickLook cannot draw). */
+int szf_mac_thumbnail(const char *path, const char *type_identifier, uint32_t max_side, uint32_t timeout_ms,
+                      uint8_t *out, size_t cap, uint32_t *width, uint32_t *height);
+/* The UTI a file name's extension declares, NUL-terminated into `out`; its length, 0 when none is declared. */
+int szf_mac_type_identifier(const char *file_name, char *out, size_t cap);
+
+/* Why a picture failed (SZFriendsPictureFailure's reasons the pipeline can give). */
+enum {
+    SZF_PICTURE_OK = 0,
+    SZF_PICTURE_CROP_OFF_IMAGE = 1,
+    SZF_PICTURE_TOO_MANY_BYTES = 2,
+    SZF_PICTURE_TOO_MANY_PIXELS = 3,
+    SZF_PICTURE_BOMB = 4,
+    SZF_PICTURE_UNREADABLE = 5,
+    SZF_PICTURE_RECEIVED_INVALID = 6,
+    SZF_PICTURE_ENCODE = 7,
+};
+/* The person's own photo (JPEG, PNG, HEIC or WebP, at most 5 MiB) as a 256 x 256 baseline sRGB JPEG of at most
+ * 48 KiB without metadata, cropped to the square at (x, y) of `side` displayed pixels, or the centred largest square
+ * without `has_crop`. Writes `*out_length` bytes of `out` on SZF_PICTURE_OK. */
+int szf_mac_picture_own(const uint8_t *bytes, size_t length, int has_crop, double x, double y, double side,
+                        uint8_t *out, size_t cap, size_t *out_length);
+/* A friend's picture: checked as a baseline 256 x 256 JPEG of at most 48 KiB by its markers, then re-encoded. */
+int szf_mac_picture_received(const uint8_t *bytes, size_t length, uint8_t *out, size_t cap, size_t *out_length);
+
+/* System notifications (notify.m), under this process's bundle. start: 0 when this process has no bundle to post
+ * under (nothing then works). Responses and permission changes come on a private queue. */
+typedef void (*szf_mac_notify_response_fn)(void *context, const char *key, const char *action, const char *text);
+typedef void (*szf_mac_notify_permission_fn)(void *context);
+int szf_mac_notify_start(szf_mac_notify_response_fn on_response, szf_mac_notify_permission_fn on_permission,
+                         void *context);
+/* 0 not asked, 1 denied, 2 granted: the last answer read, read again when older than 5 s. */
+int szf_mac_notify_permission(void);
+void szf_mac_notify_ask(void);
+/* The request as notify::Request::to_json gives it. */
+void szf_mac_notify_post(const char *request_json);
+void szf_mac_notify_withdraw(const char *thread);
+/* The app at `app_path` (or NULL) on `url`, else the scheme's app, else ShenzhenPDF's scheme. */
+void szf_mac_notify_open(const char *url, const char *app_path);
+
 #endif

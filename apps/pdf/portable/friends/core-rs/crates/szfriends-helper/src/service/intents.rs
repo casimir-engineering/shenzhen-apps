@@ -27,11 +27,6 @@ const NOT_YET: &[&str] = &[
     "make_download_link",
     #[cfg(not(feature = "online"))]
     "revoke_link",
-    "search_messages",
-    "set_picture",
-    "accept_key_change",
-    "retry_item",
-    "dismiss_banner",
 ];
 
 struct Context<'a> {
@@ -370,7 +365,8 @@ impl State {
                 if !self.set_own_name(name.as_deref().unwrap_or_default()) {
                     return refused("internal");
                 }
-                self.changed();
+                // Friends and requests connected now hear the new name at once.
+                self.profile_changed();
                 Ok(json!({}))
             }
             Intent::SetAutoAccept { conversation_id, enabled } => {
@@ -398,6 +394,13 @@ impl State {
                 self.changed();
                 Ok(json!({}))
             }
+            Intent::SearchMessages { query, conversation_id, limit } => {
+                self.search(client, &query, conversation_id.as_deref(), limit)
+            }
+            Intent::SetPicture { picture } => self.set_picture(&picture),
+            Intent::AcceptKeyChange { conversation_id } => self.accept_key_change(&conversation_id),
+            Intent::RetryItem { item_id } => self.retry_item(&item_id),
+            Intent::DismissBanner => self.dismiss_id_changed(),
             _ => refused("unavailable"),
         }
     }
@@ -438,6 +441,8 @@ impl State {
         })?;
         let entry = outbox_entry(conversation_id, OutboxKind::Offer, Some(record.transfer_id.clone()), token);
         self.store.enqueue(&entry, None).map_err(|_| IntentError::new("internal"))?;
+        // Its preview follows the offer once drawn (thumbnails.rs).
+        self.make_thumbnail(&record.transfer_id);
         Ok(record.transfer_id)
     }
 

@@ -20,8 +20,9 @@
 //! - links ([`friend_links`], `links.rs`, `link_receive.rs`; PROTOCOL.md § Links): Add from a mention or a friend
 //!   link, download links made and served, and download links received through a guest connection to the host.
 //!
-//! Search answers `unavailable` until its area comes over. Reset Friends replaces the service with a new identity's,
-//! so whoever runs it answers that ([`reset`]).
+//! - pictures ([`pictures`]), previews of files ([`thumbnails`]), search, Try again and key review ([`review`]).
+//!
+//! Reset Friends replaces the service with a new identity's, so whoever runs it answers that ([`reset`]).
 
 mod again;
 mod blocks;
@@ -49,9 +50,11 @@ mod online;
 #[path = "online_off.rs"]
 mod online;
 mod own_lanes;
+mod pictures;
 pub(crate) mod pulls;
 mod radio_pace;
 pub mod reset;
+mod review;
 mod room;
 mod route_view;
 mod routes;
@@ -61,6 +64,7 @@ mod sessions;
 mod shown_files;
 mod tcp_health;
 mod test_routes;
+mod thumbnails;
 mod timers;
 mod transfers;
 mod views;
@@ -228,6 +232,10 @@ impl Service {
         let (input, inbox) = channel();
         let busy = Arc::new(AtomicBool::new(false));
         let identity_key = Some(identity.public_key());
+        // Messages stored before mentions were folded as their labels are found by those labels from now on.
+        if let Err(error) = szfriends_core::presentation::search::refold(&store) {
+            log!("search could not refold earlier messages: {error}");
+        }
         let state = State::new(identity, store, input.clone(), busy.clone());
         let capabilities = state.capabilities.clone();
         let spawned = std::thread::Builder::new().name("szfriends-service".into()).spawn(move || run(state, inbox));
@@ -399,6 +407,8 @@ pub(crate) struct State {
     pub notify: notifications::NotifyArea,
     /// The files the open conversations show, looked at for moves and deletions (`shown_files.rs`).
     pub shown_files: shown_files::ShownFiles,
+    /// File previews being drawn, and received files looked at for one (`thumbnails.rs`).
+    pub(crate) thumbnails: thumbnails::ThumbnailArea,
     /// Something changed since the views were last brought up to date.
     pub dirty: bool,
     /// When the views were last brought up to date: while a copy runs every PART marks them changed, and building
@@ -465,6 +475,9 @@ fn run(mut state: State, inbox: Receiver<Input>) {
         state.service_sessions();
         state.look_at_shown_files();
         state.notify_pass(state.dirty);
+        if state.dirty {
+            state.thumbnails_pass();
+        }
         // Only while a copy moves; otherwise every change shows at once. (The 40 s stall once blamed on the throttle
         // in szfriends-interop's pulls test was the friend's Get again slot, held for a minute after a serve by
         // blocks: AgainServer::finished_serving. The throttle only moved the timing that let the friend serve.)
