@@ -256,6 +256,13 @@ static inline BOOL SZFriendsOnlinePurposeMayOfferPrivateHostCandidates(SZFriends
 NSUInteger SZFriendsOnlineAroundFailuresHere(void);
 void SZFriendsOnlineForgetAroundFailures(void);
 NSString *_Nullable SZFriendsOnlineCurrentAroundInterface(void);
+// For the planner's local status (ADR 0027 § 1): the interface the kernel routes `address` (an IPv4 or IPv6 literal)
+// through now, nil when none; and the physical interface beneath a tunnel holding the IPv4 route that has a route of
+// its own (this app may go around the tunnel), nil when no tunnel holds it or nothing beneath has one.
+NSString *_Nullable SZFriendsOnlineRouteInterfaceTo(NSString *address);
+NSString *_Nullable SZFriendsOnlineInterfaceAroundTunnel(void);
+// This Mac's routes toward the Internet, read from the routing table now (nothing is sent).
+SZFriendsOnlineDefaultRoutes SZFriendsOnlineReadDefaultRoutes(void);
 
 #pragma mark - Errors
 

@@ -73,10 +73,8 @@ NSString *_Nullable SZFriendsOnlineInterfaceForAddress(NSString *address);
 // A candidate as such a line names it: "srflx IPv4 public", "host IPv4 private".
 NSString *SZFriendsOnlineCandidateSummary(SZFriendsOnlineCandidate *candidate);
 
-// Around a tunnel (ADR 0011 § VPN and tunnels, 2026-11-27): while a VPN or TUN proxy holds this Mac's IPv4 route
-// toward the Internet, the physical interface beneath it that has a route of its own (en0, say), which a friend's
-// direct connection keeps its socket on; nil when no tunnel holds the route or no interface has one.
-NSString *_Nullable SZFriendsOnlineInterfaceAroundTunnel(void);
+// Around a tunnel (ADR 0011 § VPN and tunnels, 2026-11-27): SZFriendsOnlineInterfaceAroundTunnel (SZFriendsOnlineTransport.h)
+// is the interface a friend's direct connection keeps its socket on.
 // Which way a friend's direct connection takes on a network while a tunnel holds the route (ADR 0027 rule 6,
 // SZFriendsOnlineAroundTunnel.m): around the tunnel unless that failed twice on this network since the planner last
 // saw the inputs change. One per process; any thread.
@@ -99,8 +97,6 @@ NSString *_Nullable SZFriendsOnlineInterfaceForAddressOn(NSString *address, NSSt
 struct ifaddrs;
 NSString *_Nullable SZFriendsOnlineOfferingInterfaceForAddress(NSString *address, const struct ifaddrs *_Nullable list,
                                                                const SZFriendsOnlineDefaultRoutes *routes);
-// This Mac's routes toward the Internet, read from the routing table now (nothing is sent).
-SZFriendsOnlineDefaultRoutes SZFriendsOnlineReadDefaultRoutes(void);
 // The technique of a selected pair, by the rule in SZFriendsOnlineTransport.h. `localTechnique` and
 // `remoteTechnique` are what each candidate was sent with (None when unknown, as for a peer-reflexive one).
 SZFriendsOnlineTechnique SZFriendsOnlineTechniqueForPair(SZFriendsOnlineCandidate *local,
