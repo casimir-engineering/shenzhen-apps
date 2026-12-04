@@ -85,16 +85,18 @@ with `szfriends-helper` in stages, and since stage 1a that helper runs on macOS 
   birthday prober; the transport over `szfriends-datachannel-sys` under the helper's candidate, description and
   fingerprint rules; download links served to the link page in a browser. Mirrors `service/online/` and
   `service/links/`. `resources/` holds copies of `../service/host/resources/` (a test checks they are the same).
-- `szfriends-quic` (ADR 0028, stage 2a): Friends sessions over QUIC. quinn with rustls on ring only (TLS 1.3,
-  AES-128-GCM or ChaCha20-Poly1305, X25519, Ed25519), quinn's BBR, ALPN `szf/1`, one self-signed certificate per helper
-  run and no WebPKI: on a LAN any certificate is taken (the Noise session above authenticates the peer), online a
-  fingerprint can be pinned. quinn's tokio runs on one thread of its own inside the crate; the rest of the core sees a
-  listener on one UDP socket, a blocking dial, and each session's one bidirectional stream as two blocking halves
-  (`LinkStream::Quic`). The helper's `quic` feature (on in the desktop helper and in the Tauri plugin's phone builds)
-  puts a QUIC listener beside each nearby TCP listener, advertises it as `q=<port>` in the DNS-SD entry, dials an entry
-  with `q=` over QUIC first and over TCP 300 ms later, sets handshake bit 10 (Friends protocol 3), and does the same on
-  a direct Wi-Fi boost lane between protocol 3 helpers (`nearby/quic.rs`). Off on Windows until the installer's
-  firewall rule covers UDP; a test home plays a helper without it with `SZFRIENDS_TEST_QUIC=0`.
+- `szfriends-iroh` (ADR 0028 § 2): Friends sessions over iroh (1.6, rustls on ring), the one transport for every IP
+  path of protocol 3: LAN, direct Wi-Fi, Internet direct (iroh's hole punching) and our own iroh relay, with QUIC
+  multipath moving a connection between paths. One endpoint per helper run, keyed by the device's iroh secret key
+  (`iroh.key` in the state directory, never shown), ALPN `szf/3`, BBR v3, one bidirectional stream per connection
+  carrying the Noise session as TCP does. No n0 DNS or pkarr: addresses come only from DNS-SD (`q=<port>`), STATUS
+  (endpoint id and addresses, bound per identity in `iroh-peers`; a connection from another endpoint id is closed) and
+  the host's signalling (the Iroh item). n0's public relays only in netsim test builds with `SZFRIENDS_TEST_N0_RELAYS=1`.
+  iroh's tokio runs on one thread of its own inside the crate; the rest of the core sees blocking dials and each
+  session's stream as two blocking halves (`LinkStream::Quic`). The helper's `quic` feature (on in the desktop helper
+  and in the Tauri plugin's phone builds) sets handshake bit 10 (Friends protocol 3). Direct Wi-Fi boost lanes stay on
+  TCP (iroh picks one path per peer). Off on Windows until the installer's firewall rule covers UDP; a test home plays
+  a helper without it with `SZFRIENDS_TEST_QUIC=0`.
 - `szfriends-vectors`: the test-only loader for `../fixtures/vectors/`.
 - `szfriends-interop`: test-only. A Rust peer (the core on loopback TCP) and the Objective-C peer
   (`tools/objc-session-peer`, the helper's own session, store and transfer code) driven by the same JSON commands, a
@@ -191,8 +193,9 @@ restore                                            everything back
 
 Where each acts:
 
-- **QUIC** (LAN and direct Wi-Fi today): on every datagram of quinn's UDP sockets (`szfriends-quic`'s `netsim`, a
-  wrapping `AsyncUdpSocket`). Loss drops datagrams; a rate queues them behind each other (about 100 ms of queue, then
+- **iroh** (every IP path of protocol 3): on every datagram of the iroh endpoint, which a netsim build binds as a
+  custom transport (`szfriends-iroh`'s `netsim`) instead of iroh's own UDP sockets, so hole punching and the relay are
+  not shaped there. Loss drops datagrams; a rate queues them behind each other (about 100 ms of queue, then
   tail drops); delay and jitter hold them (jitter keeps their order). BBR, loss recovery, path validation and the 30 s
   idle timeout meet the real thing. A datagram's kind is its peer's session's route once a session runs, else a guess
   from the address: 192.168.49.0/24 (Android's Wi-Fi Direct group) is `p2p_wifi`, loopback, private, link-local and

@@ -7,12 +7,12 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-# Friends protocol 3 online (ADR 0028 § 2, stage 2b): QUIC paths beside the data channels, hole punched on their own
-# socket, and QUIC over TURN for the relay. The helper's `quic` feature turns it on.
-quic = ["dep:szfriends-quic"]
+# Friends protocol 3 online (ADR 0028 § 2): one iroh connection per attempt beside the data channels, direct or
+# through our iroh relay. The helper's `quic` feature turns it on.
+quic = ["dep:szfriends-iroh"]
 
 [dependencies]
-szfriends-quic = { path = "../szfriends-quic", optional = true }
+szfriends-iroh = { path = "../szfriends-iroh", optional = true }
 szfriends-wire.workspace = true
 szfriends-crypto.workspace = true
 szfriends-identity.workspace = true

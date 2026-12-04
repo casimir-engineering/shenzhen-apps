@@ -32,12 +32,12 @@ pub enum ItemType {
     LinkNonce = 9,
     LinkChallenge = 10,
     LinkProof = 11,
-    /// Friends protocol 3 (ADR 0028 § 2): the offerer's QUIC path (its connection number, kind, certificate
-    /// fingerprint and candidates), sent only to a peer whose Hello carried `QUIC`; again with the update flag when
-    /// its candidates changed under a live connection (a network change).
-    QuicOffer = 12,
-    /// The answerer's side of the same path, or its new candidates.
-    QuicAnswer = 13,
+    // 12 and 13 were protocol 3's first QUIC paths (never released): unknown from now on, so skipped.
+    /// Friends protocol 3 (ADR 0028 § 2): where this side's iroh endpoint is (its endpoint id, direct addresses and
+    /// relay), sent only to a peer whose Hello carried `QUIC` with [`quic_versions::IROH`]: the offerer's once IK
+    /// message 2 authenticated the friend, the answerer's in reply; again with the update flag when its addresses
+    /// changed under a live connection (a network change).
+    Iroh = 14,
 }
 
 impl ItemType {
@@ -54,8 +54,7 @@ impl ItemType {
             9 => Self::LinkNonce,
             10 => Self::LinkChallenge,
             11 => Self::LinkProof,
-            12 => Self::QuicOffer,
-            13 => Self::QuicAnswer,
+            14 => Self::Iroh,
             _ => return None,
         })
     }
@@ -72,7 +71,7 @@ impl ItemType {
             Self::End => &[tag::REASON],
             Self::LinkNonce | Self::LinkChallenge => &[tag::NONCE],
             Self::LinkProof => &[tag::PROOF],
-            Self::QuicOffer | Self::QuicAnswer => &[tag::CONNECTION, tag::KIND, tag::FINGERPRINT, tag::ENDPOINTS],
+            Self::Iroh => &[tag::ENDPOINT_ID, tag::ENDPOINTS],
         }
     }
 }
@@ -99,31 +98,40 @@ pub mod tag {
     pub const PROOF: u8 = 18;
     /// Hello: the QUIC versions this side takes online, as bits ([`super::quic_versions`]).
     pub const QUIC: u8 = 19;
-    /// QuicOffer, QuicAnswer: candidates, each `technique:u8 length:u8` then `host:port` in ASCII (an IPv6 host in
-    /// brackets), at most [`super::ENDPOINTS_MAX`] of them; none with the NONE flag.
+    /// Iroh: direct addresses, each `technique:u8 length:u8` then `host:port` in ASCII (an IPv6 host in brackets),
+    /// at most [`super::ENDPOINTS_MAX`] of them; none with the NONE flag.
     pub const ENDPOINTS: u8 = 20;
-    /// QuicOffer, QuicAnswer: [`super::quic_flags`].
+    /// Iroh: [`super::quic_flags`].
     pub const QUIC_FLAGS: u8 = 21;
+    /// Iroh: the sender's iroh endpoint id (its iroh public key).
+    pub const ENDPOINT_ID: u8 = 22;
+    /// Iroh: the relay the sender's endpoint is reachable through, as a URL in printable ASCII.
+    pub const RELAY: u8 = 23;
 }
 
 /// The Hello's `QUIC` bits.
 pub mod quic_versions {
-    /// QUIC v1 (RFC 9000) with ALPN `szf/1`.
-    pub const V1: u8 = 1;
+    // 1 was QUIC v1 with our own certificates (never released).
+    /// iroh (QUIC v1 with multipath and NAT traversal) with ALPN `szf/3`.
+    pub const IROH: u8 = 2;
 }
 
-/// QuicOffer's and QuicAnswer's flags.
+/// The Iroh item's flags.
 pub mod quic_flags {
-    /// The sender is a phone: it is the QUIC client when the other side is not (QUIC v1 lets only a client move).
+    /// The sender is a phone: it dials when the other side is not one (its network changes, and the dialling side's
+    /// connection follows it most easily).
     pub const PHONE: u8 = 1;
-    /// New candidates for a live path (the sender's network changed): punch toward them again.
+    /// New addresses for a live connection (the sender's network changed): the friend punches toward them.
     pub const UPDATE: u8 = 2;
-    /// The sender has no QUIC path for this connection (it could not open one, or it failed; ENDPOINTS empty): the
-    /// receiver's data channel of that kind goes on at once.
+    /// The sender has no iroh connection to offer (none can start, or it failed; ENDPOINTS empty): the receiver's
+    /// data channels go on at once.
     pub const NONE: u8 = 4;
 }
 
-/// Candidates one QuicOffer or QuicAnswer carries at most.
+/// The RELAY field's bound.
+pub const RELAY_MAX: usize = 255;
+
+/// Addresses one Iroh item carries at most.
 pub const ENDPOINTS_MAX: usize = 32;
 /// The ENDPOINTS field's bound: [`ENDPOINTS_MAX`] entries of an IPv6 host and port.
 pub const ENDPOINTS_FIELD_MAX: usize = ENDPOINTS_MAX * 50;
@@ -151,7 +159,8 @@ fn field_length(tag: u8) -> Option<(usize, usize)> {
         tag::NAT_STEP | tag::MINOR_MIN | tag::MINOR_MAX => (2, 2),
         tag::TIME => (8, 8),
         tag::TOKEN => (16, 16),
-        tag::FINGERPRINT | tag::NONCE | tag::PROOF => (32, 32),
+        tag::FINGERPRINT | tag::NONCE | tag::PROOF | tag::ENDPOINT_ID => (32, 32),
+        tag::RELAY => (1, RELAY_MAX),
         tag::CERTIFICATE => (96, 96),
         tag::SDP => (1, SDP_MAX),
         tag::CANDIDATE => (1, CANDIDATE_MAX),
@@ -196,6 +205,9 @@ pub fn encode_endpoints(endpoints: &[(u8, String)]) -> Vec<u8> {
 fn text_valid(tag: u8, value: &[u8]) -> bool {
     if tag == tag::ENDPOINTS {
         return endpoints(value).is_some();
+    }
+    if tag == tag::RELAY {
+        return value.iter().all(|b| (0x21..=0x7e).contains(b));
     }
     if tag != tag::SDP && tag != tag::CANDIDATE {
         return true;
@@ -270,25 +282,14 @@ impl Item {
         Self::new(ItemType::End, [(tag::REASON, vec![reason])])
     }
 
-    /// A QuicOffer (`offer`) or QuicAnswer: connection number, kind (direct or relay), this run's QUIC certificate
-    /// fingerprint, candidates as `(technique, "host:port")`, and [`quic_flags`].
-    pub fn quic(
-        offer: bool,
-        connection: u8,
-        kind: u8,
-        fingerprint: &[u8; 32],
-        endpoints: &[(u8, String)],
-        flags: u8,
-    ) -> Self {
-        let mut item = Self::new(
-            if offer { ItemType::QuicOffer } else { ItemType::QuicAnswer },
-            [
-                (tag::CONNECTION, vec![connection]),
-                (tag::KIND, vec![kind]),
-                (tag::FINGERPRINT, fingerprint.to_vec()),
-                (tag::ENDPOINTS, encode_endpoints(endpoints)),
-            ],
-        );
+    /// Where this side's iroh endpoint is: its endpoint id, direct addresses as `(technique, "host:port")`, its
+    /// relay, and [`quic_flags`].
+    pub fn iroh(id: &[u8; 32], endpoints: &[(u8, String)], relay: Option<&str>, flags: u8) -> Self {
+        let mut item =
+            Self::new(ItemType::Iroh, [(tag::ENDPOINT_ID, id.to_vec()), (tag::ENDPOINTS, encode_endpoints(endpoints))]);
+        if let Some(relay) = relay.filter(|r| !r.is_empty() && r.len() <= RELAY_MAX) {
+            item.fields.insert(tag::RELAY, relay.as_bytes().to_vec());
+        }
         if flags != 0 {
             item.fields.insert(tag::QUIC_FLAGS, vec![flags]);
         }

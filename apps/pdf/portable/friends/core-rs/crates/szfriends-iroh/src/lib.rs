@@ -20,6 +20,7 @@ mod config;
 pub mod netsim;
 mod stream;
 
+use std::collections::HashMap;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -37,6 +38,9 @@ pub type EndpointId = [u8; 32];
 
 /// The protocol a connection carries: a Friends session (protocol 3).
 pub const ALPN: &[u8] = b"szf/3";
+/// The first byte a dialler writes on the session's stream, which makes the stream known to its peer at once (a QUIC
+/// stream reaches its peer only with its first bytes, and the side that speaks first in the session may be either).
+const OPENING: u8 = 3;
 /// A connection must finish its handshake and open its stream within this, or it is dropped.
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Handshakes the endpoint runs at once; more are refused at once (the session's admission limits come after).
@@ -280,11 +284,60 @@ pub fn connect(peer: &PeerAddr, timeout: Duration) -> io::Result<QuicStream> {
     shared.handle.block_on(async move {
         let opened = tokio::time::timeout(timeout, async {
             let connection = endpoint.connect(addr, ALPN).await.map_err(other)?;
-            let (send, recv) = connection.open_bi().await.map_err(other)?;
+            let (mut send, recv) = connection.open_bi().await.map_err(other)?;
+            send.write_all(&[OPENING]).await.map_err(other)?;
             Ok::<_, io::Error>(QuicStream::new(handle, connection, send, recv))
         });
         opened.await.unwrap_or_else(|_| Err(io::Error::new(io::ErrorKind::TimedOut, "no iroh connection in time")))
     })
+}
+
+/// What takes a connection from one peer instead of [`OnStream`] (the online side's attempt that expects it): called on
+/// the runtime's thread, so it must return at once.
+pub type Claim = Box<dyn FnMut(QuicStream) + Send>;
+
+static CLAIMS: Mutex<Option<HashMap<EndpointId, Claim>>> = Mutex::new(None);
+
+struct Claims(std::sync::MutexGuard<'static, Option<HashMap<EndpointId, Claim>>>);
+
+impl Claims {
+    fn get_mut(&mut self, id: &EndpointId) -> Option<&mut Claim> {
+        self.0.as_mut().and_then(|claims| claims.get_mut(id))
+    }
+}
+
+fn claims() -> Claims {
+    Claims(CLAIMS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Connections from `peer` go to `claim` from now on (until [`release`]), not to the endpoint's [`OnStream`].
+pub fn claim(peer: EndpointId, claim: Claim) {
+    claims().0.get_or_insert_with(HashMap::new).insert(peer, claim);
+}
+
+/// Connections from `peer` go to the endpoint's [`OnStream`] again.
+pub fn release(peer: &EndpointId) {
+    if let Some(claims) = claims().0.as_mut() {
+        claims.remove(peer);
+    }
+}
+
+/// [`connect`] on a thread of its own: `done` hears the outcome there.
+pub fn dial(peer: &PeerAddr, timeout: Duration, done: Box<dyn FnOnce(io::Result<QuicStream>) + Send>) {
+    let peer = peer.clone();
+    std::thread::spawn(move || done(connect(&peer, timeout)));
+}
+
+/// Dials `peer` once and lets the connection go as soon as it stands (or after `timeout`): the way to the peer opens
+/// (this side's NAT lets its packets in) and iroh learns its addresses, without a session.
+pub fn punch(peer: &PeerAddr, timeout: Duration) {
+    let (Ok(shared), Ok(addr)) = (shared(), endpoint_addr(peer)) else { return };
+    let endpoint = shared.endpoint.clone();
+    shared.handle.spawn(async move {
+        if let Ok(Ok(connection)) = tokio::time::timeout(timeout, endpoint.connect(addr, ALPN)).await {
+            connection.close(iroh::endpoint::VarInt::from_u32(0), b"");
+        }
+    });
 }
 
 async fn accept_loop(endpoint: Endpoint, on_stream: Arc<OnStream>, handle: tokio::runtime::Handle) {
@@ -299,13 +352,22 @@ async fn accept_loop(endpoint: Endpoint, on_stream: Arc<OnStream>, handle: tokio
         tokio::spawn(async move {
             let accepted = tokio::time::timeout(ACCEPT_TIMEOUT, async {
                 let connection: Connection = incoming.accept().ok()?.await.ok()?;
-                let (send, recv) = connection.accept_bi().await.ok()?;
+                let (send, mut recv) = connection.accept_bi().await.ok()?;
+                let mut opening = [0u8; 1];
+                recv.read_exact(&mut opening).await.ok().filter(|_| opening[0] == OPENING)?;
                 Some(QuicStream::new(handle, connection, send, recv))
             });
             let accepted = accepted.await.ok().flatten();
             pending.fetch_sub(1, Ordering::SeqCst);
             if let Some(stream) = accepted {
-                on_stream(stream);
+                let mut claims = claims();
+                match claims.get_mut(&stream.remote_id()) {
+                    Some(claim) => claim(stream),
+                    None => {
+                        drop(claims);
+                        on_stream(stream);
+                    }
+                }
             }
         });
     }

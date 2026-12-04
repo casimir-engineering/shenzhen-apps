@@ -56,7 +56,6 @@ pub const ENV_TEST_NETWORK: &str = "SZFRIENDS_TEST_LOOPBACK";
 pub const ENV_TEST_SERVICE_TYPE: &str = "SZFRIENDS_TEST_SERVICE_TYPE";
 /// A Mac's test home on this Mac's own Bonjour, AWDL and Bluetooth: "lan", "bluetooth" or both. The network only
 /// under a test service type ([`ENV_TEST_SERVICE_TYPE`]), so no real Friends sees the entries.
-#[cfg(target_os = "macos")]
 pub const ENV_TEST_REAL_NEARBY: &str = "SZFRIENDS_TEST_REAL_NEARBY";
 /// With [`ENV_TEST_REAL_NEARBY`] containing "lan" and no test service type: `1` puts the test home on the real service
 /// type, so it meets a phone's test build (which has no test type). Device checks only: it also sees the person's own

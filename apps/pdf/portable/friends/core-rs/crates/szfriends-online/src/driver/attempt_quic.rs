@@ -1,87 +1,79 @@
-//! One attempt's QUIC paths (ADR 0028 § 2, stage 2b), beside its data channels and under the same order.
+//! One attempt's iroh connection (ADR 0028 § 2), beside its data channels and under the same order.
 //!
-//! - Only toward a friend whose Hello said `QUIC`. The offerer opens a direct path once IK message 2 authenticated
-//!   the friend (and again whenever the order opens direct), gathers its candidates on the path's own socket (host,
-//!   the STUN servers' mappings, ports predicted from two mappings) and sends them in a QuicOffer; the answerer opens
-//!   its own on that offer and answers with a QuicAnswer. Then both punch toward the other's candidates, the client
-//!   dials them all and the server waits, each pinning the other's certificate from the signalling.
-//! - The relay, QUIC relay to relay through the TURN server: `attempt_quic_relay.rs`.
-//! - At equal rank a QUIC path wins over a data channel (`attempt_quic_beside.rs`): a data channel's stream waits
-//!   while a QUIC path of its kind may connect, its failure is told to the order only if that path fails too, and it
-//!   closes once a QUIC path carries. The order hears of a QUIC path once it carries the session, and when that ends.
-//! - The client is the phone when exactly one side is one (only a QUIC client moves), the offerer otherwise. After a
-//!   network change a client that carries moves its socket and sends its new candidates (the update flag); the
-//!   server punches toward them. A server whose address went away lets its connection end, and the session resumes.
+//! - Only toward a friend whose Hello said `QUIC` with iroh. The offerer sends where its endpoint is (an Iroh item:
+//!   endpoint id, direct addresses, relay) once IK message 2 authenticated the friend; the answerer replies with its
+//!   own. The endpoint ids come through the authenticated signalling, so a connection from the friend's endpoint id is
+//!   the friend's.
+//! - One connection covers every IP path: iroh tries the direct addresses and the relay together, punches holes
+//!   through the relay, and moves the connection between paths as they come and go.
+//! - The client is the phone when exactly one side is one (its network changes most), the offerer otherwise. The
+//!   server takes the client's connection by its endpoint id (`szfriends_iroh::claim`); when either side has no
+//!   relay, the server also dials once, so its own NAT lets the client's packets in.
+//! - At equal rank iroh wins over a data channel: a data channel's stream waits while the connection may still come,
+//!   its failure is told to the order only if the connection fails too, and the data channels close once iroh
+//!   carries. The order hears of the connection once it carries the session (as the relay's kind when it began on the
+//!   relay, so it hears the move when iroh goes direct), and when it ends.
 
-use std::net::{IpAddr, SocketAddr};
-use std::sync::{mpsc, Arc};
+use std::net::SocketAddr;
 use std::time::Duration;
 
-use szfriends_quic::online::{Control, Events, OnlinePath, PathEvent};
-use szfriends_quic::{Fingerprint, PathKind};
+use szfriends_iroh::{PeerAddr, QuicStream, Via};
 
 use super::attempt::Attempt;
 use super::{Ctx, Input, Output};
-use crate::quic::worker::{self, Command, Message, WorkerEvent};
 use crate::quic::QuicInput;
-use crate::signal::items::{self, quic_flags, quic_versions, tag, Item, ItemType};
+use crate::signal::items::{self, quic_flags, quic_versions, tag, Item};
 use crate::transport::candidate::{classify_address, AddressClass};
 use crate::transport::{log_line, ChannelStream, Kind, Role, Route, Technique};
 
-#[path = "attempt_quic_beside.rs"]
-mod beside;
-#[path = "attempt_quic_relay.rs"]
-mod relay;
-
-/// How long a direct path's client dials (and its server waits), and a relayed one's.
+/// How long a client dials (and its server waits).
 const CONNECT_WITHIN: Duration = Duration::from_secs(12);
-const RELAY_WITHIN: Duration = Duration::from_secs(10);
-/// How long a data channel's stream waits for a QUIC path of its kind.
+/// How long a server's own dial toward its client lasts (it only opens the way).
+const PUNCH_WITHIN: Duration = Duration::from_secs(5);
+/// How long a data channel's stream waits for the iroh connection.
 const HOLD: f64 = 4.0;
-/// A path that has not started dialling or serving within this (no answer, no allocation, no channel) fails.
+/// A connection whose friend has not said where it is within this fails.
 const START_WITHIN: f64 = 15.0;
-/// A server punches toward a moved client's new candidates this long.
-const UPDATE_PUNCH: Duration = Duration::from_secs(5);
-/// Ports predicted past the second mapping when two STUN servers saw different ones.
-const PREDICTED: i32 = 3;
+/// How often the path a connection that carries takes is read again.
+const WATCH_EVERY: f64 = 1.0;
 
 #[derive(Debug, Default)]
 pub(super) struct QuicState {
-    paths: Vec<QuicPath>,
+    connection: Option<IrohConnection>,
     held: Option<Held>,
-    /// The friend's relayed address (and certificate and flags) that came before our own relay path.
-    peer_relay: Option<(Fingerprint, u8, SocketAddr)>,
-    /// Offerer: the first direct path opened (once the friend's Hello said QUIC).
+    /// Offerer: the first Iroh item went (once the friend's Hello said iroh).
     started: bool,
-    /// The last path of this kind (direct, relay) failed and none is pending: data channels go on without waiting.
-    given_up: [bool; 2],
-    /// A data channel of this kind failed while a QUIC path of its kind was pending: the order hears of it only if
-    /// that path fails too.
+    /// The connection failed and none is pending: data channels go on without waiting.
+    given_up: bool,
+    /// A data channel of this kind (direct, relay) failed while the connection was pending: the order hears of it
+    /// only if the connection fails too.
     deferred: [bool; 2],
 }
 
-#[derive(Debug)]
-struct QuicPath {
+struct IrohConnection {
     id: u64,
-    number: u8,
-    kind: Kind,
-    path: Arc<OnlinePath>,
-    inbox: worker::Inbox,
-    client: bool,
-    remote: Vec<(Technique, SocketAddr)>,
-    remote_fingerprint: Option<Fingerprint>,
+    remote: Option<PeerAddr>,
     remote_phone: bool,
-    /// Our candidates (or relayed address) went to the friend.
-    sent: bool,
+    client: bool,
     /// Dialling or serving.
     started: bool,
-    /// The next gathering is a moved client's: its candidates go with the update flag.
-    update: bool,
-    relayed: Option<SocketAddr>,
-    bound: bool,
-    carries: bool,
-    /// When a path that has not started fails.
+    /// Its kind and route for the order, once it carries the session.
+    carries: Option<(Kind, Route)>,
+    /// When it fails, before it carries; when its path is read again, after.
     deadline: f64,
+    closer: Option<Box<dyn Fn() + Send + Sync>>,
+    watcher: Option<Box<dyn Fn() -> Option<Via> + Send + Sync>>,
+}
+
+impl std::fmt::Debug for IrohConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IrohConnection")
+            .field("id", &self.id)
+            .field("client", &self.client)
+            .field("started", &self.started)
+            .field("carries", &self.carries)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -97,375 +89,293 @@ fn slot(kind: Kind) -> usize {
     usize::from(kind == Kind::Relay)
 }
 
-fn name(kind: Kind) -> &'static str {
-    ["direct", "relay"][slot(kind)]
+/// The order's kind and route for a path: the relay's, or a direct one by the friend's address.
+fn route_of(via: Option<Via>) -> (Kind, Route) {
+    match via {
+        Some(Via::Relay) => (Kind::Relay, Route { technique: Technique::Relay, ipv6: false }),
+        Some(Via::Direct(address)) => {
+            let technique = match classify_address(address.ip()) {
+                AddressClass::Loopback | AddressClass::Private => Technique::HostPrivate,
+                AddressClass::GlobalIpv6 => Technique::HostIpv6,
+                AddressClass::PublicIpv4 => Technique::ServerReflexive,
+                AddressClass::Unusable => Technique::PeerReflexive,
+            };
+            (Kind::Direct, Route { technique, ipv6: address.is_ipv6() })
+        }
+        None => (Kind::Direct, Route::NONE),
+    }
 }
 
 impl Attempt {
+    fn iroh_on(ctx: &Ctx<'_>) -> bool {
+        ctx.context.quic.enabled && szfriends_iroh::running()
+    }
+
     /// The Hello's `QUIC` for this side.
     pub(super) fn quic_version(&self, ctx: &Ctx<'_>) -> u8 {
-        if ctx.context.quic.enabled {
-            quic_versions::V1
+        if Self::iroh_on(ctx) {
+            quic_versions::IROH
         } else {
             0
         }
     }
 
     pub(super) fn quic_peer(&self, ctx: &Ctx<'_>) -> bool {
-        ctx.context.quic.enabled && self.session.as_ref().is_some_and(|s| s.remote_quic & quic_versions::V1 != 0)
+        Self::iroh_on(ctx) && self.session.as_ref().is_some_and(|s| s.remote_quic & quic_versions::IROH != 0)
     }
 
-    /// After every input: the offerer's first direct path, once the friend's Hello said QUIC.
+    /// Whether the iroh connection carries the session (the order's data channels need not open then).
+    pub(super) fn quic_carries(&self) -> bool {
+        self.quic.connection.as_ref().is_some_and(|c| c.carries.is_some())
+    }
+
+    /// After every input: the offerer's first Iroh item, once the friend's Hello said iroh.
     pub(super) fn quic_poll(&mut self, ctx: &mut Ctx<'_>) {
         if self.ended || self.quic.started || self.role != Role::Offerer || !self.answered || !self.quic_peer(ctx) {
             return;
         }
         self.quic.started = true;
-        let opened = !ctx.context.direct_paths_blocked()
-            && self.order.direct_trying()
-            && self.take_number().is_some_and(|number| self.quic_open(ctx, Kind::Direct, number));
-        if !opened {
-            // The friend's direct data channel need not wait for a path that will not come.
-            self.quic_send_none(ctx, Kind::Direct, 0);
-        }
+        self.quic_offer(ctx);
     }
 
-    /// The order opens direct again (a retry, a network change): a new direct path beside the data channel.
+    /// The order tries direct again (a retry, a network change): a new connection, when none is pending or carries.
     pub(super) fn quic_open_direct(&mut self, ctx: &mut Ctx<'_>) {
-        if self.role != Role::Offerer || !self.quic.started || ctx.context.direct_paths_blocked() {
+        if self.role != Role::Offerer || !self.quic.started || self.quic.connection.is_some() {
             return;
         }
-        if self.quic.paths.iter().any(|p| p.kind == Kind::Direct && p.carries) {
-            return;
-        }
-        self.quic_close(Kind::Direct);
-        if let Some(number) = self.take_number() {
-            self.quic_open(ctx, Kind::Direct, number);
-        }
+        self.quic_offer(ctx);
     }
 
-    /// The order closes a kind: a direct path that does not carry, any relay path.
+    /// A new connection, and where this side's endpoint is to the friend; `NONE` when it cannot have one.
+    fn quic_offer(&mut self, ctx: &mut Ctx<'_>) {
+        let Some(id) = szfriends_iroh::local_id() else { return self.quic_send_none(ctx) };
+        let endpoints = self.quic_local_addresses(ctx);
+        let relay = szfriends_iroh::home_relay();
+        if endpoints.is_empty() && relay.is_none() {
+            return self.quic_send_none(ctx);
+        }
+        let connection_id = ctx.context.next_connection_id();
+        ctx.context.connections.insert(connection_id, (self.id, 0));
+        self.quic.given_up = false;
+        self.quic.connection = Some(IrohConnection {
+            id: connection_id,
+            remote: None,
+            remote_phone: false,
+            client: false,
+            started: false,
+            carries: None,
+            deadline: ctx.context.now() + START_WITHIN,
+            closer: None,
+            watcher: None,
+        });
+        let flags = if ctx.context.quic.phone { quic_flags::PHONE } else { 0 };
+        self.send_items(vec![Item::iroh(&id, &endpoints, relay.as_deref(), flags)]);
+        log_line(&format!(
+            "online: attempt {} offers an iroh connection, {} address(es){}",
+            self.id,
+            endpoints.len(),
+            if relay.is_some() { " and a relay" } else { "" }
+        ));
+    }
+
+    /// This side's direct addresses for the friend: loopback only in tests, none while direct paths are blocked.
+    fn quic_local_addresses(&self, ctx: &Ctx<'_>) -> Vec<(u8, String)> {
+        if ctx.context.direct_paths_blocked() {
+            return Vec::new();
+        }
+        let usable = |address: &SocketAddr| match classify_address(address.ip()) {
+            AddressClass::Loopback => ctx.context.loopback_only,
+            AddressClass::Unusable => false,
+            _ => !ctx.context.loopback_only && address.port() != 0,
+        };
+        let mut out: Vec<(u8, String)> = Vec::new();
+        for address in szfriends_iroh::direct_addresses().iter().filter(|a| usable(a)) {
+            let (_, route) = route_of(Some(Via::Direct(*address)));
+            let text = address.to_string();
+            if !out.iter().any(|(_, t)| *t == text) {
+                out.push((route.technique as u8, text));
+            }
+        }
+        out
+    }
+
+    /// The order closes a kind: an iroh connection that carries on the relay goes with it (one pending stays, as it
+    /// may still come on either).
     pub(super) fn quic_close(&mut self, kind: Kind) {
-        while let Some(index) =
-            self.quic.paths.iter().position(|p| p.kind == kind && (kind == Kind::Relay || !p.carries))
-        {
-            self.quic_remove(index);
+        let carries_relay = self.quic.connection.as_ref().and_then(|c| c.carries).is_some_and(|(k, _)| k == Kind::Relay);
+        if kind == Kind::Relay && carries_relay {
+            if let Some(close) = self.quic.connection.as_ref().and_then(|c| c.closer.as_ref()) {
+                close();
+            }
         }
     }
 
     pub(super) fn quic_close_all(&mut self) {
-        while !self.quic.paths.is_empty() {
-            self.quic_remove(0);
-        }
+        self.quic_remove();
         if let Some(held) = self.quic.held.take() {
             held.stream.writer.close();
         }
     }
 
-    fn quic_remove(&mut self, index: usize) {
-        let path = self.quic.paths.remove(index);
-        let _ = path.inbox.send(Message::Command(Command::Stop));
-        path.path.close();
-    }
-
-    pub(super) fn quic_open(&mut self, ctx: &mut Ctx<'_>, kind: Kind, number: u8) -> bool {
-        let id = ctx.context.next_connection_id();
-        let (inbox, receiver) = mpsc::channel::<Message>();
-        let datagrams = inbox.clone();
-        let control: Control = Arc::new(move |from, bytes: &[u8]| {
-            let _ = datagrams.send(Message::Datagram(from, bytes.to_vec()));
-        });
-        let sink = ctx.context.inbox.clone();
-        let events: Events = Arc::new(move |event| sink(Input::Quic(id, QuicInput::Path(event))));
-        let path_kind = if kind == Kind::Relay { PathKind::Relay } else { PathKind::Internet };
-        let any4 = SocketAddr::from(([0, 0, 0, 0], 0));
-        let bind = if ctx.context.loopback_only {
-            SocketAddr::from(([127, 0, 0, 1], 0))
-        } else {
-            "[::]:0".parse().unwrap_or(any4)
-        };
-        let opened = OnlinePath::open(path_kind, bind, control.clone(), events.clone())
-            .or_else(|_| OnlinePath::open(path_kind, any4, control, events));
-        let Ok(path) = opened else {
-            log_line(&format!("online: attempt {} could not open a QUIC {} path", self.id, name(kind)));
-            return false;
-        };
-        let path = Arc::new(path);
-        let around = path.around().map(|i| format!(", around this side's VPN on interface {i}"));
-        let sink = ctx.context.inbox.clone();
-        worker::spawn(path.clone(), receiver, Box::new(move |event| sink(Input::Quic(id, QuicInput::Worker(event)))));
-        ctx.context.connections.insert(id, (self.id, number));
-        self.quic.given_up[slot(kind)] = false;
-        self.quic.paths.push(QuicPath {
-            id,
-            number,
-            kind,
-            path,
-            inbox,
-            client: false,
-            remote: Vec::new(),
-            remote_fingerprint: None,
-            remote_phone: false,
-            sent: false,
-            started: false,
-            update: false,
-            relayed: None,
-            bound: false,
-            carries: false,
-            deadline: ctx.context.now() + START_WITHIN,
-        });
-        if kind == Kind::Direct {
-            let servers = [ctx.context.stun_primary, ctx.context.stun_secondary].into_iter().flatten().collect();
-            self.quic_command(id, Command::Gather(servers));
+    fn quic_remove(&mut self) {
+        let Some(connection) = self.quic.connection.take() else { return };
+        if let Some(remote) = &connection.remote {
+            szfriends_iroh::release(&remote.id);
         }
-        log_line(&format!(
-            "online: attempt {} opens a QUIC {} path{}",
-            self.id,
-            name(kind),
-            around.unwrap_or_default()
-        ));
-        true
-    }
-
-    pub(super) fn quic_command(&self, id: u64, command: Command) {
-        if let Some(path) = self.quic.paths.iter().find(|p| p.id == id) {
-            let _ = path.inbox.send(Message::Command(command));
+        if let Some(close) = &connection.closer {
+            close();
         }
-    }
-
-    fn quic_index(&self, id: u64) -> Option<usize> {
-        self.quic.paths.iter().position(|p| p.id == id)
-    }
-
-    fn quic_send(&mut self, ctx: &Ctx<'_>, index: usize, endpoints: Vec<(u8, String)>) {
-        let Ok(fingerprint) = szfriends_quic::local_fingerprint() else { return };
-        let path = &mut self.quic.paths[index];
-        let flags = if ctx.context.quic.phone { quic_flags::PHONE } else { 0 }
-            | if path.update { quic_flags::UPDATE } else { 0 };
-        let item =
-            Item::quic(self.role == Role::Offerer, path.number, path.kind as u8, &fingerprint, &endpoints, flags);
-        path.sent = true;
-        path.update = false;
-        self.send_items(vec![item]);
     }
 
     // --- What the friend sends ----------------------------------------------------------------------------------
 
-    /// A QuicOffer or QuicAnswer from the friend (authenticated: it came through the signalling session).
+    /// An Iroh item from the friend (authenticated: it came through the signalling session).
     pub(super) fn quic_item(&mut self, ctx: &mut Ctx<'_>, item: &Item) {
-        let offer = item.kind == ItemType::QuicOffer;
-        // An offer is the offerer's to send, an answer the answerer's; QUIC only where both sides take it.
-        if !self.quic_peer(ctx) || offer != (self.role == Role::Answerer) {
+        if !self.quic_peer(ctx) {
             return;
         }
-        let Some(kind) = Kind::from_byte(item.byte(tag::KIND)).filter(|k| *k != Kind::ProbeHandover) else { return };
-        let Some(fingerprint) = item.data(tag::FINGERPRINT).and_then(|f| Fingerprint::try_from(f).ok()) else { return };
-        let (flags, number) = (item.byte(tag::QUIC_FLAGS), item.byte(tag::CONNECTION));
+        let Some(id) = item.data(tag::ENDPOINT_ID).and_then(|d| <[u8; 32]>::try_from(d).ok()) else { return };
+        let flags = item.byte(tag::QUIC_FLAGS);
         if flags & quic_flags::NONE != 0 {
-            return self.quic_friend_has_none(ctx, kind, number);
+            return self.quic_friend_has_none(ctx);
         }
-        let remote = self.quic_remote(ctx, item, kind);
-        if kind == Kind::Direct && ctx.context.direct_paths_blocked() {
-            return self.quic_send_none(ctx, kind, number);
-        }
+        let direct = if ctx.context.direct_paths_blocked() { Vec::new() } else { self.quic_remote(ctx, item) };
+        let relay = item.text(tag::RELAY).map(str::to_owned);
+        let peer = PeerAddr { id, direct, relay };
         if flags & quic_flags::UPDATE != 0 {
-            self.quic_update(remote);
+            return self.quic_update(peer);
+        }
+        if self.quic.connection.as_ref().is_some_and(|c| c.carries.is_some()) {
             return;
         }
-        if kind == Kind::Relay {
-            if let Some(&(_, relayed)) = remote.first() {
-                self.quic_peer_relay(fingerprint, flags, relayed);
-            }
-            return;
+        if self.role == Role::Answerer {
+            // The friend's new connection: one of ours that did not carry gives way to it.
+            self.quic_remove();
+            self.quic_offer(ctx);
         }
-        let index = if offer {
-            // The answerer's path for this offer; one that did not carry gives way to it.
-            self.quic_close(Kind::Direct);
-            if !self.quic_open(ctx, Kind::Direct, number) {
-                return self.quic_send_none(ctx, kind, number);
-            }
-            self.quic.paths.len() - 1
-        } else {
-            match self.quic.paths.iter().position(|p| p.kind == Kind::Direct && p.number == number && !p.started) {
-                Some(index) => index,
-                None => return,
-            }
-        };
-        let path = &mut self.quic.paths[index];
-        path.remote = remote;
-        path.remote_fingerprint = Some(fingerprint);
-        path.remote_phone = flags & quic_flags::PHONE != 0;
-        self.quic_start(ctx, index);
+        let Some(connection) = self.quic.connection.as_mut().filter(|c| !c.started) else { return };
+        connection.remote = Some(peer);
+        connection.remote_phone = flags & quic_flags::PHONE != 0;
+        self.quic_start(ctx);
     }
 
-    /// The candidates of `item` this side may reach: loopback only in tests, never an unusable address.
-    fn quic_remote(&self, ctx: &Ctx<'_>, item: &Item, kind: Kind) -> Vec<(Technique, SocketAddr)> {
+    /// The addresses of `item` this side may reach: loopback only in tests, never an unusable address.
+    fn quic_remote(&self, ctx: &Ctx<'_>, item: &Item) -> Vec<SocketAddr> {
         let Some(entries) = item.data(tag::ENDPOINTS).and_then(items::endpoints) else { return Vec::new() };
-        let mut out: Vec<(Technique, SocketAddr)> = Vec::new();
-        for (technique, text) in entries {
+        let mut out: Vec<SocketAddr> = Vec::new();
+        for (_, text) in entries {
             let Ok(address) = text.parse::<SocketAddr>() else { continue };
             let allowed = match classify_address(address.ip()) {
                 AddressClass::Loopback => ctx.context.loopback_only,
                 AddressClass::Unusable => false,
                 _ => address.port() != 0,
             };
-            let technique = Technique::from_byte(technique).unwrap_or(Technique::None);
-            if allowed
-                && (kind == Kind::Relay) == (technique == Technique::Relay)
-                && !out.iter().any(|(_, a)| *a == address)
-            {
-                out.push((technique, address));
+            if allowed && !out.contains(&address) {
+                out.push(address);
             }
         }
         out
     }
 
-    /// The friend moved: a server punches toward where its client is now (the client's next datagram from there
-    /// moves the connection); a client whose server moved lets its connection end.
-    fn quic_update(&mut self, remote: Vec<(Technique, SocketAddr)>) {
-        let Some(path) = self.quic.paths.iter_mut().find(|p| p.kind == Kind::Direct && p.carries && !p.client) else {
+    /// The friend moved: a dial toward where it is now opens the way there, and iroh's paths learn the addresses.
+    fn quic_update(&mut self, peer: PeerAddr) {
+        if !self.quic_carries() {
             return;
-        };
-        let targets = remote.iter().map(|(_, a)| *a).collect();
-        path.remote = remote;
-        let _ = path.inbox.send(Message::Command(Command::Punch(targets, UPDATE_PUNCH)));
-        log_line(&format!("online: attempt {} punches toward its friend's new QUIC candidates", self.id));
+        }
+        szfriends_iroh::punch(&peer, PUNCH_WITHIN);
+        log_line(&format!("online: attempt {} punches toward its friend's new addresses", self.id));
     }
 
-    // --- What a path reports --------------------------------------------------------------------------------------
-
-    pub(super) fn quic_input(&mut self, ctx: &mut Ctx<'_>, id: u64, input: QuicInput) {
-        let Some(index) = self.quic_index(id).filter(|_| !self.ended) else { return };
-        match input {
-            QuicInput::Worker(WorkerEvent::Gathered(mapped)) => self.quic_gathered(ctx, index, mapped),
-            QuicInput::Worker(WorkerEvent::Allocated(Some((relayed, _)))) => {
-                let path = &mut self.quic.paths[index];
-                path.relayed = Some(relayed);
-                if let Some(&(_, peer)) = path.remote.first() {
-                    let _ = path.inbox.send(Message::Command(Command::Bind(peer)));
-                }
-                let endpoint = (Technique::Relay as u8, relayed.to_string());
-                self.quic_send(ctx, index, vec![endpoint]);
-            }
-            QuicInput::Worker(WorkerEvent::Bound(true)) => {
-                self.quic.paths[index].bound = true;
-                self.quic_start(ctx, index);
-            }
-            QuicInput::Worker(WorkerEvent::Allocated(None) | WorkerEvent::Bound(false))
-            | QuicInput::Path(PathEvent::Failed) => self.quic_failed(ctx, index),
-            QuicInput::Path(PathEvent::Stream(stream)) => self.quic_stream(ctx, index, stream),
-            QuicInput::Path(PathEvent::Closed) => self.quic_closed(ctx, index),
-            QuicInput::Path(PathEvent::PeerMoved) => {
-                log_line(&format!("online: attempt {}: the friend moved and its QUIC connection followed", self.id));
-            }
-        }
-    }
-
-    /// This side's candidates: its host addresses, the STUN servers' mappings, and ports predicted from two of them.
-    fn quic_gathered(&mut self, ctx: &mut Ctx<'_>, index: usize, mapped: Vec<SocketAddr>) {
-        let Ok(local) = self.quic.paths[index].path.local_address() else { return self.quic_failed(ctx, index) };
-        let mut endpoints: Vec<(Technique, SocketAddr)> = Vec::new();
-        let hosts: Vec<IpAddr> = if ctx.context.loopback_only {
-            vec![IpAddr::from([127, 0, 0, 1])]
-        } else {
-            szfriends_quic::online::host_addresses(self.quic.paths[index].path.around(), local.is_ipv6())
-        };
-        for ip in hosts {
-            let technique = if ip.is_ipv6() { Technique::HostIpv6 } else { Technique::HostPrivate };
-            endpoints.push((technique, SocketAddr::new(ip, local.port())));
-        }
-        for address in &mapped {
-            endpoints.push((Technique::ServerReflexive, *address));
-        }
-        if let [first, second] = mapped.as_slice() {
-            let step = i32::from(second.port()) - i32::from(first.port());
-            if first.ip() == second.ip() && step != 0 && step.abs() < 64 {
-                for k in 1..=PREDICTED {
-                    if let Ok(port) = u16::try_from(i32::from(second.port()) + step * k) {
-                        endpoints.push((Technique::PredictedPort, SocketAddr::new(second.ip(), port)));
-                    }
-                }
-            }
-        }
-        let mut sent: Vec<(u8, String)> = Vec::new();
-        for (technique, address) in endpoints {
-            let text = address.to_string();
-            if !sent.iter().any(|(_, t)| *t == text) {
-                self.order.note_technique_tried(technique);
-                sent.push((technique as u8, text));
-            }
-        }
-        let started = self.quic.paths[index].started;
-        self.quic_send(ctx, index, sent);
-        if !started {
-            self.quic_start(ctx, index);
-        }
-    }
-
-    /// Dial or serve, once both sides' candidates (or the relay's channel) and the friend's certificate are known.
-    fn quic_start(&mut self, ctx: &mut Ctx<'_>, index: usize) {
-        let role = self.role;
-        let path = &mut self.quic.paths[index];
-        let relay = path.kind == Kind::Relay;
-        let ready = path.sent && !path.remote.is_empty() && (!relay || path.bound);
-        let Some(fingerprint) = path.remote_fingerprint.filter(|_| ready && !path.started) else { return };
-        path.client = match (ctx.context.quic.phone, path.remote_phone) {
+    /// Dial or serve, once both sides know where the other is.
+    fn quic_start(&mut self, ctx: &mut Ctx<'_>) {
+        let (phone, role, now) = (ctx.context.quic.phone, self.role, ctx.context.now());
+        let sink = ctx.context.inbox.clone();
+        let Some(connection) = self.quic.connection.as_mut() else { return };
+        let Some(remote) = connection.remote.clone().filter(|_| !connection.started) else { return };
+        connection.client = match (phone, connection.remote_phone) {
             (true, false) => true,
             (false, true) => false,
             _ => role == Role::Offerer,
         };
-        path.started = true;
-        path.deadline = f64::INFINITY;
-        let targets: Vec<SocketAddr> = path.remote.iter().map(|(_, a)| *a).collect();
-        let within = if relay { RELAY_WITHIN } else { CONNECT_WITHIN };
-        if !relay {
-            let _ = path.inbox.send(Message::Command(Command::Punch(targets.clone(), within)));
-        }
-        let started = if path.client {
-            path.path.dial(&targets, fingerprint, within)
+        connection.started = true;
+        connection.deadline = now + CONNECT_WITHIN.as_secs_f64() + 1.0;
+        let id = connection.id;
+        if connection.client {
+            szfriends_iroh::dial(
+                &remote,
+                CONNECT_WITHIN,
+                Box::new(move |result| sink(Input::Quic(id, QuicInput::Connected(result)))),
+            );
         } else {
-            path.path.serve(fingerprint, within)
-        };
+            szfriends_iroh::claim(remote.id, Box::new(move |stream| sink(Input::Quic(id, QuicInput::Incoming(stream)))));
+            if remote.relay.is_none() || szfriends_iroh::home_relay().is_none() {
+                szfriends_iroh::punch(&remote, PUNCH_WITHIN);
+            }
+        }
         log_line(&format!(
-            "online: attempt {} QUIC {} path {}s, {} candidate(s)",
+            "online: attempt {} iroh connection {}s, {} address(es){}",
             self.id,
-            name(path.kind),
-            if path.client { "dial" } else { "serve" },
-            targets.len()
+            if connection.client { "dial" } else { "serve" },
+            remote.direct.len(),
+            if remote.relay.is_some() { " and a relay" } else { "" }
         ));
-        if started.is_err() {
-            self.quic_failed(ctx, index);
+    }
+
+    // --- What the connection reports -------------------------------------------------------------------------------
+
+    pub(super) fn quic_input(&mut self, ctx: &mut Ctx<'_>, id: u64, input: QuicInput) {
+        let current = self.quic.connection.as_ref().is_some_and(|c| c.id == id);
+        match input {
+            QuicInput::Connected(Ok(stream)) | QuicInput::Incoming(stream) if current && !self.ended => {
+                self.quic_stream(ctx, stream);
+            }
+            QuicInput::Connected(Err(error)) if current && !self.ended => {
+                log_line(&format!("online: attempt {}: no iroh connection ({error})", self.id));
+                self.quic_failed(ctx);
+            }
+            QuicInput::Closed if current && !self.ended => self.quic_closed(ctx),
+            _ => {}
         }
     }
 
-    /// The session's stream on a QUIC path: it carries, unless a data channel of its kind already does.
-    fn quic_stream(&mut self, ctx: &mut Ctx<'_>, index: usize, stream: szfriends_quic::QuicStream) {
-        let kind = self.quic.paths[index].kind;
-        let current = if kind == Kind::Relay { self.relay } else { self.direct };
-        if current.and_then(|n| self.slots.get(&n)).is_some_and(|s| s.open_streams > 0) {
-            log_line(&format!("online: attempt {}: a data channel carries already; its QUIC path goes", self.id));
+    /// The session's stream: it carries, unless a data channel already does.
+    fn quic_stream(&mut self, ctx: &mut Ctx<'_>, stream: QuicStream) {
+        let Some(connection) = self.quic.connection.as_mut() else { return };
+        if let Some(remote) = &connection.remote {
+            szfriends_iroh::release(&remote.id);
+        }
+        let carrying = [self.direct, self.relay].into_iter().flatten().any(|n| {
+            self.slots.get(&n).is_some_and(|s| s.open_streams > 0)
+        });
+        if carrying {
+            log_line(&format!("online: attempt {}: a data channel carries already; iroh's connection goes", self.id));
             drop(stream);
-            self.quic_remove(index);
+            self.quic_remove();
+            self.quic.given_up = true;
             return;
         }
-        let route = self.quic_route(index);
-        if self.quic.paths[index].path.around().is_some() {
-            szfriends_quic::online::note_around(true);
-        }
-        self.quic.paths[index].carries = true;
-        self.quic.deferred[slot(kind)] = false;
-        if let Some(held) = self.quic.held.take_if(|h| h.kind == kind) {
+        let (kind, route) = route_of(stream.via());
+        let sink = ctx.context.inbox.clone();
+        let id = connection.id;
+        stream.when_closed(move || sink(Input::Quic(id, QuicInput::Closed)));
+        connection.closer = Some(Box::new(stream.closer()));
+        connection.watcher = Some(Box::new(stream.watcher()));
+        connection.carries = Some((kind, route));
+        connection.deadline = ctx.context.now() + WATCH_EVERY;
+        self.quic.deferred = [false; 2];
+        if let Some(held) = self.quic.held.take() {
             held.stream.writer.close();
         }
-        // The data channel of this kind is no longer needed: forgotten first, so its end reports nothing.
-        self.close_slot(current);
+        // The data channels are no longer needed: forgotten first, so their ends report nothing.
+        self.close_slot(self.direct);
+        self.close_slot(self.relay);
         self.connected = true;
         let initiator = self.role == Role::Offerer;
         ctx.out.push(Output::QuicStream { attempt: self.id, friend: self.peer(), stream, route, initiator });
         log_line(&format!(
-            "online: attempt {} carries the session over QUIC on a {} path (technique {})",
+            "online: attempt {} carries the session over iroh ({}, technique {})",
             self.id,
-            name(kind),
+            if kind == Kind::Relay { "relay" } else { "direct" },
             route.technique as u8
         ));
         let (now, random) = (ctx.context.now(), ctx.context.random());
@@ -473,23 +383,139 @@ impl Attempt {
         self.perform(ctx, actions);
     }
 
-    fn quic_route(&self, index: usize) -> Route {
-        let path = &self.quic.paths[index];
-        if path.kind == Kind::Relay {
-            return Route { technique: Technique::Relay, ipv6: false };
-        }
-        let Some((remote, _)) = path.path.connection_addresses() else { return Route::NONE };
-        let technique = path.remote.iter().find(|(_, a)| *a == remote).map_or(Technique::PeerReflexive, |(t, _)| *t);
-        Route { technique, ipv6: remote.is_ipv6() }
-    }
-
-    fn quic_closed(&mut self, ctx: &mut Ctx<'_>, index: usize) {
-        let (kind, carried) = (self.quic.paths[index].kind, self.quic.paths[index].carries);
-        log_line(&format!("online: attempt {}: its QUIC {} connection ended", self.id, name(kind)));
-        self.quic_remove(index);
-        if carried {
+    fn quic_closed(&mut self, ctx: &mut Ctx<'_>) {
+        let carried = self.quic.connection.as_ref().and_then(|c| c.carries);
+        log_line(&format!("online: attempt {}: its iroh connection ended", self.id));
+        self.quic_remove();
+        self.quic.given_up = true;
+        if let Some((kind, _)) = carried {
             let actions = self.order.stream_closed(kind);
             self.perform(ctx, actions);
         }
+    }
+
+    /// The connection did not come (its time ran out, the dial failed): the friend hears this side has none.
+    fn quic_failed(&mut self, ctx: &mut Ctx<'_>) {
+        log_line(&format!("online: attempt {}: its iroh connection did not connect", self.id));
+        self.quic_remove();
+        self.quic_send_none(ctx);
+    }
+
+    /// Tells the friend this side has no iroh connection to offer; this side's data channels go on at once.
+    fn quic_send_none(&mut self, ctx: &mut Ctx<'_>) {
+        let id = szfriends_iroh::local_id().unwrap_or([0; 32]);
+        self.send_items(vec![Item::iroh(&id, &[], None, quic_flags::NONE)]);
+        self.quic_give_up(ctx);
+    }
+
+    /// The friend has no iroh connection to offer: ours goes, and data channels go on.
+    fn quic_friend_has_none(&mut self, ctx: &mut Ctx<'_>) {
+        if self.quic_carries() {
+            return;
+        }
+        log_line(&format!("online: attempt {}: the friend has no iroh connection", self.id));
+        self.quic_remove();
+        self.quic_give_up(ctx);
+    }
+
+    /// No iroh connection will carry: a data channel held for one goes on, and a data channel's failure held back
+    /// reaches the order.
+    fn quic_give_up(&mut self, ctx: &mut Ctx<'_>) {
+        self.quic.given_up = true;
+        self.quic_release(ctx);
+        for kind in [Kind::Direct, Kind::Relay] {
+            if std::mem::take(&mut self.quic.deferred[slot(kind)]) && !self.ended {
+                let (now, random) = (ctx.context.now(), ctx.context.random());
+                let actions = self.order.connection_failed(kind, now, random);
+                self.perform(ctx, actions);
+            }
+        }
+    }
+
+    // --- Beside the data channels --------------------------------------------------------------------------------
+
+    /// A data channel's stream: on to the session now, or `None` while the iroh connection may still carry (it waits,
+    /// at most [`HOLD`]) or when it carries already (it closes).
+    pub(super) fn quic_stream_ready(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        number: u8,
+        kind: Kind,
+        stream: ChannelStream,
+        route: Route,
+    ) -> Option<(ChannelStream, Route)> {
+        if self.quic_carries() {
+            self.close_slot(Some(number));
+            stream.writer.close();
+            return None;
+        }
+        let waits = self.quic_peer(ctx) && !self.quic.given_up && kind != Kind::ProbeHandover;
+        if !waits || self.quic.held.is_some() {
+            return Some((stream, route));
+        }
+        let until = ctx.context.now() + HOLD;
+        self.quic.held = Some(Held { number, kind, stream, route, until });
+        None
+    }
+
+    fn quic_release(&mut self, ctx: &mut Ctx<'_>) {
+        let Some(held) = self.quic.held.take() else { return };
+        let current = [self.direct, self.relay].contains(&Some(held.number));
+        if current && !self.ended {
+            self.deliver_stream(ctx, held.number, held.kind, held.stream, held.route);
+        } else {
+            held.stream.writer.close();
+        }
+    }
+
+    /// A data channel of `kind` failed while the iroh connection may still come (the friend closes its data channels
+    /// once iroh carries on its side, a moment before ours does): `true` when the order hears of it later.
+    pub(super) fn quic_defers_failure(&mut self, kind: Kind) -> bool {
+        let pending = self.quic.connection.as_ref().is_some_and(|c| c.carries.is_none());
+        if pending {
+            self.quic.deferred[slot(kind)] = true;
+        }
+        pending
+    }
+
+    pub(super) fn quic_deadline(&self) -> f64 {
+        let connection = self.quic.connection.as_ref().map_or(f64::INFINITY, |c| c.deadline);
+        self.quic.held.as_ref().map_or(connection, |h| h.until.min(connection))
+    }
+
+    pub(super) fn quic_timers(&mut self, ctx: &mut Ctx<'_>) {
+        let now = ctx.context.now();
+        if self.quic.held.as_ref().is_some_and(|h| h.until <= now) {
+            self.quic_release(ctx);
+        }
+        let Some(connection) = self.quic.connection.as_mut().filter(|c| c.deadline <= now) else { return };
+        let Some((kind, route)) = connection.carries else { return self.quic_failed(ctx) };
+        connection.deadline = now + WATCH_EVERY;
+        let moved = connection.watcher.as_ref().map(|watch| route_of(watch()).1).filter(|r| *r != route);
+        if let Some(moved) = moved.filter(|r| r.technique != Technique::None) {
+            connection.carries = Some((kind, moved));
+            log_line(&format!(
+                "online: attempt {}: iroh's connection moved (technique {})",
+                self.id,
+                moved.technique as u8
+            ));
+            let random = ctx.context.random();
+            let actions = self.order.route_changed(kind, moved, now, random);
+            self.perform(ctx, actions);
+        }
+    }
+
+    /// The network changed: iroh moves its connection itself; the friend hears this side's new addresses, toward
+    /// which it dials once to open the way.
+    pub(super) fn quic_network_changed(&mut self, ctx: &mut Ctx<'_>) {
+        if !self.quic_carries() {
+            return;
+        }
+        szfriends_iroh::network_changed();
+        let Some(id) = szfriends_iroh::local_id() else { return };
+        let endpoints = self.quic_local_addresses(ctx);
+        let relay = szfriends_iroh::home_relay();
+        let flags = quic_flags::UPDATE | if ctx.context.quic.phone { quic_flags::PHONE } else { 0 };
+        self.send_items(vec![Item::iroh(&id, &endpoints, relay.as_deref(), flags)]);
     }
 }

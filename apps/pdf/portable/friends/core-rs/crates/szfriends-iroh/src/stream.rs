@@ -96,6 +96,15 @@ impl QuicStream {
         move || via_of(&connection)
     }
 
+    /// Calls `ended` (on the runtime's thread, so it must return at once) when the connection ends, whatever ends it.
+    pub fn when_closed(&self, ended: impl FnOnce() + Send + 'static) {
+        let connection = self.connection.clone();
+        self.handle.spawn(async move {
+            connection.closed().await;
+            ended();
+        });
+    }
+
     /// The reading and writing halves, for a thread each.
     pub fn split(self) -> (QuicReader, QuicWriter) {
         let ended = Arc::new(AtomicBool::new(false));

@@ -288,11 +288,12 @@ impl Attempt {
             self.close_slot(self.relay);
             self.quic_close(Kind::Relay);
         }
-        if !self.ended && actions & action::OPEN_DIRECT != 0 {
+        // While iroh carries, it moves between paths itself: the order's data channels would add nothing.
+        if !self.ended && actions & action::OPEN_DIRECT != 0 && !self.quic_carries() {
             self.open_for_order(ctx, Kind::Direct);
             self.quic_open_direct(ctx);
         }
-        if !self.ended && actions & action::OPEN_RELAY != 0 {
+        if !self.ended && actions & action::OPEN_RELAY != 0 && !self.quic_carries() {
             self.open_relay(ctx);
         }
         if !self.ended && actions & action::START_PREDICTION != 0 {
@@ -342,7 +343,6 @@ impl Attempt {
         if self.ended {
             return;
         }
-        self.quic_relay(ctx, credentials.as_ref());
         let opened = credentials.and_then(|credentials| {
             if self.role == Role::Offerer {
                 let number = self.take_number()?;

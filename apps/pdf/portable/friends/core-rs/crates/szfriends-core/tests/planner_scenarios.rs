@@ -333,6 +333,7 @@ fn status_vectors() {
             .unwrap_or_default(),
         battery: f.get("battery").map(|b| b.as_u64().unwrap() as u8),
         vpn_interfaces: f.get("vpn_interfaces").map(|s| s.as_str().unwrap().to_owned()),
+        ..Status::default()
     };
     for case in doc["statuses"].as_array().unwrap() {
         let status = status_of(&case["fields"]);

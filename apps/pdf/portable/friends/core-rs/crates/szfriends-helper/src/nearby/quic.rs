@@ -220,18 +220,6 @@ fn peer_to_peer_interface(_from: &SocketAddr) -> bool {
     false
 }
 
-/// What takes incoming connections before the nearby admission does: the online driver, for peers it waits for.
-#[cfg(feature = "quic")]
-pub type Claim = Box<dyn Fn(QuicStream) -> Option<QuicStream> + Send + Sync>;
-#[cfg(feature = "quic")]
-static CLAIM: Mutex<Option<Arc<Claim>>> = Mutex::new(None);
-
-/// Installs (or removes) what takes incoming connections first.
-#[cfg(feature = "quic")]
-pub fn set_claim(claim: Option<Claim>) {
-    *lock(&CLAIM) = claim.map(Arc::new);
-}
-
 /// Reads the device's iroh secret key from its state directory, making one on a first start.
 #[cfg(feature = "quic")]
 fn secret_key(state_dir: &Path) -> std::io::Result<[u8; 32]> {
@@ -257,21 +245,13 @@ fn secret_key(state_dir: &Path) -> std::io::Result<[u8; 32]> {
 }
 
 /// Starts the endpoint for this run: connections it takes go to `sink` as `Event::Accepted` (route by the path they
-/// came on), unless the online driver claims them. `loopback`: a test home on a loopback network. The UDP port, or
+/// came on), unless the online driver claims them (`szfriends_iroh::claim`). `loopback`: a test home on a loopback network. The UDP port, or
 /// `None` when the endpoint could not start (protocol 3 is then off for the run: no `q=`, no iroh dials).
 #[cfg(feature = "quic")]
 pub fn start(state_dir: &Path, loopback: bool, sink: Arc<Sink>) -> Option<u16> {
     book::load(state_dir);
     let secret = secret_key(state_dir).inspect_err(|e| crate::log!("iroh: no key ({e}): protocol 3 is off")).ok()?;
     let on_stream: szfriends_iroh::OnStream = Box::new(move |stream| {
-        let claim = lock(&CLAIM).clone();
-        let stream = match claim {
-            Some(claim) => match claim(stream) {
-                Some(stream) => stream,
-                None => return,
-            },
-            None => stream,
-        };
         let (route, address) = nearby_route(&stream);
         let listener = "iroh".to_owned();
         sink(Event::Accepted { stream: LinkStream::Quic(stream), route, public: false, listener, address });

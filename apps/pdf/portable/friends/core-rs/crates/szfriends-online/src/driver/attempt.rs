@@ -275,10 +275,9 @@ impl Attempt {
         false
     }
 
-    /// Offerer only: the newest description (or QUIC offer) waiting goes in the new IK message 1; the rest follows
-    /// once answered.
+    /// Offerer only: the newest description waiting goes in the new IK message 1; the rest follows once answered.
     fn reopen_sid(&mut self, ctx: &mut Ctx<'_>) {
-        let opens = |i: &Item| matches!(i.kind, ItemType::Description | ItemType::QuicOffer);
+        let opens = |i: &Item| matches!(i.kind, ItemType::Description);
         let Some(index) = self.outgoing.iter().rposition(opens) else { return };
         let description = self.outgoing.remove(index);
         self.open_sid(ctx, Some(description));
@@ -356,7 +355,7 @@ impl Attempt {
                 }
                 ItemType::CandidatesEnd if ready != Some((true, true)) => self.hold(item, number),
                 ItemType::Nat => self.apply_nat(ctx, &item),
-                ItemType::QuicOffer | ItemType::QuicAnswer => self.quic_item(ctx, &item),
+                ItemType::Iroh => self.quic_item(ctx, &item),
                 ItemType::Start => {
                     if let Some(kind) = kind {
                         self.apply_start(ctx, kind);

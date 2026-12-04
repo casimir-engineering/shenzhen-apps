@@ -1,9 +1,9 @@
-//! Without the `quic` feature: no QUIC paths, and every hook of `attempt_quic.rs` does nothing.
+//! Without the `quic` feature: no iroh connection, and every hook of `attempt_quic.rs` does nothing.
 
 use super::attempt::Attempt;
 use super::Ctx;
 use crate::signal::items::Item;
-use crate::transport::{ChannelStream, Kind, RelayCredentials, Route};
+use crate::transport::{ChannelStream, Kind, Route};
 
 #[derive(Debug, Default)]
 pub(super) struct QuicState;
@@ -11,6 +11,10 @@ pub(super) struct QuicState;
 impl Attempt {
     pub(super) fn quic_version(&self, _ctx: &Ctx<'_>) -> u8 {
         0
+    }
+
+    pub(super) fn quic_carries(&self) -> bool {
+        false
     }
 
     pub(super) fn quic_poll(&mut self, _ctx: &mut Ctx<'_>) {}
@@ -22,8 +26,6 @@ impl Attempt {
     pub(super) fn quic_close_all(&mut self) {}
 
     pub(super) fn quic_item(&mut self, _ctx: &mut Ctx<'_>, _item: &Item) {}
-
-    pub(super) fn quic_relay(&mut self, _ctx: &mut Ctx<'_>, _credentials: Option<&RelayCredentials>) {}
 
     pub(super) fn quic_stream_ready(
         &mut self,

@@ -1,18 +1,13 @@
-//! QUIC paths online (ADR 0028 § 2, stage 2b), what the driver needs beside `szfriends-quic`'s [`OnlinePath`]: the
-//! STUN and TURN messages ([`turn`]) and the thread that sends them on a path's own socket ([`worker`]).
-//!
-//! [`OnlinePath`]: szfriends_quic::online::OnlinePath
+//! Friends protocol 3 online (ADR 0028 § 2): what an attempt's iroh connection reports back to the online thread.
 
-mod md5;
-pub mod turn;
-pub mod worker;
+use szfriends_iroh::QuicStream;
 
-pub use szfriends_quic::online::PathEvent;
-pub use worker::WorkerEvent;
-
-/// What a QUIC path reports back to the online thread.
 #[derive(Debug)]
 pub enum QuicInput {
-    Worker(WorkerEvent),
-    Path(PathEvent),
+    /// The client's dial: the session's stream, or why there is none.
+    Connected(std::io::Result<QuicStream>),
+    /// The server's: the friend's connection, taken by its endpoint id.
+    Incoming(QuicStream),
+    /// The connection ended.
+    Closed,
 }
