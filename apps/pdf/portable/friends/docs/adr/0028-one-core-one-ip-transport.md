@@ -4,7 +4,7 @@ Status: Accepted (the owner's decision, 2026-12-04). Date: 2026-12-04.
 Supersedes ADR 0015 § 2 (the Objective-C helper on macOS) once stage 1 lands, and, at stage 4 only, the transports
 of ADR 0009 (WebRTC data channels), ADR 0020's TURN-through-WebRTC relay and ADR 0026 (BBR in usrsctp). Builds on
 ADR 0001 (Noise sessions, the session race, resume), ADR 0011 (NAT traversal), ADR 0024 (protocol 1 and 2) and
-ADR 0027 (the route planner, STATUS). Areas: `service/` (all of it), `core-rs/` (new crate `szfriends-quic`,
+ADR 0027 (the route planner, STATUS). Areas: `service/` (all of it), `core-rs/` (new crate `szfriends-quic`, since 2026-12-05 `szfriends-iroh`,
 `szfriends-helper` gains `macos`), `friends.mk` and the app bundles' helper, `deps/datachannel.mk` and `ext/` at the
 end. Client contract (PROTOCOL.md): none; the views keep route names and icons.
 
@@ -64,6 +64,19 @@ person.
 Mac's 30 ms Bluetooth dial, AWDL per ADR 0021 and 0022).
 
 ### 2. One transport for every IP path: QUIC
+
+**Amended 2026-12-05 (the owner's decision): iroh replaces our own QUIC and TURN below.** One iroh 1.6 endpoint per
+helper run (crate `szfriends-iroh`, tls-ring, ALPN `szf/3`, BBR v3) carries every IP path of protocol 3: LAN, direct
+Wi-Fi, Internet direct (iroh's hole punching) and the relay (our own `iroh-relay` beside the host, named by the
+signed host list's `hosts[].iroh_relay`), with QUIC multipath moving a connection between paths. Still one
+bidirectional stream per session under the same Noise session. Each device keeps an iroh secret key with its state;
+its EndpointId goes in STATUS (inner tags 12 and 13 with its addresses) and is bound per identity: a connection whose
+iroh peer is not the one bound to the identity it authenticated as is closed. Addresses come only from DNS-SD
+(`q=<port>`), STATUS and the host's signalling, which gains one item, `Iroh` (type 14: endpoint id, direct addresses,
+relay, flags) in place of `QuicOffer`/`QuicAnswer` below; the Hello's `QUIC` bit 2 means iroh. No n0 DNS or pkarr;
+n0's public relays only in netsim test builds. Gone: `szfriends-quic` (quinn), the certificate fingerprints, our TURN
+client for QUIC and VPN-around binding. Direct Wi-Fi boost lanes stay on TCP (iroh picks one path per peer). The text
+below is the original decision, kept for its reasoning.
 
 A new crate `szfriends-quic`: quinn (quinn-proto with quinn's runtime on one tokio thread inside the crate, so the
 rest of the core stays on its threads and channels), rustls with ring, quinn's BBR controller. A session runs over
