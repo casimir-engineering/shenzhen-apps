@@ -458,15 +458,39 @@ static double SZFriendsCopyTestRate(SZFriendsRouteMethod route) {
     return handled;
 }
 
-- (BOOL)link:(SZFriendsPeerLink *)link receivedCopyHave:(SZFriendsFrame *)frame {
-    if (link.servedCopies.count == 0) return NO;
+// The copy served on `link` that a block frame names, and its transfer ID; nil for none.
+- (nullable SZFriendsCopyServe *)link:(SZFriendsPeerLink *)link servedCopyOf:(SZFriendsFrame *)frame
+                           transferID:(NSString *_Nullable *_Nonnull)transferIDOut {
+    if (link.servedCopies.count == 0) return nil;
     NSData *wire = [frame dataForTag:SZFriendsFieldID];
-    if (wire.length != 16) return NO;
+    if (wire.length != 16) return nil;
     NSMutableString *transferID = [NSMutableString stringWithCapacity:32];
     for (NSUInteger i = 0; i < 16; i++) [transferID appendFormat:@"%02x", ((const uint8_t *)wire.bytes)[i]];
-    SZFriendsCopyServe *served = link.servedCopies[transferID];
+    *transferIDOut = transferID;
+    return link.servedCopies[transferID];
+}
+
+- (BOOL)link:(SZFriendsPeerLink *)link receivedCopyWant:(SZFriendsFrame *)frame {
+    NSString *transferID = nil;
+    SZFriendsCopyServe *served = [self link:link servedCopyOf:frame transferID:&transferID];
     if (served == nil) return NO;
     NSData *ranges = SZFriendsFrameRanges(frame, SZFriendsFieldRanges);
+    NSData *pieces = SZFriendsFrameRanges(frame, SZFriendsFieldPieces);
+    if (ranges != nil) [served.serve want:ranges];
+    if (pieces != nil) [served.serve wantPieces:pieces];
+    served.lastActivity = SZFriendsCopyNow();
+    [self pumpCopiesOnLink:link];
+    return YES;
+}
+
+- (BOOL)link:(SZFriendsPeerLink *)link receivedCopyHave:(SZFriendsFrame *)frame {
+    NSString *transferID = nil;
+    SZFriendsCopyServe *served = [self link:link servedCopyOf:frame transferID:&transferID];
+    if (served == nil) return NO;
+    NSData *ranges = SZFriendsFrameRanges(frame, SZFriendsFieldRanges);
+    // Pieces here already, or coming from elsewhere: not sent (a pull's slices, capability bit 9).
+    NSData *pieces = SZFriendsFrameRanges(frame, SZFriendsFieldPieces);
+    if (pieces != nil) [served.serve havePieces:pieces];
     if (ranges != nil) [served.serve have:ranges];
     served.lastActivity = SZFriendsCopyNow();
     // The You row rises with what the other computer acknowledged.

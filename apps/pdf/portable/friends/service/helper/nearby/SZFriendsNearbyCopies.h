@@ -57,6 +57,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)endServe:(NSString *)transferID onLink:(SZFriendsPeerLink *)link;
 // A HAVE for a file served by blocks on this link: YES when it was one.
 - (BOOL)link:(SZFriendsPeerLink *)link receivedCopyHave:(SZFriendsFrame *)frame;
+// A pull asking by slices (capability bit 9): a WANT's blocks and pieces of a copy served on `link`. NO for a file not
+// served there.
+- (BOOL)link:(SZFriendsPeerLink *)link receivedCopyWant:(SZFriendsFrame *)frame;
 // HASHES or a PART of a file this side copies by blocks on this link (Get again, or from another of our devices): YES
 // when it was one.
 - (BOOL)link:(SZFriendsPeerLink *)link receivedCopyFrame:(SZFriendsFrame *)frame;

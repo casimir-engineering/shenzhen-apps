@@ -44,6 +44,11 @@ pub const CAPABILITY_DIRECT_WIFI_ALLOWED: u32 = 1 << 6;
 /// MTU as it dials Bluetooth (full-size packets), so a Mac that knows it from an earlier session leaves the dial to it
 /// (`SZFriendsNearbyService+PhoneDials.m`); to a phone without it, the Mac dials at once.
 pub const CAPABILITY_PROTOCOL_2: u32 = 1 << 8;
+/// Bit 9: piece asks in pulls (ADR 0018 § 9.6): this helper serves a frame-29 WANT, and a HAVE's Pieces, naming a copy
+/// it serves on that session or lane by blocks (Get again, a copy for another of the person's devices): it sends
+/// exactly the pieces asked, and drops pieces a HAVE names. A pull asks a holder that sets it for 256 KiB slices; one
+/// without it is asked for whole blocks (WANT BLOCKS) as before. Set with fast transfers.
+pub const CAPABILITY_PIECE_ASKS: u32 = 1 << 9;
 
 /// Every Noise message, handshake or transport, including the 16-byte tag.
 pub const NOISE_MESSAGE_MAX: usize = 65_535;

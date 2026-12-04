@@ -77,6 +77,7 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
     switch (frame.type) {
     case SZFriendsFrameTypeSync: return [self ownLane:lane head:head receivedSync:frame];
     case SZFriendsFrameTypeHave: return [self link:lane receivedCopyHave:frame]; // a serve kept on the lane
+    case SZFriendsFrameTypeWant: return [self link:lane receivedCopyWant:frame]; // a pull's slices of that serve
     case SZFriendsFrameTypeHashes:
     case SZFriendsFrameTypePart:
         if (![self pullHolderLink:lane sentFrame:frame]) return NO;
@@ -153,6 +154,7 @@ static BOOL SZFriendsOwnLanePullAnswer(NSData *message, NSString **transferID, N
         return NO; // anything else on a lane is the session's own
     }
     case SZFriendsFrameTypeHave: return [self link:lane receivedCopyHave:frame]; // a serve kept on the lane
+    case SZFriendsFrameTypeWant: return [self link:lane receivedCopyWant:frame]; // a pull's slices of that serve
     case SZFriendsFrameTypeHashes:
     case SZFriendsFrameTypePart:
         if (![self pullHolderLink:lane sentFrame:frame]) return NO;

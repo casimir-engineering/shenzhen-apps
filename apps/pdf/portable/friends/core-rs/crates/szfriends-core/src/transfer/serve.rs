@@ -1,10 +1,12 @@
 //! The sending side of a fast transfer (ADR 0018 § 3 and 4), sans-IO: the blocks a WANT names queue up in order;
 //! each is read whole, checked against this side's own leaf (a snapshot that changed fails at its first changed block,
-//! never after sending it) and cut into parts; at most a window of blocks is sent and not yet in a HAVE.
+//! never after sending it) and cut into parts; at most a window of blocks is sent and not yet in a HAVE. A pull may also
+//! ask a copy's serve for pieces (ADR 0018 § 9.6, capability bit 9): a WANT's Pieces send only those pieces of their
+//! block, outside the window (the asker bounds what it asks), and a HAVE's Pieces drop pieces not yet sent.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use szfriends_wire::consts::{BLOCKS_IN_FLIGHT_MAX, BYTES_IN_FLIGHT_MAX, PART_BYTES_MAX};
+use szfriends_wire::consts::{BLOCKS_IN_FLIGHT_MAX, BYTES_IN_FLIGHT_MAX, PART_BYTES_MAX, PIECE_SHIFT};
 use szfriends_wire::Frame;
 
 use super::blockset::BlockSet;
@@ -24,7 +26,10 @@ pub enum ServeError {
 struct Current {
     block: u32,
     data: Vec<u8>,
-    sent: usize,
+    /// Byte ranges of the block still to send: the whole block, or the pieces asked of it.
+    runs: VecDeque<(usize, usize)>,
+    /// Sent whole (in the window) rather than by pieces.
+    whole: bool,
 }
 
 /// What a computer serving a Get or a copy to another of the person's computers may have sent and not yet seen in a
@@ -41,6 +46,8 @@ pub struct BlockServe {
     in_flight: BTreeSet<u32>,
     acknowledged: BlockSet,
     current: Option<Current>,
+    /// Pieces asked of blocks not queued whole, by block.
+    pieces: BTreeMap<u32, BTreeSet<u32>>,
     part_bytes: usize,
     window_bytes: u64,
 }
@@ -58,6 +65,7 @@ impl BlockServe {
             queue: BTreeSet::new(),
             in_flight: BTreeSet::new(),
             current: None,
+            pieces: BTreeMap::new(),
             part_bytes: part_bytes.clamp(1, PART_BYTES_MAX),
             window_bytes: window,
         }
@@ -87,7 +95,8 @@ impl BlockServe {
             for block in first..first + count {
                 self.in_flight.remove(&block);
                 self.acknowledged.remove(block);
-                if self.current.as_ref().is_none_or(|c| c.block != block) {
+                self.pieces.remove(&block);
+                if self.current.as_ref().is_none_or(|c| c.block != block || !c.whole) {
                     self.queue.insert(block);
                 }
             }
@@ -109,15 +118,98 @@ impl BlockServe {
             for block in first..first + count {
                 self.in_flight.remove(&block);
                 self.queue.remove(&block);
+                self.pieces.remove(&block);
                 self.acknowledged.insert(block);
             }
         }
         Ok(())
     }
 
-    /// Blocks waiting to be sent (wanted, not in flight).
+    /// The pieces of the file, and those of `block`.
+    fn piece_count(&self) -> u32 {
+        self.geometry.size.div_ceil(1 << PIECE_SHIFT).max(1) as u32
+    }
+
+    fn pieces_of_block(&self, block: u32) -> std::ops::Range<u32> {
+        let per = 1u32 << (self.geometry.shift - PIECE_SHIFT);
+        let all = self.piece_count();
+        (block * per).min(all)..((block + 1) * per).min(all)
+    }
+
+    fn block_of_piece(&self, piece: u32) -> u32 {
+        piece >> (self.geometry.shift - PIECE_SHIFT)
+    }
+
+    /// A WANT's Pieces (a pull asking by slices): these pieces are sent, and only these of their block (unless it is
+    /// wanted whole), even if sent before.
+    pub fn want_pieces(&mut self, pieces: &[(u32, u32)]) -> Result<(), ServeError> {
+        let all = self.piece_count();
+        if pieces.iter().any(|&(first, count)| u64::from(first) + u64::from(count) > u64::from(all)) {
+            return Err(ServeError::OutOfRange);
+        }
+        for &(first, count) in pieces {
+            for piece in first..first + count {
+                let block = self.block_of_piece(piece);
+                self.acknowledged.remove(block);
+                if !self.queue.contains(&block) {
+                    self.pieces.entry(block).or_default().insert(piece);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A HAVE's Pieces: the receiver has these pieces (or takes them from elsewhere); those not yet sent are not sent.
+    pub fn have_pieces(&mut self, pieces: &[(u32, u32)]) -> Result<(), ServeError> {
+        let all = self.piece_count();
+        if pieces.iter().any(|&(first, count)| u64::from(first) + u64::from(count) > u64::from(all)) {
+            return Err(ServeError::OutOfRange);
+        }
+        let piece_bytes = 1usize << PIECE_SHIFT;
+        for &(first, count) in pieces {
+            for piece in first..first + count {
+                let block = self.block_of_piece(piece);
+                // A block queued whole is now asked by its other pieces.
+                if self.queue.remove(&block) {
+                    let rest: BTreeSet<u32> = self.pieces_of_block(block).collect();
+                    self.pieces.insert(block, rest);
+                }
+                if let Some(set) = self.pieces.get_mut(&block) {
+                    set.remove(&piece);
+                    if set.is_empty() {
+                        self.pieces.remove(&block);
+                    }
+                }
+                let (block_offset, _) = self.geometry.span(block);
+                if let Some(current) = self.current.as_mut().filter(|c| c.block == block) {
+                    let start = ((u64::from(piece) << PIECE_SHIFT) - block_offset) as usize;
+                    let end = (start + piece_bytes).min(current.data.len());
+                    let mut runs = VecDeque::new();
+                    for (from, to) in current.runs.drain(..) {
+                        if to <= start || from >= end {
+                            runs.push_back((from, to));
+                            continue;
+                        }
+                        if from < start {
+                            runs.push_back((from, start));
+                        }
+                        if to > end {
+                            runs.push_back((end, to));
+                        }
+                    }
+                    current.runs = runs;
+                }
+            }
+        }
+        if self.current.as_ref().is_some_and(|c| c.runs.is_empty()) {
+            self.current = None;
+        }
+        Ok(())
+    }
+
+    /// Blocks waiting to be sent (wanted, not in flight), whole or by pieces.
     pub fn queued(&self) -> usize {
-        self.queue.len()
+        self.queue.len() + self.pieces.len()
     }
 
     /// The part size for the parts cut from now on: each lane cuts its blocks at its own route's size (ADR 0018
@@ -145,21 +237,29 @@ impl BlockServe {
 
     /// Nothing queued or being cut into parts.
     pub fn idle(&self) -> bool {
-        self.queue.is_empty() && self.current.is_none()
+        self.queue.is_empty() && self.pieces.is_empty() && self.current.is_none()
     }
 
     fn in_flight_bytes(&self) -> u64 {
         self.in_flight.iter().map(|&b| self.geometry.span(b).1 as u64).sum()
     }
 
-    /// The block to read next, when there is no block being sent and the window has room.
+    /// The block to read next, when there is no block being sent and the window has room (blocks asked by pieces
+    /// need none).
     pub fn next_block(&self) -> Option<u32> {
-        if self.current.is_some() || self.in_flight.len() >= BLOCKS_IN_FLIGHT_MAX {
+        if self.current.is_some() {
             return None;
         }
-        let block = *self.queue.first()?;
-        (self.in_flight.is_empty() || self.in_flight_bytes() + self.geometry.span(block).1 as u64 <= self.window_bytes)
-            .then_some(block)
+        let whole = self.queue.first().copied().filter(|&block| {
+            self.in_flight.len() < BLOCKS_IN_FLIGHT_MAX
+                && (self.in_flight.is_empty()
+                    || self.in_flight_bytes() + self.geometry.span(block).1 as u64 <= self.window_bytes)
+        });
+        let pieces = self.pieces.keys().next().copied();
+        match (whole, pieces) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     /// Whether `data` is block `block` as the leaves say (the snapshot unchanged), without taking it to send.
@@ -179,7 +279,9 @@ impl BlockServe {
 
     /// The blocks `next_block` will name after the current one, lowest first, at most `count`: what to read ahead.
     pub fn upcoming(&self, count: usize) -> Vec<u32> {
-        self.queue.iter().take(count).copied().collect()
+        let next: BTreeSet<u32> =
+            self.queue.iter().take(count).chain(self.pieces.keys().take(count)).copied().collect();
+        next.into_iter().take(count).collect()
     }
 
     /// As [`BlockServe::load_block`], for data already checked against [`BlockServe::leaf`] (read ahead, `ReadAhead`).
@@ -187,9 +289,29 @@ impl BlockServe {
         if data.len() != self.geometry.span(block).1 {
             return Err(ServeError::Changed);
         }
-        self.queue.remove(&block);
-        self.in_flight.insert(block);
-        self.current = Some(Current { block, data, sent: 0 });
+        let asked = if self.queue.remove(&block) { None } else { self.pieces.remove(&block) };
+        let whole = asked.is_none();
+        let runs = match asked {
+            None => {
+                self.pieces.remove(&block);
+                self.in_flight.insert(block);
+                VecDeque::from([(0, data.len())])
+            }
+            Some(pieces) => {
+                let (block_offset, _) = self.geometry.span(block);
+                let mut runs: VecDeque<(usize, usize)> = VecDeque::new();
+                for piece in pieces {
+                    let start = ((u64::from(piece) << PIECE_SHIFT) - block_offset) as usize;
+                    let end = (start + (1 << PIECE_SHIFT)).min(data.len());
+                    match runs.back_mut() {
+                        Some(run) if run.1 == start => run.1 = end,
+                        _ => runs.push_back((start, end)),
+                    }
+                }
+                runs
+            }
+        };
+        self.current = Some(Current { block, data, runs, whole });
         Ok(())
     }
 
@@ -197,10 +319,15 @@ impl BlockServe {
     pub fn next_part(&mut self) -> Option<Frame> {
         let current = self.current.as_mut()?;
         let (block_offset, _) = self.geometry.span(current.block);
-        let end = (current.sent + self.part_bytes).min(current.data.len());
-        let frame = frames::part(&self.id, block_offset + current.sent as u64, &current.data[current.sent..end]);
-        current.sent = end;
-        if current.sent == current.data.len() {
+        let (from, to) = *current.runs.front()?;
+        let end = (from + self.part_bytes).min(to);
+        let frame = frames::part(&self.id, block_offset + from as u64, &current.data[from..end]);
+        if end == to {
+            current.runs.pop_front();
+        } else {
+            current.runs[0].0 = end;
+        }
+        if current.runs.is_empty() {
             self.current = None;
         }
         Some(frame)
@@ -210,7 +337,18 @@ impl BlockServe {
     pub fn requeue_in_flight(&mut self) {
         let blocks: Vec<u32> = self.in_flight.iter().copied().collect();
         self.in_flight.clear();
-        self.current = None;
+        // Pieces of a block being sent by pieces that had not gone yet are asked still.
+        if let Some(current) = self.current.take().filter(|c| !c.whole) {
+            let (block_offset, _) = self.geometry.span(current.block);
+            for (from, to) in current.runs {
+                let (first, last) =
+                    ((block_offset + from as u64) >> PIECE_SHIFT, (block_offset + to as u64 - 1) >> PIECE_SHIFT);
+                self.pieces.entry(current.block).or_default().extend(first as u32..=last as u32);
+            }
+        }
+        for block in &blocks {
+            self.pieces.remove(block);
+        }
         self.queue.extend(blocks);
     }
 }

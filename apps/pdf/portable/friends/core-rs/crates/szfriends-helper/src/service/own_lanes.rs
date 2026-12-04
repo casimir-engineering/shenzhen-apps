@@ -50,7 +50,8 @@ impl State {
         match frame.frame_type {
             FrameType::Sync if own => self.own_device_frame_via(head, lane, frame),
             FrameType::Again if !own => self.again_frame_via(head, lane, frame),
-            FrameType::Have => {
+            // A HAVE, or a pull's WANT of slices (capability bit 9), for a file served on the lane.
+            FrameType::Have | FrameType::Want => {
                 let Some(transfer) = frame.get(tag::ID).map(hex) else { return false };
                 self.again.serving.contains_key(&(lane, transfer)) && self.again_block_frame(lane, frame)
             }

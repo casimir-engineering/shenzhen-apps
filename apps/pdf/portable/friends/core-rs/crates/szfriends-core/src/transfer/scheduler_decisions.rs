@@ -175,17 +175,17 @@ impl Scheduler {
         (eta(candidate) <= self.finish_time(&others, unassigned)).then_some(*candidate)
     }
 
-    /// The next block to place: open blocks that lost their lane first, then the lowest unassigned one of the first
-    /// transfer within § 3's limits.
-    pub(super) fn next_block(&self) -> Option<(usize, u32)> {
+    /// The next block to place, except those in `skip`: open blocks that lost their lane first, then the lowest
+    /// unassigned one of the first transfer within § 3's limits.
+    pub(super) fn next_block(&self, skip: &BTreeSet<(usize, u32)>) -> Option<(usize, u32)> {
         // The lowest block both open and unassigned: the open ones are few (§ 3's limits), the unassigned a whole file's.
         for (at, t) in self.transfers.iter().enumerate() {
-            if let Some(&block) = t.open.keys().find(|b| t.unassigned.contains(b)) {
+            if let Some(&block) = t.open.keys().find(|b| t.unassigned.contains(b) && !skip.contains(&(at, **b))) {
                 return Some((at, block));
             }
         }
         for (at, t) in self.transfers.iter().enumerate() {
-            let Some(&block) = t.unassigned.first() else { continue };
+            let Some(&block) = t.unassigned.iter().find(|b| !skip.contains(&(at, **b))) else { continue };
             if t.open.len() < BLOCKS_IN_FLIGHT_MAX && t.open_bytes + t.bytes(block) <= BYTES_IN_FLIGHT_MAX {
                 return Some((at, block));
             }
@@ -198,16 +198,68 @@ impl Scheduler {
         let eligible = self.eligible(now);
         self.give_back(&eligible);
         let mut unassigned = self.unassigned_bytes();
-        while let Some((at, block)) = self.next_block() {
+        // Units of a group another lane holds part of are not given to lanes that take whole groups while other units
+        // are left (they wait for the other lanes); once only those are left, any lane may take them.
+        let mut skipped: BTreeSet<(usize, u32)> = BTreeSet::new();
+        let mut grouping = !self.groups.is_empty();
+        loop {
+            let Some((at, block)) = self.next_block(&skipped) else {
+                if std::mem::take(&mut grouping) && !skipped.is_empty() {
+                    skipped.clear();
+                    continue;
+                }
+                break;
+            };
             let (bytes, block_bytes) = (self.transfers[at].bytes(block), self.transfers[at].geometry.block_bytes());
-            let Some(lane) = self.pick(&eligible, bytes, block_bytes, unassigned) else { break };
+            let grouped = if grouping { self.grouped_lanes_for(at, block, &eligible) } else { None };
+            let Some(lane) = self.pick(grouped.as_deref().unwrap_or(&eligible), bytes, block_bytes, unassigned) else {
+                if grouped.is_some_and(|g| g.len() < eligible.len()) {
+                    skipped.insert((at, block));
+                    continue;
+                }
+                if std::mem::take(&mut grouping) && !skipped.is_empty() {
+                    skipped.clear();
+                    continue;
+                }
+                break;
+            };
             self.assign(at, block, lane, now);
             unassigned -= bytes;
+            // A lane that takes whole groups takes the rest of this one with it (no other lane holds any of it).
+            if let Some(&units) = self.groups.get(&lane) {
+                let start = block / units * units;
+                for other in (start..start + units).filter(|&u| u != block) {
+                    if self.transfers[at].unassigned.contains(&other) {
+                        unassigned -= self.transfers[at].bytes(other);
+                        self.assign(at, other, lane, now);
+                    }
+                }
+            }
         }
         if self.transfers.iter().all(|t| t.unassigned.is_empty()) {
             self.endgame(&eligible, now);
         }
         self.ask_for_lanes(&eligible, now);
+    }
+
+    /// `eligible` without the lanes that take whole groups when another lane holds part of `block`'s group; `None`
+    /// when no lane takes groups.
+    fn grouped_lanes_for(&self, at: usize, block: u32, eligible: &[LaneId]) -> Option<Vec<LaneId>> {
+        if self.groups.is_empty() {
+            return None;
+        }
+        let t = &self.transfers[at];
+        Some(
+            eligible
+                .iter()
+                .copied()
+                .filter(|lane| {
+                    let Some(&units) = self.groups.get(lane) else { return true };
+                    let start = block / units * units;
+                    t.open.range(start..start + units).all(|(_, ps)| ps.iter().all(|p| p.lane == *lane))
+                })
+                .collect(),
+        )
     }
 
     pub(super) fn assign(&mut self, at: usize, block: u32, lane_id: LaneId, now: Duration) {
@@ -377,12 +429,14 @@ impl Scheduler {
     /// A lane holding more than its cap gives back its newest blocks not yet sent whole, while another lane may take
     /// them (ADR 0018 § 7): what a slow network lane took before its rate was measured (eight units), or before a
     /// faster lane came up (one block beside it), would otherwise wait behind it while the others idle. It keeps its
-    /// oldest block, the one it is sending. Each goes back to the unassigned (and the lane hears to drop it).
+    /// oldest block, the one it is sending. Each goes back to the unassigned (and the lane hears to drop it). A lane
+    /// that takes whole groups keeps them: its holder sends the whole block anyway.
     pub(super) fn give_back(&mut self, eligible: &[LaneId]) {
         if eligible.len() < 2 {
             return;
         }
-        for &id in eligible {
+        let ungrouped: Vec<LaneId> = eligible.iter().copied().filter(|id| !self.groups.contains_key(id)).collect();
+        for id in ungrouped {
             loop {
                 let lane = &self.lanes[&id];
                 let Some((&seq, &(key, block))) = lane.holds.last_key_value() else { break };

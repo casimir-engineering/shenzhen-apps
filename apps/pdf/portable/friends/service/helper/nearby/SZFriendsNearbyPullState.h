@@ -27,6 +27,8 @@ NS_ASSUME_NONNULL_BEGIN
 // The block it was first asked for (which brings its tree), and when: the planner counts it as asked.
 @property(nonatomic) uint32_t probe;
 @property(nonatomic) double probeAt;
+// Its session set capability bit 9: it may be asked for pieces (a slice at a time) rather than whole blocks.
+@property(nonatomic) BOOL pieceAsks;
 @end
 
 @interface SZFriendsPullCopy : NSObject

@@ -40,8 +40,9 @@ impl State {
                 return;
             }
         }
-        // Copies by blocks between our own devices (ADR 0018 § 4) travel in HASHES, PART and HAVE on their session.
-        if matches!(frame.frame_type, FrameType::Hashes | FrameType::Have)
+        // Copies by blocks between our own devices (ADR 0018 § 4) travel in HASHES, PART and HAVE on their session, and
+        // a pull's slices in WANT (§ 9.6).
+        if matches!(frame.frame_type, FrameType::Hashes | FrameType::Have | FrameType::Want)
             && self.devices.exchanges.contains_key(&id)
             && self.again_block_frame(id, &frame)
         {

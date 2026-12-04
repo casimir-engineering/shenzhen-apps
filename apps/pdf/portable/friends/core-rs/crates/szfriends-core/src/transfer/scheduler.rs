@@ -232,6 +232,8 @@ pub struct Scheduler {
     /// Degraded lanes and the alternative being tried (scheduler_health.rs).
     group: health::GroupHealth,
     verdicts: Vec<Verdict>,
+    /// Lanes that take units only in aligned groups of this many (a pull's holder asked for whole blocks of slices).
+    groups: BTreeMap<LaneId, u32>,
 }
 
 impl Scheduler {
@@ -246,6 +248,7 @@ impl Scheduler {
             direct_wifi_allowed: false,
             group: health::GroupHealth::default(),
             verdicts: Vec::new(),
+            groups: BTreeMap::new(),
         }
     }
 
@@ -299,6 +302,7 @@ impl Scheduler {
         match event {
             LaneEvent::Up { lane, index, route } => self.add_lane(lane, index, route, now),
             LaneEvent::Down { lane } => {
+                self.groups.remove(&lane);
                 if let Some(gone) = self.lanes.remove(&lane) {
                     for (key, block) in gone.holds.into_values() {
                         let Some(transfer) = self.transfers.iter_mut().find(|t| t.key == key) else { continue };
@@ -313,21 +317,23 @@ impl Scheduler {
         self.fill(now);
     }
 
-    /// A lane that comes up already asked for `asked` (a pull's first ask of a holder, which brings its tree): it holds
-    /// that block first, as the oldest of its blocks (the one the holder sends first), then takes others as any lane.
-    /// The [`Action::Send`] for it is not to be acted on again. `true` when the lane holds it (it was wanted).
+    /// A lane that comes up already asked for the units `asked` of `key` (a pull's first ask of a holder, which brings
+    /// its tree): it holds those first, in that order, as the oldest of its units (what the holder sends first), then
+    /// takes others as any lane. The [`Action::Send`]s for them are not to be acted on again.
     pub fn lane_up_asked(
         &mut self,
         lane: LaneId,
         index: u8,
         route: RouteMethod,
-        asked: Option<(TransferKey, u32)>,
+        key: TransferKey,
+        asked: &[u32],
         now: Duration,
-    ) -> bool {
+    ) {
         self.add_lane(lane, index, route, now);
-        let placed = asked.is_some_and(|(key, block)| self.place_asked(lane, key, block, now));
+        for &unit in asked {
+            self.place_asked(lane, key, unit, now);
+        }
         self.fill(now);
-        placed
     }
 
     /// Whether `lane` holds a copy of `block` of `key`.
@@ -337,6 +343,22 @@ impl Scheduler {
             .find(|t| t.key == key)
             .and_then(|t| t.open.get(&block))
             .is_some_and(|ps| ps.iter().any(|p| p.lane == lane))
+    }
+
+    /// Whether `block` of `key` is wanted (not yet in a HAVE).
+    pub fn is_wanted(&self, key: TransferKey, block: u32) -> bool {
+        self.transfers.iter().find(|t| t.key == key).is_some_and(|t| t.wanted.get(block as usize) == Some(&true))
+    }
+
+    /// `lane` (up or about to come up) takes units only in aligned groups of `units` (a pull's holder asked for whole
+    /// blocks, each `units` slices): given one, it takes the group's others that no lane holds with it, and it is not
+    /// given one of a group another lane holds part of (that lane's part would come twice).
+    pub fn set_lane_group(&mut self, lane: LaneId, units: u32) {
+        if units > 1 {
+            self.groups.insert(lane, units);
+        } else {
+            self.groups.remove(&lane);
+        }
     }
 
     fn place_asked(&mut self, lane: LaneId, key: TransferKey, block: u32, now: Duration) -> bool {

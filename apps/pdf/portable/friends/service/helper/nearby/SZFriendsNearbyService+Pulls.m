@@ -1,8 +1,9 @@
 // One file pulled from every device that holds it at once (ADR 0018 § 9.6), as the Rust helper's service/pulls.rs:
 // Get again from a friend's devices (AGAIN 4 and 5), and a copy from the person's own devices (SYNC 7 and 8) together
-// with the friend who sent the file. WP6's planner (SZFriendsPull) gives each holder blocks by its measured speed; this
-// file asks for them, takes what arrives into one copy by blocks (SZFriendsBlockCopy, which resumes from its map after
-// a cut or a restart), and drops a holder that leaves, whose blocks the others then serve.
+// with the friend who sent the file. WP6's planner (SZFriendsPull) gives each holder 256 KiB slices by its measured
+// speed; this file asks for them (by pieces of a holder that sets capability bit 9, by whole blocks of one without),
+// takes what arrives into one copy by blocks (SZFriendsBlockCopy, which resumes from its map after a cut or a
+// restart), and drops a holder that leaves, whose slices the others then serve.
 //
 // Holders must hold the same file: each serves only after checking its bytes against the file's digest (a stale
 // version is answered NONE), and one whose tree differs from the copy's is not asked again. Only on sessions that
@@ -269,6 +270,7 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
         holder.source = ++SZFriendsNextPullSource;
         holder.sync = [entry[1] boolValue];
         holder.route = link.raceRoute;
+        holder.pieceAsks = link.channel.pieceAsks;
         [current.holders addObject:holder];
         uint32_t probe = SZFriendsNthBlock(current.blockCopy.missing, current.probes++);
         holder.probe = probe;
@@ -299,9 +301,27 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
 }
 
 - (void)sendHave:(NSData *)ranges toHolder:(SZFriendsPullHolder *)holder {
+    [self sendHave:ranges pieces:[NSData data] toHolder:holder];
+}
+
+// A HAVE's Pieces go only to a holder that takes piece asks (capability bit 9).
+- (void)sendHave:(NSData *)ranges pieces:(NSData *)pieces toHolder:(SZFriendsPullHolder *)holder {
     NSData *wire = SZFriendsLinkBytesFromHex(self.currentPull.transferID);
     if (wire == nil || holder.link == nil || holder.link.closed) return;
-    for (SZFriendsFrame *frame in SZFriendsHaveFrames(wire, ranges, [NSData data])) [holder.link.channel sendFrame:frame];
+    if (!holder.pieceAsks) pieces = [NSData data];
+    if (ranges.length == 0 && pieces.length == 0) return;
+    for (SZFriendsFrame *frame in SZFriendsHaveFramesWithPieces(wire, ranges, [NSData data], pieces)) {
+        [holder.link.channel sendFrame:frame];
+    }
+}
+
+// A slice's pieces, asked on the session or lane that serves the file (capability bit 9).
+- (void)askHolder:(SZFriendsPullHolder *)holder pieces:(NSData *)pieces {
+    NSData *wire = SZFriendsLinkBytesFromHex(self.currentPull.transferID);
+    if (wire == nil || !holder.pieceAsks || pieces.length == 0 || holder.link == nil || holder.link.closed) return;
+    for (SZFriendsFrame *frame in SZFriendsWantFramesWithPieces(wire, [NSData data], pieces)) {
+        [holder.link.channel sendFrame:frame];
+    }
 }
 
 // Every holder still serving hears that every block is here: it stops.
@@ -320,20 +340,39 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
     }
 }
 
-// The planner's decisions, sent: WANT BLOCKS to the holders it gave blocks, HAVE to those it took them from.
+// The planner's decisions, sent: WANT BLOCKS (or a WANT of pieces) to the holders it gave slices, HAVE to those it
+// took them from.
 - (void)drivePull {
     SZFriendsPullCopy *current = self.currentPull;
     if (current.pull == nil) return;
     [current.pull tick:SZFriendsPullNow()];
-    for (SZFriendsPullAction *action in [current.pull takeActions]) {
+    NSArray<SZFriendsPullAction *> *actions = [current.pull takeActions];
+    uint64_t blocks = 0, pieces = 0;
+    for (SZFriendsPullAction *action in actions) {
+        if (!action.want) continue;
+        const uint32_t *pairs = action.ranges.bytes;
+        for (NSUInteger i = 0; i < action.ranges.length / 8; i++) blocks += pairs[2 * i + 1];
+        pairs = action.pieces.bytes;
+        for (NSUInteger i = 0; i < action.pieces.length / 8; i++) pieces += pairs[2 * i + 1];
+    }
+    if (actions.count > 0) {
+        SZFriendsHelperLog(@"pull %@: planner asks %llu blocks and %llu pieces in %lu actions",
+                           [current.transferID substringToIndex:MIN((NSUInteger)8, current.transferID.length)],
+                           (unsigned long long)blocks, (unsigned long long)pieces, (unsigned long)actions.count);
+    }
+    for (SZFriendsPullAction *action in actions) {
         if (action.openLane) {
             [self pullWantsLane:action.route]; // a lane to a holder that is one of our devices (+OwnLanes)
             continue;
         }
         for (SZFriendsPullHolder *holder in current.holders) {
             if (holder.source != action.source) continue;
-            if (action.want) [self askHolder:holder ranges:action.ranges];
-            else [self sendHave:action.ranges toHolder:holder];
+            if (action.want) {
+                if (action.ranges.length) [self askHolder:holder ranges:action.ranges];
+                [self askHolder:holder pieces:action.pieces];
+            } else {
+                [self sendHave:action.ranges pieces:action.pieces toHolder:holder];
+            }
         }
     }
     [self watchPullHolders];
@@ -383,7 +422,12 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
         }
         if ([current.root isEqualToData:root] && current.shift == shift) {
             holder.up = YES;
-            [current.pull sourceUp:holder.source route:holder.route asked:holder.probe at:holder.probeAt now:now];
+            [current.pull sourceUp:holder.source
+                                 route:holder.route
+                             pieceAsks:holder.pieceAsks
+                                 asked:holder.probe
+                                    at:holder.probeAt
+                                   now:now];
         } else {
             holder.out = YES; // another tree: not this file
         }
@@ -442,7 +486,12 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
             current.pull = [[SZFriendsPull alloc] initWithGeometry:geometry missing:current.blockCopy.missing now:now];
             for (SZFriendsPullHolder *up in current.holders) {
                 if (up.up && !up.out) {
-                    [current.pull sourceUp:up.source route:up.route asked:up.probe at:up.probeAt now:now];
+                    [current.pull sourceUp:up.source
+                                     route:up.route
+                                 pieceAsks:up.pieceAsks
+                                     asked:up.probe
+                                        at:up.probeAt
+                                       now:now];
                 }
             }
             if (current.blockCopy.complete) return [self pullComplete]; // every block was here already
@@ -453,6 +502,9 @@ uint32_t SZFriendsNthBlock(NSData *ranges, uint32_t n) {
         if (![frame getUInt64:&offset forTag:SZFriendsFieldOffset] || data == nil) return YES;
         uint32_t block = 0;
         SZFriendsCopyPart part = [current.blockCopy acceptPart:data offset:offset block:&block];
+        // The slices whose pieces are all here now are credited to this holder.
+        NSData *pieces = [current.blockCopy takeArrivedPieces];
+        if (pieces.length > 0) [current.pull piecesArrived:holder.source pieces:pieces now:now];
         BOOL late = part == SZFriendsCopyPartLate;
         if (part == SZFriendsCopyPartPending || part == SZFriendsCopyPartWritten || part == SZFriendsCopyPartComplete) {
             holder.bytes += data.length;

@@ -42,6 +42,9 @@ typedef NS_ENUM(NSInteger, SZFriendsCopyPart) {
 // Blocks written and not yet in a HAVE, and those blocks as packed pairs (taken).
 @property(nonatomic, readonly) NSUInteger unreportedCount;
 - (NSData *)takeHave;
+// Whole pieces the parts since the last call brought, in blocks not complete yet (packed pairs): a pull credits a slice
+// by them (ADR 0018 § 9.6).
+- (NSData *)takeArrivedPieces;
 // Bytes of the blocks here, checked.
 @property(nonatomic, readonly) uint64_t receivedBytes;
 // Those, and the bytes that arrived in blocks still missing some, for the row's progress: on a slow route a block of

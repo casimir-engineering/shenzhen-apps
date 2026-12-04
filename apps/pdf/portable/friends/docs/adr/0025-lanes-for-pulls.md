@@ -43,7 +43,8 @@ puller dials a friend's lane for a pull.
 
 **3. Lanes are holders.** A pull attaches each live lane of a holder's group as a holder of its own, with that lane's
 route, so the scheduler spreads blocks over the session and its lanes as over different devices. A lane that comes
-up during the pull joins it, asked one block first; one that closes gives its blocks back.
+up during the pull joins it, asked one block first (of a holder that takes piece asks, ADR 0018 § 1 bit 9, it keeps
+only that block's first 256 KiB slice, § 9.6); one that closes gives its blocks back.
 
 **4. Which frames are the lane's.** On a lane of a group:
 

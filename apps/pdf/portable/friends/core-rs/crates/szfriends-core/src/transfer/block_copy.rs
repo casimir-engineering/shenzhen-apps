@@ -245,6 +245,12 @@ impl BlockCopy {
         }
     }
 
+    /// Whole pieces the parts since the last call brought, in blocks not complete yet: a pull credits a slice by them
+    /// (ADR 0018 § 9.6).
+    pub fn take_arrived_pieces(&mut self) -> Vec<(u32, u32)> {
+        self.assembly.as_mut().map(BlockAssembly::take_arrived_pieces).unwrap_or_default()
+    }
+
     /// Blocks written and not yet in a HAVE.
     pub fn unreported_count(&self) -> usize {
         self.unreported.len()

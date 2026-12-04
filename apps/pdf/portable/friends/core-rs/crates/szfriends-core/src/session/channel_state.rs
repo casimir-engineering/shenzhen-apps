@@ -122,6 +122,11 @@ impl SecureChannel {
         self.fast_transfers() && self.config.capabilities & bit != 0 && self.remote_capabilities & bit != 0
     }
 
+    /// ADR 0018 § 9.6: a pull may ask this holder for pieces of a copy (both set capability bit 9 on a fast session).
+    pub fn piece_asks(&self) -> bool {
+        self.fast_with(szfriends_wire::consts::CAPABILITY_PIECE_ASKS)
+    }
+
     /// ADR 0019: BOOST may go to this peer and come from it (both set capability bit 5 on a fast session).
     pub fn direct_wifi_boost(&self) -> bool {
         self.fast_with(szfriends_wire::consts::CAPABILITY_DIRECT_WIFI_BOOST)

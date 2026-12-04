@@ -247,6 +247,11 @@ const char SZFriendsPrologueLabel[18] = "SZFriends session"; // the array's 18th
            (self.remoteCapabilities & SZFriendsCapabilityPieces);
 }
 
+- (BOOL)pieceAsks {
+    return self.fastTransfers && (self.localCapabilities & SZFriendsCapabilityPieceAsks) &&
+           (self.remoteCapabilities & SZFriendsCapabilityPieceAsks);
+}
+
 - (BOOL)directWiFiBoost {
     return self.fastTransfers && (self.localCapabilities & SZFriendsCapabilityDirectWiFiBoost) &&
            (self.remoteCapabilities & SZFriendsCapabilityDirectWiFiBoost);

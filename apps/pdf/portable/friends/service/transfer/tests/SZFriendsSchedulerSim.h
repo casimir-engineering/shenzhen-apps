@@ -45,6 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) double doneAt; // negative: did not finish
 @property(nonatomic) uint64_t wastedBytes;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *laneSentBytes;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *laneCompleted; // units whose last missing part came on it
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *laneLastWrite;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *laneUp;
 @property(nonatomic) NSUInteger maxOpenBlocks;

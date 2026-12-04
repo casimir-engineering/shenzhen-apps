@@ -55,7 +55,10 @@ handshake range 0 to 4). The handshake's capability bits (field 26, u32be, none 
   from before pieces keep working with whole blocks: to such a peer a partly received block is wanted whole;
 - bit 4 `LZ4 parts` (§ 9.4): this side reads LZ4 PARTs (Codec 2);
 - bit 7 `AES session` (§ 9.2 (c)): this side has hardware AES and runs a session's transport on AES-256-GCM after
-  its first message. (Bit 5 is ADR 0019's, bit 6 ADR 0022's.)
+  its first message. (Bit 5 is ADR 0019's, bit 6 ADR 0022's, bit 8 ADR 0024's.)
+- bit 9 `piece asks` (§ 9.6, 2026-12-04): this side, holding a copy it serves by blocks (Get again, a copy for
+  another of the person's devices), serves a WANT's Pieces for it and drops pieces a HAVE's Pieces names. A pull asks
+  such a holder by pieces; one without the bit gets WANT BLOCKS as before.
 
 A session uses anything below only when its negotiated minor is 4 or more **and** both sides set bit 0. Otherwise
 everything stays exactly as ADR 0001 has it: OFFER with the BLAKE2b digest, CHUNK in order, PROGRESS, DONE, ACK, one
@@ -135,6 +138,10 @@ route change costs the pieces that were in flight, not a whole block (a 1 MiB bl
 - A PART still lies inside one block and need not be aligned to pieces; a piece has arrived once every byte of it
   has. A sender may give the pieces of one block to several lanes: the Rust helper schedules 256 KiB slices (§ 7), so
   a Bluetooth lane takes 1.5 s of work at a time and the last slices never wait behind it.
+- In a pull (§ 9.6) the receiver asks a holder that sets bit 9 for pieces with a WANT of Pieces alone, on the session
+  or lane that serves the copy, and drops pieces asked there with a HAVE of Pieces alone. The holder sends exactly the
+  pieces asked, outside its window; § 3's limits hold because the puller asks pieces of at most 64 blocks (64 MiB) not
+  yet complete at once.
 
 Per transfer at most 64 blocks, and at most 64 MiB, may be wanted, partly received and not complete at once; a sender
 that goes past it is closed. That bounds what a peer can make a receiver hold whether it buffers blocks in memory
@@ -417,7 +424,15 @@ Each with its cost and benefit; the journal keeps the full list, including those
    scheduler cancels is reported to that holder in a HAVE, and a holder that leaves gives its blocks back. Every
    holder must announce the same root in BLOCKS FOLLOW. Nothing new on the wire. Amended by ADR 0025: when the
    scheduler asks for a lane, the puller dials one (Bluetooth to an own device, by § 6's rules to a friend), and each
-   live lane of a holder's group is a holder of its own.
+   live lane of a holder's group is a holder of its own. Amended 2026-12-04 (bit 9, § 1): the scheduler works in
+   256 KiB slices, so a Bluetooth holder at 90 KB/s is given about 3 s of work at a time instead of a 1 MiB block's
+   12 s. A holder that sets bit 9 is asked for a slice's pieces (WANT with Pieces); a holder without it is asked for the
+   whole block (WANT BLOCKS) and takes all of that block's slices. Of the first block asked of a holder (the ask that
+   brings its tree) a holder with bit 9 keeps the first slice and is told in a HAVE's Pieces that the rest is not its
+   to send. A slice is credited to the holder whose part completed it once all its pieces are here. Blocks are still
+   checked whole against their leaves, and a block that fails is asked for again whole. A slice the scheduler cancels
+   is reported to that holder in a HAVE: its pieces, or for a holder without bit 9 the whole block once none of its
+   slices is asked there.
 7. **Apple's peer-to-peer Wi-Fi (kept, tuned in WP3).** AWDL is already used where available. It shares the radio with
    the infrastructure network by time-slicing, so a lane on each rarely beats one: the scheduler measures, and an AWDL
    lane is opened beside a LAN lane only when the LAN lane is below 25 MB/s. Wi-Fi Aware on iPhone and Android is noted

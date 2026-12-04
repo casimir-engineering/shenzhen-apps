@@ -105,6 +105,7 @@ static double SZFWindowBest(NSMutableData *samples, double value, double now, BO
         _transfers = [NSMutableArray array];
         _actions = [NSMutableArray array];
         _requested = [NSMutableDictionary dictionary];
+        _groups = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -159,6 +160,7 @@ static double SZFWindowBest(NSMutableData *samples, double value, double now, BO
     if (event.up) {
         [self addLane:event.lane index:event.index route:event.route now:now];
     } else {
+        [_groups removeObjectForKey:@(event.lane)];
         SZFLane *gone = _lanes[@(event.lane)];
         if (gone) {
             [_lanes removeObjectForKey:@(event.lane)];
@@ -177,20 +179,18 @@ static double SZFWindowBest(NSMutableData *samples, double value, double now, BO
     [self fill:now];
 }
 
-// A lane that comes up already asked for `block` of `key` (a pull's first ask of a holder, which brings its tree): it
-// holds that block first, as the oldest of its blocks (the one the holder sends first), then takes others as any lane.
-// The Send for it is not to be acted on again. YES when the lane holds it (it was wanted).
-- (BOOL)laneUp:(SZFriendsLaneID)laneID
+// A lane that comes up already asked for the units `asked` of `key` (a pull's first ask of a holder, which brings its
+// tree): it holds those first, in that order, as the oldest of its units (what the holder sends first), then takes
+// others as any lane. The Sends for them are not to be acted on again.
+- (void)laneUp:(SZFriendsLaneID)laneID
          index:(uint8_t)index
          route:(SZFriendsRouteMethod)route
-         asked:(BOOL)asked
       transfer:(SZFriendsTransferKey)key
-         block:(uint32_t)block
+         asked:(NSArray<NSNumber *> *)asked
            now:(double)now {
     [self addLane:laneID index:index route:route now:now];
-    BOOL placed = asked && [self placeAsked:laneID transfer:key block:block now:now];
+    for (NSNumber *unit in asked) [self placeAsked:laneID transfer:key block:unit.unsignedIntValue now:now];
     [self fill:now];
-    return placed;
 }
 
 - (BOOL)holds:(SZFriendsLaneID)laneID transfer:(SZFriendsTransferKey)key block:(uint32_t)block {
@@ -199,6 +199,22 @@ static double SZFWindowBest(NSMutableData *samples, double value, double now, BO
         if (p->lane == laneID) return YES;
     }
     return NO;
+}
+
+- (BOOL)isWanted:(SZFriendsTransferKey)key block:(uint32_t)block {
+    SZFTransfer *transfer = [self transfer:key];
+    return transfer != nil && block < transfer->geometry.blocks && [transfer isWanted:block];
+}
+
+// `lane` (up or about to come up) takes units only in aligned groups of `units` (a pull's holder asked for whole
+// blocks, each `units` slices): given one, it takes the group's others that no lane holds with it, and it is not given
+// one of a group another lane holds part of (that lane's part would come twice).
+- (void)setLane:(SZFriendsLaneID)laneID group:(uint32_t)units {
+    if (units > 1) {
+        _groups[@(laneID)] = @(units);
+    } else {
+        [_groups removeObjectForKey:@(laneID)];
+    }
 }
 
 - (BOOL)placeAsked:(SZFriendsLaneID)laneID transfer:(SZFriendsTransferKey)key block:(uint32_t)block now:(double)now {
