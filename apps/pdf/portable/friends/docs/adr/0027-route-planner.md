@@ -217,9 +217,10 @@ implementations follow.
 
 ### 4. The views
 
-PROTOCOL.md § Shared objects, Route gains two optional keys that older views ignore:
+PROTOCOL.md § Shared objects, Route gains optional keys that older views ignore:
 
-- `carried`: the methods carrying data now, the session's first, then its lanes' (`["internet", "bluetooth"]`);
+- `carried`: the methods the session and its lanes are up on now, the session's first, then its lanes'
+  (`["internet", "bluetooth"]`);
   views draw one icon per method on the right of a friend's row, of the You row and of each row of Your computers,
   and in the conversation header after the subtitle, in that order, then the found methods not carrying (a7bb20d2),
   each icon once. Icons are on the right only, never before the words. The You conversation's header carries the
@@ -228,7 +229,11 @@ PROTOCOL.md § Shared objects, Route gains two optional keys that older views ig
 - `vpn`: `null`, or `{ "ours": bool, "theirs": bool }` for an Internet or relay route; views draw a small shield on
   that route's icon, and the route's `label` and the row's accessibility label say it in words written for the
   reader: "Online, direct, through your VPN", "… through Mei’s VPN", "… through your VPN and Mei’s"; for the person's
-  own devices the device's name ("… through the phone’s VPN").
+  own devices the device's name ("… through the phone’s VPN"). The shield takes its icon's colour.
+- `moving`, `moving_label`: an icon is drawn in its route's colour only while its method is in `moving` (file bytes
+  moved on it in the last 1.5 s, from the helper's route meter); otherwise it is grey, so with nothing being sent
+  every icon is grey. `moving_label` ("Sending over Bluetooth") is the tooltip while something moves and is read
+  aloud after the route's words. Both are sent only while something moves.
 
 ## Alternatives considered
 
