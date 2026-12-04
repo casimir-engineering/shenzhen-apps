@@ -27,6 +27,8 @@ FRIENDS_INCLUDES := -Ifriends
 # helper built with any of it says so in its log at every start (SZFriendsHelperMain.m).
 # -DSZFRIENDS_TEST_BLUETOOTH_ONLY=1 reaches its own devices only over Bluetooth (no other nearby dial, nothing
 # online), so a test measures Bluetooth alone; the phones' core reads SZFRIENDS_TEST_BLUETOOTH_ONLY when compiled.
+# -DSZFRIENDS_TEST_SILENT_NOTIFICATIONS=1 posts notifications without sound, for a test build on someone's own Mac; the
+# phones' app reads SZFRIENDS_TEST_SILENT_NOTIFICATIONS when compiled (tauri/src/phone/notify.rs).
 FRIENDS_TEST_BUILD_FLAGS ?=
 FRIENDS_OBJC_FLAGS = $(MAC_TARGET_FLAGS) -fobjc-arc -Wall -Wextra -Werror $(FRIENDS_INCLUDES) $(FRIENDS_TEST_BUILD_FLAGS) \
 	$(if $(strip $(FRIENDS_TEST_BUILD_FLAGS)),-DSZFRIENDS_TEST_BUILD_FLAGS_SET=1)

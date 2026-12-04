@@ -189,7 +189,13 @@ mod native {
 
     impl<R: Runtime> Notifier for PhoneNotifier<R> {
         fn post(&self, request: &Request) {
-            self.call("notifyPost", request.to_json());
+            let mut payload = request.to_json();
+            // A test build made to run on someone's own phone (SZFRIENDS_TEST_SILENT_NOTIFICATIONS when compiled; release
+            // tooling refuses SZFRIENDS_TEST_*) posts every notification without sound or vibration.
+            if option_env!("SZFRIENDS_TEST_SILENT_NOTIFICATIONS").is_some() {
+                payload["silent"] = json!(true);
+            }
+            self.call("notifyPost", payload);
         }
 
         fn withdraw(&self, thread: &str) {

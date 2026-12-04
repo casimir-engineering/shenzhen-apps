@@ -171,7 +171,11 @@ static void SZFriendsNotifyOpen(NSString *urlString, NSString *_Nullable appPath
     content.title = request[@"title"];
     content.body = request[@"body"];
     content.threadIdentifier = request[@"thread"];
+#if SZFRIENDS_TEST_SILENT_NOTIFICATIONS
+    content.sound = nil; // a test build for someone's own Mac (FRIENDS_TEST_BUILD_FLAGS): no sound
+#else
     content.sound = [UNNotificationSound defaultSound];
+#endif
     NSString *category = [self categoryForRequest:request];
     if (category != nil) content.categoryIdentifier = category;
     NSData *json = [NSJSONSerialization dataWithJSONObject:request options:0 error:NULL];
@@ -227,8 +231,12 @@ static void SZFriendsNotifyOpen(NSString *urlString, NSString *_Nullable appPath
          withCompletionHandler:(void (^)(UNNotificationPresentationOptions options))completionHandler {
     (void)center, (void)notification;
     // The helper is never the app in front: show it as any notification.
+#if SZFRIENDS_TEST_SILENT_NOTIFICATIONS
+    completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+#else
     completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
                       UNNotificationPresentationOptionSound);
+#endif
 }
 
 @end

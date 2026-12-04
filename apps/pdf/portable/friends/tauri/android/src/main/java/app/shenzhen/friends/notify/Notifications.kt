@@ -43,6 +43,8 @@ class Request(
   val time: String?,
   val url: String,
   val reply: ReplyLabels?,
+  /** A test build's: no sound or vibration (SZFRIENDS_TEST_SILENT_NOTIFICATIONS, tauri/src/phone/notify.rs). */
+  val silent: Boolean = false,
 )
 
 class ReplyLabels(val label: String, val placeholder: String, val send: String)
@@ -147,6 +149,7 @@ object Notifications {
       .setWhen(millis(request.time))
       .setShowWhen(true)
       .setAutoCancel(true)
+      .setSilent(request.silent)
       .setGroup(request.thread)
       .setCategory(if (request.kind == "message") NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_SOCIAL)
       .setPriority(if (id == MESSAGES) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
