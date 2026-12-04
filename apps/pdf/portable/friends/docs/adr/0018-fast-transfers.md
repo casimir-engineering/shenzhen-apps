@@ -55,7 +55,10 @@ handshake range 0 to 4). The handshake's capability bits (field 26, u32be, none 
   from before pieces keep working with whole blocks: to such a peer a partly received block is wanted whole;
 - bit 4 `LZ4 parts` (§ 9.4): this side reads LZ4 PARTs (Codec 2);
 - bit 7 `AES session` (§ 9.2 (c)): this side has hardware AES and runs a session's transport on AES-256-GCM after
-  its first message. (Bit 5 is ADR 0019's, bit 6 ADR 0022's.)
+  its first message. (Bit 5 is ADR 0019's, bit 6 ADR 0022's, bit 8 ADR 0024's.)
+- bit 9 `piece asks` (§ 9.6, 2026-12-04): this side, holding a copy it serves by blocks (Get again, a copy for
+  another of the person's devices), serves a WANT's Pieces for it and drops pieces a HAVE's Pieces names. A pull asks
+  such a holder by pieces; one without the bit gets WANT BLOCKS as before.
 
 A session uses anything below only when its negotiated minor is 4 or more **and** both sides set bit 0. Otherwise
 everything stays exactly as ADR 0001 has it: OFFER with the BLAKE2b digest, CHUNK in order, PROGRESS, DONE, ACK, one
@@ -135,6 +138,10 @@ route change costs the pieces that were in flight, not a whole block (a 1 MiB bl
 - A PART still lies inside one block and need not be aligned to pieces; a piece has arrived once every byte of it
   has. A sender may give the pieces of one block to several lanes: the Rust helper schedules 256 KiB slices (§ 7), so
   a Bluetooth lane takes 1.5 s of work at a time and the last slices never wait behind it.
+- In a pull (§ 9.6) the receiver asks a holder that sets bit 9 for pieces with a WANT of Pieces alone, on the session
+  or lane that serves the copy, and drops pieces asked there with a HAVE of Pieces alone. The holder sends exactly the
+  pieces asked, outside its window; § 3's limits hold because the puller asks pieces of at most 64 blocks (64 MiB) not
+  yet complete at once.
 
 Per transfer at most 64 blocks, and at most 64 MiB, may be wanted, partly received and not complete at once; a sender
 that goes past it is closed. That bounds what a peer can make a receiver hold whether it buffers blocks in memory
@@ -417,7 +424,15 @@ Each with its cost and benefit; the journal keeps the full list, including those
    scheduler cancels is reported to that holder in a HAVE, and a holder that leaves gives its blocks back. Every
    holder must announce the same root in BLOCKS FOLLOW. Nothing new on the wire. Amended by ADR 0025: when the
    scheduler asks for a lane, the puller dials one (Bluetooth to an own device, by § 6's rules to a friend), and each
-   live lane of a holder's group is a holder of its own.
+   live lane of a holder's group is a holder of its own. Amended 2026-12-04 (bit 9, § 1): the scheduler works in
+   256 KiB slices, so a Bluetooth holder at 90 KB/s is given about 3 s of work at a time instead of a 1 MiB block's
+   12 s. A holder that sets bit 9 is asked for a slice's pieces (WANT with Pieces); a holder without it is asked for the
+   whole block (WANT BLOCKS) and takes all of that block's slices. Of the first block asked of a holder (the ask that
+   brings its tree) a holder with bit 9 keeps the first slice and is told in a HAVE's Pieces that the rest is not its
+   to send. A slice is credited to the holder whose part completed it once all its pieces are here. Blocks are still
+   checked whole against their leaves, and a block that fails is asked for again whole. A slice the scheduler cancels
+   is reported to that holder in a HAVE: its pieces, or for a holder without bit 9 the whole block once none of its
+   slices is asked there.
 7. **Apple's peer-to-peer Wi-Fi (kept, tuned in WP3).** AWDL is already used where available. It shares the radio with
    the infrastructure network by time-slicing, so a lane on each rarely beats one: the scheduler measures, and an AWDL
    lane is opened beside a LAN lane only when the LAN lane is below 25 MB/s. Wi-Fi Aware on iPhone and Android is noted
@@ -431,12 +446,20 @@ Each with its cost and benefit; the journal keeps the full list, including those
    longer waits on the disk (§ 3), which matters more as radios get faster. Amended 2026-11-29 for the Rust helper: an
    Android phone's stack takes 170 to 236 KB/s into an L2CAP channel while its radio carries 43 to 98, so its messages
    waited seconds behind file data; its Bluetooth links are now paced to the radio by the receiver's piece HAVEs
-   (`service/radio_pace.rs`), with 4 KiB parts and an 8 KiB write budget, and the Mac and the Rust helper acknowledge
+   (`service/radio_pace.rs`), with 4 KiB parts and an 8 KiB write budget (16 KiB since 2026-12-04, below), and the Mac and the Rust helper acknowledge
    pieces of copies and pulls over Bluetooth as they do a transfer's (to a peer that sets Pieces, bit 3). CoreBluetooth holds back on its own, so the Mac keeps 16 KiB. The pace
    holds only writes that carry PARTs (only those are acknowledged); a radio that stalls keeps its last rate and the
    stack takes no more than a quarter second of it and two pieces, and a delivery that falls while the stack still
    holds data is a slower radio, not an empty stack (simulated: an 8 s stall leaves 48 KB queued instead of 1.1 MB, and
-   a step from 90 to 10 KB/s 49 KB instead of 634 KB).
+   a step from 90 to 10 KB/s 49 KB instead of 634 KB). Amended 2026-12-04: that pace learned its rate from what the
+   HAVEs said arrived while it held the stack to it, so sparse HAVEs read as a slower radio and the rate fell to
+   12 KB/s on a 90 KB/s link. It now paces like BBR: the stack may hold the delivery rate times the round trip plus a
+   piece and a quarter second (at least 24 KiB), the rate is the best of the last 4 s and the round trip the least of
+   the last 12 s, every 10 s it holds the stack to one piece for a round trip to measure it again, and unacknowledged
+   bytes are forgotten after 2 s without a HAVE (simulated: steady 90 KB/s delivers 89.8 with 43 KB queued; a stall
+   keeps 78 KB queued; a step to 20 KB/s 51 KB). Each write on the phone is a platform call that returns once the
+   socket has it, and with one part in flight every part waited some 60 ms for the last one's call and the service's
+   pass (65 to 75 KB/s): Bluetooth's write budget is now 16 KiB, three parts.
 9. **Better loss recovery on Internet paths (adopted, WP3, measured first).** Data channels may hold 8 MiB buffered
    instead of 1 MiB, so one is no longer capped near 1 MiB per round trip (26 MB/s at 40 ms, 7 MB/s at 150 ms), with
    usrsctp's buffers raised to match and its H-TCP module chosen instead of the RFC 4960 default where the NAT

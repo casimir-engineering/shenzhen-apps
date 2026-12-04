@@ -79,11 +79,17 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes);
 - (void)wantAll; // a first acceptance, before any WANT
 // Blocks the receiver checked and wrote. NO for ranges past the file.
 - (BOOL)have:(NSData *)ranges;
+// A WANT's Pieces (a pull asking by slices, ADR 0018 § 9.6): these pieces are sent, and only these of their block
+// (unless it is wanted whole), even if sent before, outside the window. NO for pieces past the file.
+- (BOOL)wantPieces:(NSData *)pieces;
+// A HAVE's Pieces: the receiver has these pieces or takes them from elsewhere; those not yet sent are not sent.
+- (BOOL)havePieces:(NSData *)pieces;
 @property(nonatomic, readonly) BOOL allAcknowledged;
 // Bytes of the blocks the receiver acknowledged (a copy's progress as the other side sees it).
 @property(nonatomic, readonly) uint64_t acknowledgedBytes;
-@property(nonatomic, readonly) BOOL idle; // nothing queued or being cut into parts
-// The block to read next, when no block is being sent and the window has room; NO otherwise.
+@property(nonatomic, readonly) BOOL idle; // nothing queued (whole or by pieces) or being cut into parts
+// The block to read next, when no block is being sent and the window has room (blocks asked by pieces need none);
+// NO otherwise.
 - (BOOL)nextBlock:(uint32_t *)block;
 // That block as read from the snapshot: NO when it does not match its leaf (the snapshot changed).
 - (BOOL)loadBlock:(uint32_t)block data:(NSData *)data;

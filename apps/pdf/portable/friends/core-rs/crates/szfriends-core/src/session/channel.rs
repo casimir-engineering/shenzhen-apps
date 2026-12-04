@@ -105,11 +105,18 @@ impl LinkWrite {
         self.len() == 0
     }
 
-    /// The bytes of it that carry PARTs: what a receiver acknowledges piece by piece (ADR 0018 § 3).
-    pub fn part_bytes(&self) -> usize {
+    /// The bytes of file data its PARTs carry: what a receiver's piece HAVEs count (ADR 0018 § 3).
+    pub fn part_data_bytes(&self) -> usize {
+        let data = |plaintext: &[u8]| {
+            if plaintext.first() != Some(&(FrameType::Part as u8)) {
+                return 0;
+            }
+            let frame = crate::wire::Frame::decode(plaintext).ok();
+            frame.and_then(|f| f.get(crate::wire::tag::DATA).map(<[u8]>::len)).unwrap_or(0)
+        };
         match self {
             LinkWrite::Bytes(_) => 0,
-            LinkWrite::Seal(job) => job.framed_len_where(|p| p.first() == Some(&(FrameType::Part as u8))),
+            LinkWrite::Seal(job) => job.sum_of(data),
         }
     }
 

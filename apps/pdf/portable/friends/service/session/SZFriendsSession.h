@@ -126,10 +126,16 @@ typedef NS_OPTIONS(uint32_t, SZFriendsCapabilities) {
     // 26.11.19-1 and Shenzhen 3D 0.2.10). An Android phone that sets it dials Bluetooth with full-size packets, so a
     // Mac leaves the dial to it (+PhoneDials).
     SZFriendsCapabilityProtocol2 = 1u << 8,
+    // Bit 9: piece asks in pulls (ADR 0018 § 9.6): this helper serves a frame-29 WANT, and a HAVE's Pieces, naming a
+    // copy it serves on that session or lane by blocks (Get again, a copy for another of the person's devices): it
+    // sends exactly the pieces asked, and drops pieces a HAVE names. A pull asks a holder that sets it for 256 KiB
+    // slices; one without it is asked for whole blocks (WANT BLOCKS) as before. Set with fast transfers.
+    SZFriendsCapabilityPieceAsks = 1u << 9,
 };
 // What a new channel sets: fast transfers, unless the helper switched them off (settings key transfers.fast, read as
 // it starts) or SZFRIENDS_TEST_FAST_TRANSFERS=0 plays a released helper in a test home; with them, an AES session
-// where this Mac has hardware AES, unless SZFRIENDS_TEST_AES_SESSION=0.
+// where this Mac has hardware AES, unless SZFRIENDS_TEST_AES_SESSION=0; piece asks, unless SZFRIENDS_TEST_PIECE_ASKS=0
+// plays a holder from before them.
 SZFriendsCapabilities SZFriendsDefaultCapabilities(void);
 void SZFriendsSetFastTransfersEnabled(BOOL enabled);
 // ADR 0019: new channels also set SZFriendsCapabilityDirectWiFiBoost (with fast transfers) once the helper can join a
@@ -361,6 +367,8 @@ typedef BOOL (^SZFriendsRemoteKeyPolicy)(NSData *_Nullable remoteIdentityKey, SZ
 @property(nonatomic, readonly) BOOL fastTransfers;
 // Both sides set capability bit 3 on a fast session: Pieces go to this peer (ADR 0018 § 3).
 @property(nonatomic, readonly) BOOL pieces;
+// Both sides set capability bit 9 on a fast session: a pull may ask this peer for pieces (ADR 0018 § 9.6).
+@property(nonatomic, readonly) BOOL pieceAsks;
 // Both sides set capability bit 7 on a fast session: the transport is AES-256-GCM from its second message each way
 // (ADR 0018 § 9.2 (c)).
 @property(nonatomic, readonly) BOOL aesSession;

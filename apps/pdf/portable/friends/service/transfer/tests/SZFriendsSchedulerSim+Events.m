@@ -92,6 +92,7 @@ NS_ASSUME_NONNULL_BEGIN
         for (NSUInteger w = 0; w < _covered[ev.block].length / 8; w++) have += (uint64_t)__builtin_popcountll(bits[w]);
         if (have >= needed) {
             complete[ev.block] = 1;
+            _out.laneCompleted[i] = @([_out.laneCompleted[i] unsignedIntValue] + 1);
             [self sendBack:i block:ev.block want:NO];
         }
         return;

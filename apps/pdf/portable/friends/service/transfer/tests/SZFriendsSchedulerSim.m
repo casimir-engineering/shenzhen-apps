@@ -436,6 +436,7 @@ SZFSimOutcome *SZFSimRun(SZFSimScenario *scenario) {
     SZFSimOutcome *out = [[SZFSimOutcome alloc] init];
     out.doneAt = -1;
     out.laneSentBytes = [NSMutableArray array];
+    out.laneCompleted = [NSMutableArray array];
     out.laneLastWrite = [NSMutableArray array];
     out.laneUp = [NSMutableArray array];
     out.laneUpAt = [NSMutableArray array];
@@ -443,6 +444,7 @@ SZFSimOutcome *SZFSimRun(SZFSimScenario *scenario) {
     out.requests = [NSMutableArray array];
     for (NSUInteger i = 0; i < scenario.lanes.count; i++) {
         [out.laneSentBytes addObject:@0];
+        [out.laneCompleted addObject:@0];
         [out.laneLastWrite addObject:@0];
         [out.laneUp addObject:@NO];
         [out.laneUpAt addObject:@-1];

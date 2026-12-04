@@ -110,6 +110,18 @@ fn every_scenario_meets_its_expectations() {
                 failures.push(format!("{name}: {route} carried nothing"));
             }
         }
+        // What a lane carried that counted: routes that must complete a unit (its last missing part came on them), and
+        // routes that must complete none.
+        for (key, some) in [("completed", true), ("completed_none", false)] {
+            for route in expect[key].as_array().into_iter().flatten() {
+                let route = route.as_str().unwrap();
+                let completed: u32 =
+                    out.lanes.iter().filter(|l| route_name(l.route) == route).map(|l| l.completed).sum();
+                if (completed > 0) != some {
+                    failures.push(format!("{name}: {route} completed {completed} units"));
+                }
+            }
+        }
         // The owner's relay rule (ADR 0020): the relay beside a working direct lane, and how soon a lane that came up
         // later (a route that appeared) carried its first part.
         if let Some(max) = expect["max_relay_beside_direct_kib"].as_u64() {

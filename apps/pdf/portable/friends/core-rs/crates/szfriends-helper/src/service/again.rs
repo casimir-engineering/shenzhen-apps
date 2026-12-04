@@ -217,9 +217,22 @@ impl State {
         }
         let Some(transfer) = frame.get(tag::ID).map(super::hex) else { return false };
         match frame.frame_type {
+            // A pull asking by slices (capability bit 9): exactly these pieces of what this session serves.
+            FrameType::Want => {
+                let Some(serving) = self.again.serving.get_mut(&(id, transfer)) else { return false };
+                let ranges = szfriends_core::transfer::frames::ranges_of(frame, tag::RANGES).unwrap_or_default();
+                let pieces = szfriends_core::transfer::frames::ranges_of(frame, tag::PIECES).unwrap_or_default();
+                let _ = serving.serve.want(&ranges);
+                let _ = serving.serve.want_pieces(&pieces);
+                serving.heard();
+                true
+            }
             FrameType::Have => {
                 let Some(serving) = self.again.serving.get_mut(&(id, transfer.clone())) else { return false };
                 let ranges = szfriends_core::transfer::frames::ranges_of(frame, tag::RANGES).unwrap_or_default();
+                let pieces = szfriends_core::transfer::frames::ranges_of(frame, tag::PIECES).unwrap_or_default();
+                // Pieces here already, or coming from elsewhere: not sent (a pull's slices, capability bit 9).
+                let _ = serving.serve.have_pieces(&pieces);
                 let _ = serving.serve.have(&ranges);
                 serving.heard();
                 let sync = serving.sync;

@@ -1,8 +1,9 @@
 //! One file pulled from every device that holds it at once (ADR 0018 § 9.6), in the Rust helper: Get again from a
 //! friend's devices (AGAIN 4 and 5), and a copy from the person's own devices (SYNC 7 and 8) together with the friend
-//! who sent the file. WP6's planner (`transfer::pull`) gives each holder blocks by its measured speed; this file asks
-//! for them, takes what arrives into one copy by blocks (`transfer::block_copy`, which resumes from its map after a
-//! cut or a restart), and drops a holder that leaves, whose blocks the others then serve.
+//! who sent the file. WP6's planner (`transfer::pull`) gives each holder 256 KiB slices by its measured speed; this
+//! file asks for them (by pieces of a holder that sets capability bit 9, by whole blocks of one without), takes what
+//! arrives into one copy by blocks (`transfer::block_copy`, which resumes from its map after a cut or a restart), and
+//! drops a holder that leaves, whose slices the others then serve.
 //!
 //! Holders must hold the same file: each serves only after checking its bytes against the file's digest (a stale
 //! version is answered NONE), and one whose tree differs from the copy's is not asked again. Only on sessions that
@@ -54,6 +55,8 @@ struct Holder {
     delivered: u32,
     /// The block it was first asked for (which brings its tree), and when: the planner counts it as asked.
     probe: Option<(u32, Duration)>,
+    /// Its session set capability bit 9: it may be asked for pieces (a slice at a time) rather than whole blocks.
+    piece_asks: bool,
 }
 
 impl Holder {
@@ -366,13 +369,15 @@ impl State {
                 continue;
             }
             let route = self.sessions.map.get(&id).map_or(RouteMethod::Lan, |s| s.meta.race_route(&s.channel));
+            let piece_asks = self.sessions.map.get(&id).is_some_and(|s| s.channel.piece_asks());
             let missing = current.copy.missing();
             let probe = nth_block(&missing, current.probes).unwrap_or(0);
             current.probes += 1;
             let probe = Some((probe, monotonic_now()));
-            current
-                .holders
-                .insert(id, Holder { via, route, head, bytes: 0, up: false, out: false, delivered: 0, probe });
+            current.holders.insert(
+                id,
+                Holder { via, route, head, bytes: 0, up: false, out: false, delivered: 0, probe, piece_asks },
+            );
             let shift = current.copy.shift();
             let transfer = current.transfer_id.clone();
             let block = probe.map_or(0, |(block, _)| block);
@@ -407,30 +412,44 @@ impl State {
         let actions = pull.take_actions();
         let (transfer, shift) = (current.transfer_id.clone(), current.copy.shift());
         if !actions.is_empty() {
-            let wants: u64 = actions
-                .iter()
-                .map(|a| match a {
-                    PullAction::Want { ranges, .. } => ranges.iter().map(|r| u64::from(r.1)).sum(),
-                    PullAction::Have { .. } | PullAction::OpenLane { .. } => 0,
-                })
-                .sum();
+            let (mut blocks, mut pieces) = (0u64, 0u64);
+            for action in &actions {
+                if let PullAction::Want { ranges, pieces: asked, .. } = action {
+                    blocks += ranges.iter().map(|r| u64::from(r.1)).sum::<u64>();
+                    pieces += asked.iter().map(|r| u64::from(r.1)).sum::<u64>();
+                }
+            }
             crate::log!(
-                "pull {}: planner asks {wants} blocks in {} actions",
+                "pull {}: planner asks {blocks} blocks and {pieces} pieces in {} actions",
                 &transfer[..transfer.len().min(8)],
                 actions.len()
             );
         }
+        let wire = super::unhex(&transfer).unwrap_or_default();
         for action in actions {
             match action {
-                PullAction::Want { source, ranges } => {
-                    let via = self.pulls.current.as_ref().and_then(|c| c.holders.get(&source)).map(|h| h.via);
-                    if let Some(via) = via {
+                PullAction::Want { source, ranges, pieces } => {
+                    let holder = self.pulls.current.as_ref().and_then(|c| c.holders.get(&source));
+                    let Some((via, piece_asks)) = holder.map(|h| (h.via, h.piece_asks)) else { continue };
+                    if !ranges.is_empty() {
                         self.ask_holder(source, via, &transfer, shift, ranges);
                     }
+                    // A slice's pieces, asked on the session or lane that serves the file (capability bit 9).
+                    if piece_asks && !pieces.is_empty() && wire.len() == 16 {
+                        if let Some(current) = self.pulls.current.as_mut() {
+                            current.wants += 1;
+                        }
+                        for frame in frames::want_with_pieces(&wire, &[], &pieces) {
+                            self.send_on(source, &frame);
+                        }
+                    }
                 }
-                PullAction::Have { source, ranges } => {
-                    if let Some(wire) = super::unhex(&transfer) {
-                        for frame in frames::have(&wire, &ranges, &[]) {
+                PullAction::Have { source, ranges, pieces } => {
+                    let piece_asks =
+                        self.pulls.current.as_ref().and_then(|c| c.holders.get(&source)).is_some_and(|h| h.piece_asks);
+                    let pieces = if piece_asks { pieces } else { Vec::new() };
+                    if wire.len() == 16 {
+                        for frame in frames::have_with_pieces(&wire, &ranges, &[], &pieces) {
                             self.send_on(source, &frame);
                         }
                     }

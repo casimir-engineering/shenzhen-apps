@@ -87,6 +87,8 @@ static BOOL SZFriendsCreatesFriendship(SZFriendsFrameType type) {
     [self noteFrame:frame onLink:link];
     // A HAVE for a file this side gives again or copies to another of our devices by blocks (+Copies).
     if (frame.type == SZFriendsFrameTypeHave && [self link:link receivedCopyHave:frame]) return;
+    // A pull's WANT of slices for such a file (capability bit 9).
+    if (frame.type == SZFriendsFrameTypeWant && [self link:link receivedCopyWant:frame]) return;
     // HASHES and PARTs of a copy this side asked for by blocks (+Copies).
     if ((frame.type == SZFriendsFrameTypeHashes || frame.type == SZFriendsFrameTypePart) &&
         [self link:link receivedCopyFrame:frame]) {

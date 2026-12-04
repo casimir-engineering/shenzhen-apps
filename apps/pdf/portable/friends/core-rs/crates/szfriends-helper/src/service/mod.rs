@@ -326,6 +326,8 @@ pub const ENV_TEST_LANES: &str = "SZFRIENDS_TEST_LANES";
 pub const ENV_TEST_AES_LANES: &str = "SZFRIENDS_TEST_AES_LANES";
 pub const ENV_TEST_AES_SESSION: &str = "SZFRIENDS_TEST_AES_SESSION";
 pub const ENV_TEST_COMPRESSED_PARTS: &str = "SZFRIENDS_TEST_COMPRESSED_PARTS";
+/// A test home's switch for piece asks in pulls (ADR 0018 § 9.6): "0" plays a holder released before them.
+pub const ENV_TEST_PIECE_ASKS: &str = "SZFRIENDS_TEST_PIECE_ASKS";
 pub(crate) use test_routes::{route_name, route_rates};
 pub use test_routes::{ENV_TEST_ROUTE_BUFFERS, ENV_TEST_ROUTE_DELAYS, ENV_TEST_ROUTE_RATES, ENV_TEST_ROUTE_SILENCE};
 

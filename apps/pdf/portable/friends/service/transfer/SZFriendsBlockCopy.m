@@ -240,6 +240,10 @@ static SZFriendsBlockSet *SZFriendsCopyRecheck(int fd, SZFriendsBlockGeometry ge
     return pairs;
 }
 
+- (NSData *)takeArrivedPieces {
+    return [_assembly takeArrivedPieces] ?: [NSData data];
+}
+
 - (uint64_t)receivedBytes {
     if (_assembly.leaves == nil) return 0;
     uint64_t bytes = 0;

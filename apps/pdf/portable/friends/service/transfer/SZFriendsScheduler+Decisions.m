@@ -133,15 +133,18 @@ NS_ASSUME_NONNULL_BEGIN
     return candidateETA <= [self finishTime:others bytes:unassigned] ? candidate : nil;
 }
 
-// The next block to place: open blocks that lost their lane first, then the lowest unassigned one of the first
-// transfer within § 3's limits.
-- (nullable SZFTransfer *)nextBlock:(uint32_t *)blockOut {
+// The next block to place, except those in `skip` (transfer key, block): open blocks that lost their lane first, then
+// the lowest unassigned one of the first transfer within § 3's limits.
+- (nullable SZFTransfer *)nextBlock:(uint32_t *)blockOut skip:(NSSet<NSArray<NSNumber *> *> *)skip {
     for (SZFTransfer *transfer in _transfers) {
         // The lowest open block with no live placement: through the open ones (64 at most), not every unassigned.
         NSUInteger found = NSNotFound;
         for (NSNumber *open in transfer->open) {
             NSUInteger block = open.unsignedIntegerValue;
-            if (block < found && [transfer->unassigned containsIndex:block]) found = block;
+            if (block < found && [transfer->unassigned containsIndex:block] &&
+                ![skip containsObject:@[ @(transfer->key), open ]]) {
+                found = block;
+            }
         }
         if (found != NSNotFound) {
             *blockOut = (uint32_t)found;
@@ -150,6 +153,9 @@ NS_ASSUME_NONNULL_BEGIN
     }
     for (SZFTransfer *transfer in _transfers) {
         NSUInteger first = transfer->unassigned.firstIndex;
+        while (first != NSNotFound && [skip containsObject:@[ @(transfer->key), @(first) ]]) {
+            first = [transfer->unassigned indexGreaterThanIndex:first];
+        }
         if (first == NSNotFound) continue;
         if (transfer->open.count < SZFriendsBlocksInFlightMax &&
             transfer->openBytes + [transfer bytes:(uint32_t)first] <= SZFriendsBytesInFlightMax) {
@@ -165,20 +171,75 @@ NS_ASSUME_NONNULL_BEGIN
     NSArray<NSNumber *> *eligible = [self eligible:now];
     [self giveBack:eligible];
     uint64_t unassigned = [self unassignedBytes];
-    uint32_t block = 0;
-    SZFTransfer *transfer = nil;
-    while ((transfer = [self nextBlock:&block]) != nil) {
+    // Units of a group another lane holds part of are not given to lanes that take whole groups while other units are
+    // left (they wait for the other lanes); once only those are left, any lane may take them.
+    NSMutableSet<NSArray<NSNumber *> *> *skipped = [NSMutableSet set];
+    BOOL grouping = _groups.count > 0;
+    while (YES) {
+        uint32_t block = 0;
+        SZFTransfer *transfer = [self nextBlock:&block skip:skipped];
+        if (transfer == nil) {
+            if (grouping && skipped.count > 0) {
+                grouping = NO;
+                [skipped removeAllObjects];
+                continue;
+            }
+            break;
+        }
         uint64_t bytes = [transfer bytes:block];
-        NSNumber *lane = [self pick:eligible bytes:bytes blockBytes:1ull << transfer->geometry.shift
+        NSArray<NSNumber *> *grouped = grouping ? [self groupedLanes:transfer block:block eligible:eligible] : nil;
+        NSNumber *lane = [self pick:grouped ?: eligible bytes:bytes blockBytes:1ull << transfer->geometry.shift
                          unassigned:unassigned];
-        if (lane == nil) break;
+        if (lane == nil) {
+            if (grouped != nil && grouped.count < eligible.count) {
+                [skipped addObject:@[ @(transfer->key), @(block) ]];
+                continue;
+            }
+            if (grouping && skipped.count > 0) {
+                grouping = NO;
+                [skipped removeAllObjects];
+                continue;
+            }
+            break;
+        }
         [self assign:transfer block:block lane:lane.unsignedLongLongValue now:now];
         unassigned -= bytes;
+        // A lane that takes whole groups takes the rest of this one with it (no other lane holds any of it).
+        uint32_t units = _groups[lane].unsignedIntValue;
+        if (units > 1) {
+            uint32_t start = block / units * units;
+            for (uint32_t other = start; other < start + units; other++) {
+                if (other == block || ![transfer->unassigned containsIndex:other]) continue;
+                unassigned -= [transfer bytes:other];
+                [self assign:transfer block:other lane:lane.unsignedLongLongValue now:now];
+            }
+        }
     }
     BOOL allAssigned = YES;
     for (SZFTransfer *t in _transfers) allAssigned &= t->unassigned.count == 0;
     if (allAssigned) [self endgame:eligible now:now];
     [self askForLanes:eligible now:now];
+}
+
+// `eligible` without the lanes that take whole groups when another lane holds part of `block`'s group; nil when no
+// lane takes groups.
+- (nullable NSArray<NSNumber *> *)groupedLanes:(SZFTransfer *)transfer
+                                         block:(uint32_t)block
+                                      eligible:(NSArray<NSNumber *> *)eligible {
+    if (_groups.count == 0) return nil;
+    NSMutableArray<NSNumber *> *lanes = [NSMutableArray array];
+    for (NSNumber *laneID in eligible) {
+        uint32_t units = _groups[laneID].unsignedIntValue;
+        BOOL alone = YES;
+        if (units > 1) {
+            uint32_t start = block / units * units;
+            for (uint32_t unit = start; unit < start + units && alone; unit++) {
+                for (SZFPlacement *p in transfer->open[@(unit)]) alone &= p->lane == laneID.unsignedLongLongValue;
+            }
+        }
+        if (alone) [lanes addObject:laneID];
+    }
+    return lanes;
 }
 
 - (void)assign:(SZFTransfer *)transfer block:(uint32_t)block lane:(SZFriendsLaneID)laneID now:(double)now {
@@ -361,10 +422,12 @@ NS_ASSUME_NONNULL_BEGIN
 // A lane holding more than its cap gives back its newest blocks not yet sent whole, while another lane may take them
 // (ADR 0018 § 7): what a slow network lane took before its rate was measured (eight units), or before a faster lane
 // came up (one block beside it), would otherwise wait behind it while the others idle. It keeps its oldest block, the
-// one it is sending. Each goes back to the unassigned (and the lane hears to drop it).
+// one it is sending. Each goes back to the unassigned (and the lane hears to drop it). A lane that takes whole groups
+// keeps them: its holder sends the whole block anyway.
 - (void)giveBack:(NSArray<NSNumber *> *)eligible {
     if (eligible.count < 2) return;
     for (NSNumber *laneID in eligible) {
+        if (_groups[laneID] != nil) continue;
         SZFLane *lane = _lanes[laneID];
         while (YES) {
             NSNumber *seq = lane.holdSeqs.lastObject;

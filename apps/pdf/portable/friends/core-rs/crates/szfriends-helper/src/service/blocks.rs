@@ -30,13 +30,18 @@ const BULK_SMALL_FRAMES: usize = 64;
 const BULK_DEPTH_FAST: usize = 32;
 
 /// Room for another part: fewer than four frames queued (sixteen on a LAN or direct Wi-Fi link), or more but all of
-/// them small.
+/// them small. On Bluetooth small means within four of its parts: up to 60 KiB parts were queued there, seconds of
+/// the radio that still went out after the other side stopped the copy (2026-12-04).
 pub(crate) fn bulk_has_room(channel: &szfriends_core::session::SecureChannel, route: RouteMethod) -> bool {
-    let depth = if matches!(route, RouteMethod::Lan | RouteMethod::PeerToPeerWifi) { BULK_DEPTH_FAST } else { BULK_DEPTH };
+    let depth =
+        if matches!(route, RouteMethod::Lan | RouteMethod::PeerToPeerWifi) { BULK_DEPTH_FAST } else { BULK_DEPTH };
+    let part = if route == RouteMethod::Bluetooth {
+        super::lanes::part_bytes(route)
+    } else {
+        szfriends_core::wire::consts::PART_BYTES_MAX
+    };
     let frames = channel.queued_frames().1;
-    frames < depth
-        || (frames < BULK_SMALL_FRAMES
-            && channel.queued_bulk_bytes() < depth * szfriends_core::wire::consts::PART_BYTES_MAX)
+    frames < depth || (frames < BULK_SMALL_FRAMES && channel.queued_bulk_bytes() < depth * part)
 }
 /// The serve's own window; the scheduler sizes what each lane holds (2 × rate × round trip), within § 3's limits.
 const WINDOW_BYTES: u64 = 64 << 20;
@@ -399,13 +404,9 @@ impl State {
             let key = self.sessions.groups.schedules.get_mut(&head).map(|s| s.key(offer));
             for &lane in &lanes {
                 loop {
-                    let room = self
-                        .sessions
-                        .map
-                        .get(&lane)
-                        .is_some_and(|s| {
-                            s.channel.is_established() && bulk_has_room(&s.channel, s.meta.race_route(&s.channel))
-                        });
+                    let room = self.sessions.map.get(&lane).is_some_and(|s| {
+                        s.channel.is_established() && bulk_has_room(&s.channel, s.meta.race_route(&s.channel))
+                    });
                     if !room {
                         break;
                     }

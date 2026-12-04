@@ -138,6 +138,8 @@ static inline void SZFTypical(SZFriendsRouteMethod route, double *rate, double *
     double _trialAskedAt, _trialUpAt, _trialBefore;
     NSMutableDictionary<NSNumber *, NSNumber *> *_tried;
     NSMutableArray<SZFriendsLaneVerdict *> *_verdicts;
+    // Lanes that take units only in aligned groups of this many (a pull's holder asked for whole blocks of slices).
+    NSMutableDictionary<NSNumber *, NSNumber *> *_groups;
 }
 - (void)act:(SZFriendsScheduleKind)kind lane:(SZFriendsLaneID)lane transfer:(SZFriendsTransferKey)key
       block:(uint32_t)block;
@@ -171,7 +173,7 @@ static inline void SZFTypical(SZFriendsRouteMethod route, double *rate, double *
 - (double)finishTime:(NSArray<NSNumber *> *)lanes bytes:(uint64_t)bytes;
 - (nullable NSNumber *)pick:(NSArray<NSNumber *> *)eligible bytes:(uint64_t)bytes blockBytes:(uint64_t)blockBytes
                  unassigned:(uint64_t)unassigned;
-- (nullable SZFTransfer *)nextBlock:(uint32_t *)blockOut;
+- (nullable SZFTransfer *)nextBlock:(uint32_t *)blockOut skip:(NSSet<NSArray<NSNumber *> *> *)skip;
 - (void)fill:(double)now;
 - (void)assign:(SZFTransfer *)transfer block:(uint32_t)block lane:(SZFriendsLaneID)laneID now:(double)now;
 - (double)expected:(SZFPlacement *)p now:(double)now;

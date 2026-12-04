@@ -248,7 +248,12 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
     SZFriendsBlockSet *_acknowledged;
     NSData *_currentData;
     uint32_t _currentBlock;
-    NSUInteger _currentSent;
+    // Byte ranges of the current block still to send (NSRange): the whole block, or the pieces asked of it; whether it
+    // is sent whole (in the window) rather than by pieces.
+    NSMutableArray<NSValue *> *_runs;
+    BOOL _currentWhole;
+    // Pieces asked of blocks not queued whole (a pull asking by slices), by block.
+    NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_pieces;
     NSUInteger _partBytes;
     uint64_t _windowBytes;
 }
@@ -264,6 +269,8 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
         _leaves = [leaves copy];
         _queue = [NSMutableIndexSet indexSet];
         _inFlight = [NSMutableIndexSet indexSet];
+        _runs = [NSMutableArray array];
+        _pieces = [NSMutableDictionary dictionary];
         _acknowledged = [[SZFriendsBlockSet alloc] initWithCount:geometry.blocks];
         _partBytes = MIN(MAX(partBytes, (NSUInteger)1), SZFriendsPartBytesMax);
         _windowBytes = MIN(MAX(windowBytes, 2ull << geometry.shift), SZFriendsBytesInFlightMax);
@@ -282,7 +289,8 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
         for (uint64_t block = pairs[2 * i]; block < (uint64_t)pairs[2 * i] + pairs[2 * i + 1]; block++) {
             [_inFlight removeIndex:(NSUInteger)block];
             [_acknowledged remove:(uint32_t)block];
-            if (_currentData == nil || _currentBlock != block) [_queue addIndex:(NSUInteger)block];
+            [_pieces removeObjectForKey:@(block)];
+            if (_currentData == nil || _currentBlock != block || !_currentWhole) [_queue addIndex:(NSUInteger)block];
         }
     }
     return YES;
@@ -299,9 +307,91 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
         for (uint64_t block = pairs[2 * i]; block < (uint64_t)pairs[2 * i] + pairs[2 * i + 1]; block++) {
             [_inFlight removeIndex:(NSUInteger)block];
             [_queue removeIndex:(NSUInteger)block];
+            [_pieces removeObjectForKey:@(block)];
             [_acknowledged insert:(uint32_t)block];
+            // Its parts not yet sent go no further: on Bluetooth the rest of a block is seconds of the radio, which
+            // went on after the other side stopped the copy or took the block from elsewhere (2026-12-04).
+            if (_currentData != nil && _currentBlock == block) {
+                _currentData = nil;
+                [_runs removeAllObjects];
+            }
         }
     }
+    return YES;
+}
+
+- (uint32_t)pieceCount {
+    uint64_t pieces = (_geometry.size + (1ull << SZFriendsPieceShift) - 1) >> SZFriendsPieceShift;
+    return (uint32_t)MAX(pieces, 1);
+}
+
+- (NSRange)piecesOfBlock:(uint32_t)block {
+    uint64_t per = 1ull << (_geometry.shift - SZFriendsPieceShift), all = [self pieceCount];
+    uint64_t start = MIN(block * per, all), end = MIN((block + 1) * per, all);
+    return NSMakeRange((NSUInteger)start, (NSUInteger)(end - start));
+}
+
+- (BOOL)fitsPieces:(NSData *)pieces {
+    const uint32_t *pairs = pieces.bytes;
+    for (NSUInteger i = 0; i < pieces.length / 8; i++) {
+        if ((uint64_t)pairs[2 * i] + pairs[2 * i + 1] > [self pieceCount]) return NO;
+    }
+    return YES;
+}
+
+- (BOOL)wantPieces:(NSData *)pieces {
+    if (![self fitsPieces:pieces]) return NO;
+    uint8_t shift = _geometry.shift - SZFriendsPieceShift;
+    const uint32_t *pairs = pieces.bytes;
+    for (NSUInteger i = 0; i < pieces.length / 8; i++) {
+        for (uint64_t piece = pairs[2 * i]; piece < (uint64_t)pairs[2 * i] + pairs[2 * i + 1]; piece++) {
+            uint32_t block = (uint32_t)(piece >> shift);
+            [_acknowledged remove:block];
+            if ([_queue containsIndex:block]) continue;
+            NSMutableIndexSet *set = _pieces[@(block)];
+            if (set == nil) _pieces[@(block)] = set = [NSMutableIndexSet indexSet];
+            [set addIndex:(NSUInteger)piece];
+        }
+    }
+    return YES;
+}
+
+- (BOOL)havePieces:(NSData *)pieces {
+    if (![self fitsPieces:pieces]) return NO;
+    uint8_t shift = _geometry.shift - SZFriendsPieceShift;
+    NSUInteger pieceBytes = 1u << SZFriendsPieceShift;
+    const uint32_t *pairs = pieces.bytes;
+    for (NSUInteger i = 0; i < pieces.length / 8; i++) {
+        for (uint64_t piece = pairs[2 * i]; piece < (uint64_t)pairs[2 * i] + pairs[2 * i + 1]; piece++) {
+            uint32_t block = (uint32_t)(piece >> shift);
+            // A block queued whole is now asked by its other pieces.
+            if ([_queue containsIndex:block]) {
+                [_queue removeIndex:block];
+                _pieces[@(block)] = [NSMutableIndexSet indexSetWithIndexesInRange:[self piecesOfBlock:block]];
+            }
+            NSMutableIndexSet *set = _pieces[@(block)];
+            [set removeIndex:(NSUInteger)piece];
+            if (set != nil && set.count == 0) [_pieces removeObjectForKey:@(block)];
+            if (_currentData == nil || _currentBlock != block) continue;
+            uint64_t blockOffset = 0;
+            NSUInteger blockLength = 0;
+            SZFriendsGeometrySpan(_geometry, block, &blockOffset, &blockLength);
+            NSUInteger start = (NSUInteger)((piece << SZFriendsPieceShift) - blockOffset);
+            NSUInteger end = MIN(start + pieceBytes, _currentData.length);
+            NSMutableArray<NSValue *> *runs = [NSMutableArray array];
+            for (NSValue *value in _runs) {
+                NSRange run = value.rangeValue;
+                if (NSMaxRange(run) <= start || run.location >= end) {
+                    [runs addObject:value];
+                    continue;
+                }
+                if (run.location < start) [runs addObject:[NSValue valueWithRange:NSMakeRange(run.location, start - run.location)]];
+                if (NSMaxRange(run) > end) [runs addObject:[NSValue valueWithRange:NSMakeRange(end, NSMaxRange(run) - end)]];
+            }
+            _runs = runs;
+        }
+    }
+    if (_currentData != nil && _runs.count == 0) _currentData = nil;
     return YES;
 }
 
@@ -322,7 +412,7 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
 }
 
 - (BOOL)idle {
-    return _queue.count == 0 && _currentData == nil;
+    return _queue.count == 0 && _pieces.count == 0 && _currentData == nil;
 }
 
 - (BOOL)awaitingHave {
@@ -342,13 +432,23 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
 }
 
 - (BOOL)nextBlock:(uint32_t *)block {
-    if (_currentData != nil || _inFlight.count >= SZFriendsBlocksInFlightMax || _queue.count == 0) return NO;
-    uint32_t first = (uint32_t)_queue.firstIndex;
-    uint64_t offset = 0;
-    NSUInteger length = 0;
-    SZFriendsGeometrySpan(_geometry, first, &offset, &length);
-    if (_inFlight.count > 0 && [self inFlightBytes] + length > _windowBytes) return NO;
-    *block = first;
+    if (_currentData != nil) return NO;
+    // Blocks asked by pieces need no room in the window (the asker bounds what it asks).
+    BOOL whole = NO;
+    uint32_t first = 0;
+    if (_inFlight.count < SZFriendsBlocksInFlightMax && _queue.count > 0) {
+        first = (uint32_t)_queue.firstIndex;
+        uint64_t offset = 0;
+        NSUInteger length = 0;
+        SZFriendsGeometrySpan(_geometry, first, &offset, &length);
+        whole = _inFlight.count == 0 || [self inFlightBytes] + length <= _windowBytes;
+    }
+    NSNumber *byPieces = nil;
+    for (NSNumber *key in _pieces) {
+        if (byPieces == nil || key.unsignedIntValue < byPieces.unsignedIntValue) byPieces = key;
+    }
+    if (!whole && byPieces == nil) return NO;
+    *block = whole && (byPieces == nil || first < byPieces.unsignedIntValue) ? first : byPieces.unsignedIntValue;
     return YES;
 }
 
@@ -365,11 +465,30 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
     NSUInteger length = 0;
     SZFriendsGeometrySpan(_geometry, block, &offset, &length);
     if (data.length != length || !SZFriendsLeafMatches(block, data, _leaves)) return NO;
+    NSIndexSet *asked = [_queue containsIndex:block] ? nil : _pieces[@(block)];
     [_queue removeIndex:block];
-    [_inFlight addIndex:block];
+    [_pieces removeObjectForKey:@(block)];
+    _runs = [NSMutableArray array];
+    _currentWhole = asked == nil;
+    if (asked == nil) {
+        [_inFlight addIndex:block];
+        [_runs addObject:[NSValue valueWithRange:NSMakeRange(0, data.length)]];
+    } else {
+        // Only the pieces asked, as runs of adjacent ones.
+        [asked enumerateIndexesUsingBlock:^(NSUInteger piece, BOOL *stop) {
+            (void)stop;
+            NSUInteger start = (NSUInteger)(((uint64_t)piece << SZFriendsPieceShift) - offset);
+            NSUInteger end = MIN(start + (1u << SZFriendsPieceShift), data.length);
+            NSRange last = self->_runs.lastObject.rangeValue;
+            if (self->_runs.count > 0 && NSMaxRange(last) == start) {
+                self->_runs[self->_runs.count - 1] = [NSValue valueWithRange:NSMakeRange(last.location, end - last.location)];
+            } else {
+                [self->_runs addObject:[NSValue valueWithRange:NSMakeRange(start, end - start)]];
+            }
+        }];
+    }
     _currentBlock = block;
-    _currentData = data;
-    _currentSent = 0;
+    _currentData = _runs.count > 0 ? data : nil;
     return YES;
 }
 
@@ -378,7 +497,7 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
 }
 
 - (NSUInteger)nextPartLength {
-    return _currentData ? MIN(_currentSent + _partBytes, _currentData.length) - _currentSent : 0;
+    return _currentData && _runs.count ? MIN(_runs[0].rangeValue.length, _partBytes) : 0;
 }
 
 - (SZFriendsFrame *)nextPart {
@@ -386,21 +505,26 @@ NSData *SZFriendsIndexesAsRanges(NSIndexSet *indexes) {
     uint64_t offset = 0;
     NSUInteger length = 0;
     SZFriendsGeometrySpan(_geometry, _currentBlock, &offset, &length);
-    NSUInteger end = MIN(_currentSent + _partBytes, _currentData.length);
+    NSRange run = _runs.count ? _runs[0].rangeValue : NSMakeRange(0, 0);
+    NSUInteger from = run.location, end = from + MIN(run.length, _partBytes);
     SZFriendsFrame *frame = nil;
-    if (end > _currentSent) {
+    if (end > from) {
         // A view of the block, not a copy: each copy of a 60 KiB part was a fresh allocation whose pages faulted in,
         // as costly as encrypting it. The block stays alive until the last part using it is encoded.
         NSData *block = _currentData;
-        NSData *slice = [[NSData alloc] initWithBytesNoCopy:(void *)((const uint8_t *)block.bytes + _currentSent)
-                                                     length:end - _currentSent
+        NSData *slice = [[NSData alloc] initWithBytesNoCopy:(void *)((const uint8_t *)block.bytes + from)
+                                                     length:end - from
                                                 deallocator:^(void *bytes, NSUInteger length) {
                                                     (void)bytes, (void)length, (void)block;
                                                 }];
-        frame = SZFriendsPartFrame(_transferID, offset + _currentSent, slice);
+        frame = SZFriendsPartFrame(_transferID, offset + from, slice);
     }
-    _currentSent = end;
-    if (_currentSent >= _currentData.length) _currentData = nil;
+    if (end >= NSMaxRange(run)) {
+        if (_runs.count) [_runs removeObjectAtIndex:0];
+    } else {
+        _runs[0] = [NSValue valueWithRange:NSMakeRange(end, NSMaxRange(run) - end)];
+    }
+    if (_runs.count == 0) _currentData = nil;
     return frame;
 }
 

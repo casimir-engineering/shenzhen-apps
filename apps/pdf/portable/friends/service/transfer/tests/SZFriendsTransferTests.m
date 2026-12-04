@@ -99,6 +99,20 @@ static void TestScenarios(NSString *path) {
             }
             CHECK(carried, @"%@: %@ carried nothing", name, route);
         }
+        // What a lane carried that counted: routes that must complete a unit (its last missing part came on them),
+        // and routes that must complete none.
+        for (NSString *key in @[ @"completed", @"completed_none" ]) {
+            for (NSString *route in expect[key]) {
+                unsigned completed = 0;
+                for (NSUInteger i = 0; i < scenario.lanes.count; i++) {
+                    if ([SZFSimRouteName(scenario.lanes[i].route) isEqualToString:route]) {
+                        completed += [out.laneCompleted[i] unsignedIntValue];
+                    }
+                }
+                CHECK([key isEqualToString:@"completed"] ? completed > 0 : completed == 0, @"%@: %@ completed %u units",
+                      name, route, completed);
+            }
+        }
         // The owner's relay rule (ADR 0020): the relay beside a working direct lane, and how soon a lane that came up
         // later (a route that appeared) carried its first part.
         if (expect[@"max_relay_beside_direct_kib"]) {

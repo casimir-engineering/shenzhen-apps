@@ -58,16 +58,19 @@ extern const double SZFriendsBluetoothHelpsBelow;  // 4 MB/s
 - (NSArray<SZFriendsScheduleAction *> *)takeActions;
 
 - (void)laneEvent:(SZFriendsLaneEvent *)event now:(double)now;
-// A lane that comes up already asked for `block` of `key` (when `asked`): see the implementation. YES when it holds it.
-- (BOOL)laneUp:(SZFriendsLaneID)lane
+// A lane that comes up already asked for the units `asked` (NSNumber uint32) of `key`: see the implementation.
+- (void)laneUp:(SZFriendsLaneID)lane
          index:(uint8_t)index
          route:(SZFriendsRouteMethod)route
-         asked:(BOOL)asked
       transfer:(SZFriendsTransferKey)key
-         block:(uint32_t)block
+         asked:(NSArray<NSNumber *> *)asked
            now:(double)now;
 // Whether `lane` holds a copy of `block` of `key`.
 - (BOOL)holds:(SZFriendsLaneID)lane transfer:(SZFriendsTransferKey)key block:(uint32_t)block;
+// Whether `block` of `key` is wanted (not yet in a HAVE).
+- (BOOL)isWanted:(SZFriendsTransferKey)key block:(uint32_t)block;
+// `lane` (up or about to come up) takes units only in aligned groups of `units`: see the implementation.
+- (void)setLane:(SZFriendsLaneID)lane group:(uint32_t)units;
 - (void)addTransfer:(SZFriendsTransferKey)key geometry:(SZFriendsBlockGeometry)geometry;
 - (void)removeTransfer:(SZFriendsTransferKey)key;
 - (BOOL)hasTransfer:(SZFriendsTransferKey)key;

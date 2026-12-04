@@ -1636,7 +1636,9 @@ client capability.
   crossing on a one-lane route are both admitted, and the group ends with the sync session. Each lane is a holder of
   its own in the pull. WANT BLOCKS asked on a lane is served on it, and its BLOCKS FOLLOW or NONE, HASHES, PARTs and
   HAVEs stay on that lane; every other frame is handled as on the session. The side that dialled closes the lane after
-  30 s unused. Progress by route shows the lane's route as any other (`routes`, `segments`).
+  30 s unused. Progress by route shows the lane's route as any other (`routes`, `segments`). A pull hands out 256 KiB
+  slices (ADR 0018 § 9.6): a holder whose handshake sets capability bit 9 is asked for a slice's pieces (WANT with
+  Pieces) and told in a HAVE's Pieces what it need not send; one without bit 9 is asked for whole blocks as before.
 - **Wi-Fi Direct boost** ([ADR 0019](docs/adr/0019-wifi-direct-boost.md), under the rule of
   [ADR 0022](docs/adr/0022-direct-wifi-only-off-wifi.md)). When the two devices met only over Bluetooth, are not on the
   same network, each is on no Wi-Fi network or is a phone on mobile data, and the file would take at least 20 s longer
@@ -2910,6 +2912,7 @@ follows. Every path in the code that exists only for a protocol 1 peer carries t
 | Bluetooth dial between a Mac and an Android phone | The Mac dials at once; the phone dials with 27-byte packets | The phone asks for full-size packets and the 2M PHY before the channel opens; the Mac waits 8 s for a phone whose last session here set bit 8 | A Mac dials a protocol 1 phone at once (its own dial is faster than that phone's); a protocol 2 phone and a protocol 1 Mac may both dial, and the race keeps one session |
 | Copies between one person's computers (ADR 0023) | A computer pulls files up to 25 MB, and You files of any size, by itself | Nothing copies until the person presses Download here on that computer | Serves every pull the protocol 1 computer makes, as before; pulls nothing from it until Download here. No bit: a copy is always the receiver's request |
 | Lanes for pulls (ADR 0025) | No lane with an own device; Get again only on the session (so too the protocol 2 releases up to 26.11.29-1) | The puller dials a lane when the pull is slow; WANT BLOCKS on a lane is served there | Its CLOSE `lane refused` leaves an own-device copy on the sync session; it serves an AGAIN WANT BLOCKS on a lane as the session's, which the pull counts as the session's; no stop HAVE goes to a lane that never came up |
+| Piece asks in pulls (ADR 0018 § 9.6) | No bit 9: a pull asks it for whole blocks (WANT BLOCKS), so too earlier protocol 2 releases | Bit 9 in every handshake with fast transfers; a pull asks a holder that sets it for 256 KiB slices (WANT with Pieces) and drops slices with a HAVE's Pieces | Asks it for whole blocks with WANT BLOCKS, and names whole blocks only in its HAVEs |
 | Network status for the route planner (ADR 0027) | No STATUS; PING carries no field | Field 57 of PING, STATUS: Wi-Fi and LAN as hashes keyed by the session, Internet, VPN kind, NAT class, Bluetooth, power and measured rates (byte layout in ADR 0027 § 1, vectors in `fixtures/routes/status-vectors.json`); sent at session start, on every change and once a second while a file moves | A released helper skips the field as an unknown tag; its peer plans from what it sees (sightings, live routes, measurements) and today's defaults for the rest, and shows no VPN for that side |
 
 ## Changing this protocol
