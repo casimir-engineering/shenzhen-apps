@@ -77,23 +77,17 @@ NSString *SZFriendsOnlineCandidateSummary(SZFriendsOnlineCandidate *candidate);
 // toward the Internet, the physical interface beneath it that has a route of its own (en0, say), which a friend's
 // direct connection keeps its socket on; nil when no tunnel holds the route or no interface has one.
 NSString *_Nullable SZFriendsOnlineInterfaceAroundTunnel(void);
-// Which way a friend's direct connection takes on a network while a tunnel holds the route, by what connected there
-// before (SZFriendsOnlineAroundTunnel.m): around the tunnel until a connection that way never connects, then through
-// it by the default route, and back after that fails in turn. A way that connected is left only after two failures
-// in a row. One per process; any thread.
+// Which way a friend's direct connection takes on a network while a tunnel holds the route (ADR 0027 rule 6,
+// SZFriendsOnlineAroundTunnel.m): around the tunnel unless that failed twice on this network since the planner last
+// saw the inputs change. One per process; any thread.
 @interface SZFriendsOnlineTunnelMemory : NSObject
 + (instancetype)sharedMemory;
 - (BOOL)goesAroundOnNetwork:(NSString *)network;
+- (NSUInteger)aroundFailuresOnNetwork:(NSString *)network;
 // What a direct connection that went `around` (or not) on `network` came to: ICE connected, or it ended without.
 - (void)network:(NSString *)network wentAround:(BOOL)around connected:(BOOL)connected;
-// A friend's address is inside the VPN holding the route (SZFriendsOnlineAddressInsideTunnel) and a connection kept
-// around it did not connect: the next one on `network` follows the default route at once.
-- (void)peerInsideTunnelOnNetwork:(NSString *)network;
+- (void)forgetFailures;
 @end
-// Whether `address` (IPv4) is on the network of the VPN interface `tunnel`: another device of the same VPN, which a
-// socket kept on the physical interface cannot reach. A point-to-point tunnel address (/32, as WireGuard's) counts
-// as its /24, where such VPNs number their clients.
-BOOL SZFriendsOnlineAddressInsideTunnel(NSString *address, NSString *_Nullable tunnel);
 // The network a connection around `around` is on, for SZFriendsOnlineTunnelMemory: that interface, its IPv4 subnet
 // and the tunnel interface holding the route ("en0 192.168.1.0/24 under utun4"); nil when the interface has no IPv4
 // address. Wi-Fi's network name would need the location permission, which the helper does not ask for.
