@@ -202,7 +202,15 @@ static const NSUInteger kReplayCacheCapacity = 4096;
               friend:(SZFriendsOnlineFriend *)friend {
     NSData *key = friend.identityKey;
     for (SZFriendsOnlineAttempt *attempt in _attempts.copy) {
-        if (![attempt.peer isEqualToData:key]) continue;
+        if (![attempt.peer isEqualToData:key] || ![attempt startedOverBy:items]) continue;
+        if (SZFriendsOnlineTransportLog != NULL) {
+            SZFriendsOnlineTransportLog(@"online: the friend started over (a new offer on a new sid): our attempt "
+                                        @"ends and a new one answers it");
+        }
+        [attempt close];
+    }
+    for (SZFriendsOnlineAttempt *attempt in _attempts.copy) {
+        if (![attempt.peer isEqualToData:key] || attempt.ended) continue;
         if (attempt.role == SZFriendsOnlineRoleAnswerer) {
             // The friend's own attempt, on a new sid (the old one ran out): it carries on.
             [attempt continueWithSession:session channel:channel items:items];

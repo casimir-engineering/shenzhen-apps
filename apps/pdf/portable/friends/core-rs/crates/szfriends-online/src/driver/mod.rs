@@ -309,6 +309,14 @@ impl Driver {
             return;
         };
         let key = friend.identity_key;
+        let restarted: Vec<u64> =
+            self.attempts.values().filter(|a| a.peer() == key && a.started_over_by(&items)).map(|a| a.id).collect();
+        for id in restarted {
+            crate::transport::log_line(&format!(
+                "online: attempt {id} ends: the friend started over (a new offer on a new sid), so a new one answers it"
+            ));
+            self.with_attempt(id, host, |a, ctx| a.close(ctx));
+        }
         let answering = self.attempts.values().find(|a| a.peer() == key && a.role() == Role::Answerer).map(|a| a.id);
         if let Some(id) = answering {
             // The friend's own attempt, on a new sid (the old one ran out): it carries on.

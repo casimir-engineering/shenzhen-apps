@@ -181,6 +181,8 @@ id<SZFriendsByteStream> SZFriendsOnlineTrackStream(id<SZFriendsByteStream> strea
 @property(nonatomic, readonly) BOOL connected;
 // The route this attempt's stream carries the session on now: Internet when direct, Relay when relayed, else None.
 @property(nonatomic, readonly) SZFriendsRouteMethod carriedRoute;
+// Whether the friend's message 1 (`items`) on a new sid starts their side over instead of continuing this attempt.
+- (BOOL)startedOverBy:(NSArray<SZFriendsSignalItem *> *)items;
 // Answerer: the same friend opened a new sid for this attempt (the old one expired); its message 1 continues it.
 - (void)continueWithSession:(SZFriendsSignalingSession *)session
                     channel:(id<SZFriendsOnlineSignalChannel>)channel

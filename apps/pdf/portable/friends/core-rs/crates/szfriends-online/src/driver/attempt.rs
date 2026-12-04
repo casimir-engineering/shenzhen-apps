@@ -61,6 +61,8 @@ pub struct Attempt {
     pub(super) next_number: usize,
     pub(super) held: HashMap<u8, Vec<Item>>,
     pub(super) offers: HashMap<Kind, (Item, u8)>,
+    /// Answerer: the DTLS fingerprint of each offer the friend made in this attempt, by connection number.
+    pub(super) offer_fingerprints: HashMap<u8, Vec<u8>>,
     pub(super) outgoing: Vec<Item>,
     pub(super) remote_nat: NatClass,
     pub(super) remote_step: i16,
@@ -95,6 +97,7 @@ impl Attempt {
             next_number: 0,
             held: HashMap::new(),
             offers: HashMap::new(),
+            offer_fingerprints: HashMap::new(),
             outgoing: Vec::new(),
             remote_nat: NatClass::Unknown,
             remote_step: 0,
@@ -147,6 +150,24 @@ impl Attempt {
 
     pub fn connected(&self) -> bool {
         self.connected
+    }
+
+    /// Whether the friend's message 1 on a new sid starts their side over rather than continuing this attempt: an offer
+    /// for a connection this attempt already answered, under another certificate (the friend's helper restarted, as
+    /// a phone's does when the app updates), or any offer while our own offer carries a stream they no longer have.
+    /// Continuing would apply their new candidates to a connection that is gone on their side and leave their offer
+    /// unanswered until ours times out, about 30 s.
+    pub fn started_over_by(&self, items: &[Item]) -> bool {
+        items.iter().filter(|item| item.kind == ItemType::Description).any(|item| {
+            let number = item.byte(tag::CONNECTION);
+            match self.role {
+                Role::Answerer => {
+                    let fingerprint = item.data(tag::FINGERPRINT).unwrap_or(&[]);
+                    self.offer_fingerprints.get(&number).is_some_and(|known| known.as_slice() != fingerprint)
+                }
+                Role::Offerer => self.connected && Kind::from_byte(item.byte(tag::KIND)) == Some(Kind::Direct),
+            }
+        })
     }
 
     pub fn sid(&self) -> Option<&str> {
@@ -443,6 +464,9 @@ impl Attempt {
 
     fn apply_description(&mut self, ctx: &mut Ctx<'_>, item: &Item, number: u8, kind: Kind) {
         if self.role == Role::Answerer {
+            if let Some(fingerprint) = item.data(tag::FINGERPRINT) {
+                self.offer_fingerprints.entry(number).or_insert_with(|| fingerprint.to_vec());
+            }
             if !self.slots.contains_key(&number) {
                 self.answerer_offer_arrived(ctx, item.clone(), number, kind);
             }

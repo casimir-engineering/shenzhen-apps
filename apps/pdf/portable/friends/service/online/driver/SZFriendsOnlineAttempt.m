@@ -43,6 +43,7 @@ static const NSUInteger kHeldItemsMax = 64;
         _slots = [NSMutableDictionary dictionary];
         _held = [NSMutableDictionary dictionary];
         _offers = [NSMutableDictionary dictionary];
+        _offerFingerprints = [NSMutableDictionary dictionary];
         _outgoing = [NSMutableArray array];
         _answerDeadline = INFINITY;
         _lastPhase = SZFriendsOnlinePhaseSignalling;
@@ -149,6 +150,28 @@ static const NSUInteger kHeldItemsMax = 64;
 - (void)channelEnded {
     _channel = nil;
     if (!_connected) [self finish];
+}
+
+// Whether the friend's message 1 on a new sid starts their side over rather than continuing this attempt: an offer for a
+// connection this attempt already answered, under another certificate (their helper restarted, as a phone's does when
+// the app updates), or any direct offer while our own offer carries a stream they no longer have. Continuing applied
+// the new offer's candidates to a connection gone on their side ("+1288.18 s: trying their host IPv4 private",
+// 2026-12-04) and left the offer unanswered until ours timed out 13 s later.
+- (BOOL)startedOverBy:(NSArray<SZFriendsSignalItem *> *)items {
+    for (SZFriendsSignalItem *item in items) {
+        if (item.type != SZFriendsSignalItemDescription) continue;
+        uint64_t number = 0, kind = 0;
+        [item getUnsigned:&number forTag:SZFriendsSignalTagConnection];
+        [item getUnsigned:&kind forTag:SZFriendsSignalTagKind];
+        if (_role == SZFriendsOnlineRoleAnswerer) {
+            NSData *known = _offerFingerprints[@(number)];
+            NSData *fingerprint = [item dataForTag:SZFriendsSignalTagFingerprint] ?: [NSData data];
+            if (known != nil && ![known isEqualToData:fingerprint]) return YES;
+        } else if (_connected && kind == SZFriendsOnlineConnectionDirect) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 - (void)continueWithSession:(SZFriendsSignalingSession *)session
@@ -376,6 +399,8 @@ static const NSUInteger kHeldItemsMax = 64;
 - (void)applyDescription:(SZFriendsSignalItem *)item number:(uint8_t)number kind:(SZFriendsOnlineConnectionKind)kind {
     SZFriendsOnlineSlot *slot = _slots[@(number)];
     if (_role == SZFriendsOnlineRoleAnswerer) {
+        NSData *fingerprint = [item dataForTag:SZFriendsSignalTagFingerprint];
+        if (fingerprint != nil && _offerFingerprints[@(number)] == nil) _offerFingerprints[@(number)] = fingerprint;
         if (slot == nil) [self answererOfferArrived:item number:number kind:kind];
         return;
     }

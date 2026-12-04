@@ -57,6 +57,8 @@ static inline SZFriendsOnlinePurpose SZFriendsOnlineFriendPurpose(SZFriendsOnlin
     NSMutableDictionary<NSNumber *, NSMutableArray<SZFriendsSignalItem *> *> *_held;
     // Answerer: the offer of a connection the order has yet to open, by kind.
     NSMutableDictionary<NSNumber *, NSDictionary *> *_offers; // kind -> {offer, number}
+    // Answerer: the DTLS fingerprint of each offer the friend made in this attempt, by connection number.
+    NSMutableDictionary<NSNumber *, NSData *> *_offerFingerprints;
     NSMutableArray<SZFriendsSignalItem *> *_outgoing;
     BOOL _flushScheduled;
     SZFriendsNATClass _remoteNAT;
