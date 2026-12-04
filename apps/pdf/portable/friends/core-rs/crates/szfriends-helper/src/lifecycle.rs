@@ -31,6 +31,10 @@ pub enum Event {
     /// A signal, logout or system shutdown.
     Shutdown,
     System(SystemEvent),
+    /// This helper should give way, and why (a Mac helper: its executable deleted or replaced by an update, or its
+    /// clients' signature checks stalling). It leaves as a handover does, but names no successor: the apps start their
+    /// own helper as soon as the socket is gone (`SZFriendsHelperLifecycle.m`, `-stepAsideBecause:`).
+    StepAside(&'static str),
 }
 
 /// Why the helper left.
@@ -75,6 +79,11 @@ pub fn run(server: &Server, listener: &Arc<dyn Listener>, events: &Receiver<Even
                 // No new clients from now on; those connected stay until their goodbye.
                 listener.stop();
             }
+            Some(Event::StepAside(reason)) if handover_requested.is_none() => {
+                log!("stepping aside: {reason}");
+                handover_requested = Some(Instant::now());
+                listener.stop();
+            }
             Some(Event::System(system)) => {
                 log!("system event: {system:?}");
                 server.presentation().system_event(system);
@@ -110,6 +119,9 @@ pub fn run(server: &Server, listener: &Arc<dyn Listener>, events: &Receiver<Even
             reason => {
                 log!("exiting: {reason:?}");
                 let goodbye = match reason {
+                    // Stepping aside names no successor, and `handover` always carries one (PROTOCOL.md § Replies
+                    // and errors).
+                    ExitReason::Handover if server.successor().is_none() => Some(GoodbyeReason::Shutdown),
                     ExitReason::Handover => Some(GoodbyeReason::Handover),
                     // The connections left turned Friends off; they are on their way out anyway.
                     ExitReason::Disabled => Some(GoodbyeReason::Shutdown),

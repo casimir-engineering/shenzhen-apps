@@ -10,6 +10,8 @@ mod ffi {
     pub type ResponseFn =
         extern "C" fn(context: *mut c_void, key: *const c_char, action: *const c_char, text: *const c_char);
     pub type PermissionFn = extern "C" fn(context: *mut c_void);
+    pub type LaunchFn =
+        extern "C" fn(context: *mut c_void, action: *const c_char, text: *const c_char, request: *const c_char);
 
     extern "C" {
         pub fn szf_mac_notify_start(
@@ -22,6 +24,8 @@ mod ffi {
         pub fn szf_mac_notify_post(request_json: *const c_char);
         pub fn szf_mac_notify_withdraw(thread: *const c_char);
         pub fn szf_mac_notify_open(url: *const c_char, app_path: *const c_char);
+        pub fn szf_mac_notify_open_now(url: *const c_char, app_path: *const c_char);
+        pub fn szf_mac_notify_launch_response(seconds: f64, on_launch: LaunchFn, context: *mut c_void) -> c_int;
     }
 }
 
@@ -91,4 +95,46 @@ pub fn open(url: &str, app_path: Option<&str>) {
     let app = app_path.and_then(|p| CString::new(p).ok());
     // SAFETY: as in post; NULL for no app.
     unsafe { ffi::szf_mac_notify_open(url.as_ptr(), app.as_ref().map_or(std::ptr::null(), |a| a.as_ptr())) }
+}
+
+/// [`open`], done before it returns: for a process about to exit.
+pub fn open_now(url: &str, app_path: Option<&str>) {
+    let Ok(url) = CString::new(url) else { return };
+    let app = app_path.and_then(|p| CString::new(p).ok());
+    // SAFETY: as in post; NULL for no app. The glue returns once LaunchServices answered.
+    unsafe { ffi::szf_mac_notify_open_now(url.as_ptr(), app.as_ref().map_or(std::ptr::null(), |a| a.as_ptr())) }
+}
+
+/// The click or reply that made macOS launch this process, as [`launch_response`] reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LaunchResponse {
+    /// `open` or `reply`.
+    pub action: String,
+    /// The reply's text.
+    pub text: Option<String>,
+    /// The notification's request JSON, as [`post`] gave it.
+    pub request: Option<String>,
+}
+
+extern "C" fn launch_response_read(
+    context: *mut c_void,
+    action: *const c_char,
+    reply: *const c_char,
+    request: *const c_char,
+) {
+    // SAFETY: the context is the `Option<LaunchResponse>` launch_response lends for the duration of the call.
+    let slot = unsafe { &mut *context.cast::<Option<LaunchResponse>>() };
+    if let Some(action) = text(action) {
+        *slot = Some(LaunchResponse { action, text: text(reply), request: text(request) });
+    }
+}
+
+/// Waits up to `seconds`, on this thread's run loop (the main thread's), for the notification response that launched
+/// this process: a helper launched by macOS for a click or a reply while another helper holds the lock. `None` when
+/// none came or this process has no bundle. Never in a process that started the poster ([`start`]).
+pub fn launch_response(seconds: f64) -> Option<LaunchResponse> {
+    let mut slot: Option<LaunchResponse> = None;
+    // SAFETY: the callback runs at most once, before the call returns, and writes only into `slot`, which outlives it.
+    unsafe { ffi::szf_mac_notify_launch_response(seconds, launch_response_read, (&raw mut slot).cast()) };
+    slot
 }

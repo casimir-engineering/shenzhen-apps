@@ -41,7 +41,14 @@ fn run(argument: Option<&str>, own: &stamp::Stamp) -> ExitCode {
     };
     match argument {
         None => match serve(&state, || presentation(&state), policy_from_environment()) {
-            Ok(Outcome::AlreadyRunning | Outcome::Exited(_)) => ExitCode::SUCCESS,
+            Ok(Outcome::AlreadyRunning) => {
+                // Another helper serves. macOS may have launched this one for a click or a reply on a notification:
+                // it routes that before leaving (ADR 0017).
+                #[cfg(target_os = "macos")]
+                szfriends_helper::notify::macos::forward_launch_response_if_launched_for_one(&state);
+                ExitCode::SUCCESS
+            }
+            Ok(Outcome::Exited(_)) => ExitCode::SUCCESS,
             Err(error) => {
                 szfriends_helper::log!("cannot serve: {error}");
                 ExitCode::FAILURE

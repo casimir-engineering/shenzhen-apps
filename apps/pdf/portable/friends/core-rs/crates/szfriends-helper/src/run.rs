@@ -59,6 +59,9 @@ pub fn serve(
     let lock = crate::macos::ipc::acquire_lock(state, own.build)?;
     // Dropped last (locals drop in reverse order): the lock outlives the socket or pipe.
     let Some(_lock) = lock else { return Ok(Outcome::AlreadyRunning) };
+    // Before anything else can delete the bundle: what this helper runs, to notice when an update removes it.
+    #[cfg(target_os = "macos")]
+    let own_executable = crate::macos::step_aside::OwnExecutable::at_launch();
     log::open(&state.path);
     #[cfg(target_os = "macos")]
     if !crate::macos::signing::dropped().is_empty() {
@@ -92,7 +95,9 @@ pub fn serve(
     #[cfg(target_os = "macos")]
     let listener: Arc<dyn Listener> = {
         let path = crate::macos::ipc::helper_socket(state)?;
-        Arc::new(crate::macos::ipc::SocketListener::bind(&path, crate::macos::signing::peer_team())?)
+        let listener = crate::macos::ipc::SocketListener::bind(&path, crate::macos::signing::peer_team())?;
+        listener.step_aside_when_checks_stall(sender.clone());
+        Arc::new(listener)
     };
 
     copy::prune_stale_copies(state);
@@ -100,6 +105,11 @@ pub fn serve(
     let _watchers = events::start(sender.clone());
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     watch_signals(sender.clone());
+    // An update deleted or replaced this helper's app: it gives way (SZFriendsHelperMain.m, shouldStepAside).
+    #[cfg(target_os = "macos")]
+    if let Some(own) = own_executable {
+        own.watch(sender.clone());
+    }
     log!("serving build {} ({})", own.build, own.version);
 
     let exit = lifecycle::run(&server, &listener, &receiver, policy);

@@ -14,6 +14,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ use szfriends_helper_sys::macos::{embedded_helper_builds, peer, user_temp_dir};
 
 use super::signing;
 use crate::client::ConnectError;
+use crate::lifecycle::Event;
 use crate::log;
 use crate::state::{create_private_dir, StateDir};
 use crate::transport::{Duplex, Listener, PeerInfo};
@@ -91,6 +93,8 @@ struct Checks {
     running: AtomicUsize,
     stalled_in_row: AtomicUsize,
     admitted: Mutex<VecDeque<(UnixStream, PeerInfo)>>,
+    /// Where to say that this process can no longer check its clients (the lifecycle steps aside).
+    on_stalled: Mutex<Option<Sender<Event>>>,
 }
 
 /// The helper's listening socket.
@@ -182,10 +186,21 @@ impl SocketListener {
                     log!("the signature check of pid {pid} took over 1 s; refused that connection");
                     if stalled == STALLED_CHECKS {
                         log!("{STALLED_CHECKS} signature checks in a row stalled");
+                        // As the Objective-C helper does (onPeerChecksStalled): a successor started by the apps can
+                        // check them again.
+                        let lifecycle = checks.on_stalled.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        if let Some(lifecycle) = lifecycle {
+                            let _ = lifecycle.send(Event::StepAside("its clients' signature checks stall"));
+                        }
                     }
                 }
             }
         });
+    }
+
+    /// Tells `lifecycle` when 2 signature checks in a row stalled, so the helper steps aside.
+    pub fn step_aside_when_checks_stall(&self, lifecycle: Sender<Event>) {
+        *self.checks.on_stalled.lock().unwrap_or_else(|e| e.into_inner()) = Some(lifecycle);
     }
 
     fn take_admitted(&self) -> Option<(UnixStream, PeerInfo)> {
