@@ -61,7 +61,7 @@
         SZFriendsDetailsPage *page = weakSelf;
         NSDictionary *route = page ? SZFDict(page->_data, @"route") : nil;
         SZFriendsDrawRouteIcon(SZFriendsRouteGlyph(route), view.bounds,
-                               SZFriendsRouteColor(page.context.appearance, SZFStr(route, @"kind")));
+                               SZFriendsRouteIconColor(page.context.appearance, route, SZFriendsRouteGlyph(route)));
     };
     _idLabel = SZFriendsLabel(@"", appearance.secondaryFont, appearance.secondaryTextColor);
     _cpyButton = [SZFriendsButton buttonWithTitle:@"" style:SZFriendsButtonStylePlain appearance:appearance];

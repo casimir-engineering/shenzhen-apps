@@ -32,7 +32,8 @@ static const struct {
     const char *fixture, *conversation_id, *tooltip, *css_class, *says;
     SZFriendsGtkGlyphKind glyph;
 } cases[] = {
-    {"online-conversation-kenji-relay.json", "c_kenji", "Online, through the Friends relay", "szfriends-route-online",
+    /* Up and moving nothing: grey (only a route moving data is in its colour). */
+    {"online-conversation-kenji-relay.json", "c_kenji", "Online, through the Friends relay", "szfriends-carried-idle",
      "Through the Friends relay, about 1 min", SZFRIENDS_GTK_GLYPH_ROUTE_RELAY},
     {"online-conversation-priya-connecting.json", "c_priya", "Connecting to Priya…", "szfriends-route-offline",
      "Connecting to Priya…", SZFRIENDS_GTK_GLYPH_ROUTE_INTERNET},

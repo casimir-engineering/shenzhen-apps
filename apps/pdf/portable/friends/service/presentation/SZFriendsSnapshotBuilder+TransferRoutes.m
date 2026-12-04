@@ -50,13 +50,11 @@ static NSString *SZFriendsTransferRouteName(SZFriendsRouteMethod route) {
                   item.transferState == SZFriendsTransferStateReceiving;
     uint64_t done = MIN(size, moving ? item.bytesDone : (uint64_t)llround(fraction * (double)size));
 
-    // What carried it: the helper's counts, or else the one route the transfer is on.
+    // What carried it: the helper's counts, or else the one route the transfer is on. Only the counts say a route is
+    // in use (drawn in its colour): a route that moved nothing yet stays grey.
     NSMutableDictionary<NSNumber *, NSNumber *> *carried = [item.routeBytes ?: @{} mutableCopy];
     NSArray<NSNumber *> *active = item.activeRoutes ?: @[];
-    if (carried.count == 0 && item.transferRoute != SZFriendsRouteMethodNone) {
-        carried[@(item.transferRoute)] = @1;
-        active = @[ @(item.transferRoute) ];
-    }
+    if (carried.count == 0 && item.transferRoute != SZFriendsRouteMethodNone) carried[@(item.transferRoute)] = @1;
     if (finishing) active = @[];
     uint64_t total = 0;
     for (NSNumber *bytes in carried.allValues) total += bytes.unsignedLongLongValue;

@@ -22,6 +22,9 @@
     carried.ours = person.vpnOurs;
     carried.theirs = person.vpnTheirs;
     carried.first = first;
+    carried.moving = person.moving ?: @[];
+    carried.sending = person.movingSending;
+    carried.receiving = person.movingReceiving;
     return carried;
 }
 + (instancetype)carriedForDevice:(SZFriendsDeviceFacts *)device {
@@ -30,6 +33,9 @@
     carried.hasVPN = device.hasVPN;
     carried.ours = device.vpnOurs;
     carried.theirs = device.vpnTheirs;
+    carried.moving = device.moving ?: @[];
+    carried.sending = device.movingSending;
+    carried.receiving = device.movingReceiving;
     return carried;
 }
 - (BOOL)onlineCarried {
@@ -121,19 +127,56 @@
     return words;
 }
 
-// `carried` and `vpn` on a live route (PROTOCOL.md § Shared objects, Route, carried and VPN): nothing when no route
-// carries data, so a helper that does not know leaves the route as it was.
+// `carried`, `vpn`, `moving` and `moving_label` on a live route (PROTOCOL.md § Shared objects, Route, carried and
+// VPN): nothing when no route carries data and nothing moves, so a helper that does not know leaves the route as it
+// was. A route moving data is always among those drawn.
 - (void)addCarried:(nullable SZFriendsCarried *)carried toRoute:(NSMutableDictionary *)route {
-    if (carried.methods.count == 0) return;
+    NSMutableArray *moving = [NSMutableArray array];
+    for (NSNumber *method in carried.moving) {
+        id name = [self routeMethodName:(SZFriendsRouteMethod)method.integerValue];
+        if ([name isKindOfClass:NSString.class]) [moving addObject:name];
+    }
+    if (carried.methods.count == 0 && moving.count == 0) return;
     NSMutableArray *names = [NSMutableArray array];
     for (NSNumber *method in carried.methods) {
         id name = [self routeMethodName:(SZFriendsRouteMethod)method.integerValue];
         if ([name isKindOfClass:NSString.class] && ![names containsObject:name]) [names addObject:name];
     }
+    for (NSString *name in moving)
+        if (![names containsObject:name]) [names addObject:name];
     route[@"carried"] = names;
     route[@"vpn"] = carried.hasVPN && [carried onlineCarried]
                         ? @{@"ours" : @(carried.ours), @"theirs" : @(carried.theirs)}
                         : (id)[NSNull null];
+    NSString *label = [self movingLabelForCarried:carried];
+    if (label != nil) {
+        route[@"moving"] = moving;
+        route[@"moving_label"] = label;
+    }
+}
+
+- (NSString *)movingLabelForCarried:(SZFriendsCarried *)carried {
+    SZFriendsStrings *s = self.strings;
+    NSArray *order = @[
+        @[ @(SZFriendsRouteMethodLAN), @"route.way.lan" ], @[ @(SZFriendsRouteMethodPeerToPeerWiFi), @"route.way.p2p_wifi" ],
+        @[ @(SZFriendsRouteMethodInternet), @"route.way.internet" ],
+        @[ @(SZFriendsRouteMethodBluetooth), @"route.way.bluetooth" ], @[ @(SZFriendsRouteMethodRelay), @"route.way.relay" ]
+    ];
+    NSMutableArray<NSString *> *ways = [NSMutableArray array];
+    for (NSArray *way in order)
+        if ([carried.moving containsObject:way[0]]) [ways addObject:[s text:way[1]]];
+    if (ways.count == 0) return nil;
+    NSString *key = carried.sending && carried.receiving ? @"route.moving.both"
+                    : carried.receiving && !carried.sending ? @"route.moving.receiving"
+                                                            : @"route.moving.sending";
+    return [s text:key values:@{@"ways" : [s joinedList:ways]}];
+}
+
+- (NSString *)spoken:(NSString *)spoken withMoving:(SZFriendsCarried *)carried {
+    NSString *label = [self movingLabelForCarried:carried];
+    if (label == nil) return spoken;
+    return [self.strings text:@"route.moving.spoken"
+                       values:@{@"route" : spoken, @"moving" : [self.strings spokenFragment:label]}];
 }
 
 - (NSString *)routeLabelForPerson:(SZFriendsPersonFacts *)person {
@@ -213,7 +256,12 @@
     if (!label.length) return nil;
     // "connecting to Mei" inside a longer sentence: the ellipsis would read as a pause in the middle of it.
     if ([label hasSuffix:@"…"]) label = [label substringToIndex:label.length - 1];
-    return [self.strings spokenFragment:label];
+    NSString *spoken = [self.strings spokenFragment:label];
+    // Only a live route moves anything.
+    SZFriendsShownRoute shown = [self shownRouteForPerson:person];
+    if (shown != SZFriendsShownRouteLocal && shown != SZFriendsShownRouteOnline) return spoken;
+    return [self spoken:spoken
+             withMoving:[SZFriendsCarried carriedForPerson:person first:[self firstNameForPerson:person]]];
 }
 
 - (NSString *)waitingKeyInFamily:(NSString *)family person:(SZFriendsPersonFacts *)person {

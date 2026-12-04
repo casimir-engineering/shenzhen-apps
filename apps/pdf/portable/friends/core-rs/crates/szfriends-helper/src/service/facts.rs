@@ -73,6 +73,7 @@ impl State {
             let view = self.route_view(&person.conversation_id);
             facts.carried = view.carried.into_iter().map(Self::view_route).collect();
             facts.vpn = view.vpn;
+            facts.moving = Self::view_moving(&view.moving);
         } else if matches!(person.relation, Relation::OutgoingRequest | Relation::IncomingRequest)
             && person.identity_key.is_none()
         {

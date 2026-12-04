@@ -41,10 +41,10 @@ SZFriendsGtkGlyphKind szfriends_gtk_route_glyph(SZFriendsGtkRouteKind kind, SZFr
  * helper's order) into `kinds`; none without the helper's words for them. Returns how many. */
 guint szfriends_gtk_found_glyphs(const SZFriendsGtkFound *found, SZFriendsGtkGlyphKind kinds[3]);
 
-/* PROTOCOL.md route `carried` (ADR 0027): the glyph of each method carrying data now, the session's first, each once,
- * those this view draws (up to five), and the CSS class drawing it in that route's colour ("szfriends-carried-lan":
- * the transfer palette, never grey or red). Only for a live route (local, online); none otherwise or without
- * `carried`. `shield` is the index of the icon that wears the VPN shield (the first Internet or relay one while `vpn`
+/* PROTOCOL.md route `carried` (ADR 0027): the glyph of each method connected now, the session's first, each once,
+ * those this view draws (up to five), and the CSS class drawing it: in that route's colour ("szfriends-carried-lan",
+ * the transfer palette) only while it moves data (`moving`), grey ("szfriends-carried-idle") otherwise. Only for a
+ * live route (local, online); none otherwise or without `carried`. `shield` is the index of the icon that wears the VPN shield (the first Internet or relay one while `vpn`
  * says ours or theirs), -1 for none. Returns how many. */
 #define SZFRIENDS_GTK_CARRIED_MAX 5
 typedef struct {
@@ -75,11 +75,16 @@ void szfriends_gtk_glyphs_show_carried(GtkWidget *const glyphs[], guint n_glyphs
 
 /* The colour class of a route's icon and words by its kind (szfriends-route-local, -online, -offline). */
 const char *szfriends_gtk_route_class(SZFriendsGtkRouteKind kind);
+/* The colour class of a route's one icon: its route's colour while its method moves data, grey while up and idle, the
+ * offline colour while not up. */
+const char *szfriends_gtk_route_icon_class(const SZFriendsGtkRoute *route);
+/* The route icons' tooltip: what moves now ("Sending over Bluetooth") while something does, else the route's label. */
+const char *szfriends_gtk_route_tip(const SZFriendsGtkRoute *route);
 
-/* A route's icons on the right of a line (PROTOCOL.md Route, carried and VPN): one `size` px icon per method carrying
- * data now, `spacing` px apart, each in its route's colour and the Internet or relay one wearing the VPN shield; a
- * route without `carried` draws its one icon in its kind's colour, and kind none nothing. The route's `label` is the
- * icons' tooltip. Hidden while nothing is drawn; szfriends_gtk_route_icons_set returns whether anything is. */
+/* A route's icons on the right of a line (PROTOCOL.md Route, carried and VPN): one `size` px icon per method connected
+ * now, `spacing` px apart, each in its route's colour only while it moves data (grey otherwise), the Internet or relay
+ * one wearing the VPN shield; a route without `carried` draws its one icon the same way, and kind none nothing.
+ * szfriends_gtk_route_tip is the icons' tooltip. Hidden while nothing is drawn; szfriends_gtk_route_icons_set returns whether anything is. */
 GtkWidget *szfriends_gtk_route_icons_new(int size, int spacing);
 gboolean szfriends_gtk_route_icons_set(GtkWidget *icons, const SZFriendsGtkRoute *route);
 

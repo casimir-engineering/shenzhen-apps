@@ -62,10 +62,28 @@ pub struct Reading {
     pub seconds_left: f64,
 }
 
-/// Every transfer the helper is moving, by transfer id (the hex of the frames' ID).
+/// When one session last carried file bytes each way, by route: what a person's or device's route icons colour.
+#[derive(Clone, Copy, Debug, Default)]
+struct Moved {
+    sent: [f64; 5],
+    received: [f64; 5],
+}
+
+/// What a person's or device's sessions are moving right now (ADR 0027 § 4, PROTOCOL.md § Shared objects, Route,
+/// moving): the routes that carried file bytes in the last `ACTIVE_SECONDS`, in the routes' fixed order, and which way.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Moving {
+    pub routes: Vec<RouteMethod>,
+    pub sending: bool,
+    pub receiving: bool,
+}
+
+/// Every transfer the helper is moving, by transfer id (the hex of the frames' ID), and when each session last
+/// carried file bytes, by session.
 #[derive(Debug, Default)]
 pub struct RouteMeter {
     transfers: HashMap<String, Meter>,
+    sessions: HashMap<u64, Moved>,
 }
 
 impl RouteMeter {
@@ -91,6 +109,60 @@ impl RouteMeter {
         m.last[i] = now;
         m.total += bytes;
         m.touched = now;
+    }
+
+    /// File bytes went (`sent`) or came on `session` over `route`: its route icons show it moving for
+    /// `ACTIVE_SECONDS`.
+    pub fn session_carried(&mut self, session: u64, route: RouteMethod, sent: bool, now: f64) {
+        let Some(i) = slot(route) else { return };
+        if !self.sessions.contains_key(&session) {
+            self.sessions.retain(|_, m| m.sent.iter().chain(&m.received).any(|at| now - at < FORGET_SECONDS));
+        }
+        let moved = self.sessions.entry(session).or_default();
+        if sent {
+            moved.sent[i] = now;
+        } else {
+            moved.received[i] = now;
+        }
+    }
+
+    /// What `sessions` (a person's or device's) moved in the last `ACTIVE_SECONDS`; nothing when idle.
+    pub fn moving(&self, sessions: &[u64], now: f64) -> Moving {
+        let recent = |at: f64| at > 0.0 && now - at <= ACTIVE_SECONDS;
+        let mut moving = Moving::default();
+        for (i, route) in ROUTES.iter().enumerate() {
+            let mut used = false;
+            for moved in sessions.iter().filter_map(|s| self.sessions.get(s)) {
+                if recent(moved.sent[i]) {
+                    used = true;
+                    moving.sending = true;
+                }
+                if recent(moved.received[i]) {
+                    used = true;
+                    moving.receiving = true;
+                }
+            }
+            if used {
+                moving.routes.push(*route);
+            }
+        }
+        moving
+    }
+
+    /// Every session moving now and on which route (its slot in the fixed order), sorted: when it changes, the icons
+    /// that show it change (a route stops moving `ACTIVE_SECONDS` after its last bytes).
+    pub fn moving_sessions(&self, now: f64) -> Vec<(u64, usize)> {
+        let mut moving = Vec::new();
+        for (session, moved) in &self.sessions {
+            for i in 0..ROUTES.len() {
+                let last = moved.sent[i].max(moved.received[i]);
+                if last > 0.0 && now - last <= ACTIVE_SECONDS {
+                    moving.push((*session, i));
+                }
+            }
+        }
+        moving.sort_unstable();
+        moving
     }
 
     /// Bytes each route carried for `transfer` in this run of the helper, in the routes' fixed order, without touching

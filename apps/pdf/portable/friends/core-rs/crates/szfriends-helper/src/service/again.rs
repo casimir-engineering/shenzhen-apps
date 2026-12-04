@@ -332,7 +332,7 @@ impl State {
                     serve.set_part_bytes(super::lanes::part_bytes(route));
                 }
                 if let Some(part) = serve.next_part() {
-                    super::meter::count(&self.meter, &part, session.meta.race_route(&session.channel));
+                    super::meter::count(&self.meter, &part, session.meta.race_route(&session.channel), id, true);
                     let bytes = part.get(tag::DATA).map_or(0, <[u8]>::len) as u64;
                     session.channel.send_frame(&part, szfriends_core::session::monotonic_now());
                     if let Some(serving) = self.again.serving.get_mut(&key) {

@@ -54,10 +54,29 @@ static BOOL SZFriendsCreatesFriendship(SZFriendsFrameType type) {
     if (outgoing) link.meteredOut += data.length; // the route planner's rate (+Routes)
     else link.meteredIn += data.length;
     if (self.routeMeter == nil) self.routeMeter = [SZFriendsRouteMeter new];
-    [self.routeMeter carried:data.length
-                       route:link.raceRoute
-                    transfer:SZFriendsLinkHex(wire)
-                         now:NSProcessInfo.processInfo.systemUptime];
+    double now = NSProcessInfo.processInfo.systemUptime;
+    [self.routeMeter carried:data.length route:link.raceRoute transfer:SZFriendsLinkHex(wire) now:now];
+    [self.routeMeter session:link.traceID carried:link.raceRoute sent:outgoing now:now];
+    [self checkMovingSoon];
+}
+
+// Within half a second: when the sessions moving file bytes changed, the views hear it (their route icons' colours);
+// looked at again while any moves, so the icons turn grey within two seconds of the last bytes.
+- (void)checkMovingSoon {
+    if (self.movingCheckScheduled) return;
+    self.movingCheckScheduled = YES;
+    __weak SZFriendsNearbyService *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), self.queue, ^{
+        SZFriendsNearbyService *strongSelf = weakSelf;
+        if (strongSelf == nil) return;
+        strongSelf.movingCheckScheduled = NO;
+        NSArray<NSString *> *moving = [strongSelf.routeMeter movingSessionsAt:NSProcessInfo.processInfo.systemUptime];
+        if (![moving isEqualToArray:strongSelf.movingShown ?: @[]]) {
+            strongSelf.movingShown = moving;
+            [strongSelf changed];
+        }
+        if (moving.count) [strongSelf checkMovingSoon];
+    });
 }
 
 - (void)link:(SZFriendsPeerLink *)link receivedFrame:(SZFriendsFrame *)frame {

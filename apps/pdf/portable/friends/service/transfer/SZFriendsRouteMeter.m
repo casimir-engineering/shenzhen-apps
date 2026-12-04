@@ -22,6 +22,18 @@ static NSInteger SZFriendsMeterSlot(SZFriendsRouteMethod route) {
 @implementation SZFriendsRouteReading
 @end
 
+@implementation SZFriendsRouteMoving
+@end
+
+// When one session last carried file bytes each way, by route.
+@interface SZFriendsSessionMoved : NSObject {
+@public
+    double sent[5], received[5];
+}
+@end
+@implementation SZFriendsSessionMoved
+@end
+
 @interface SZFriendsTransferMeter : NSObject {
 @public
     uint64_t bytes[5];
@@ -37,11 +49,72 @@ static NSInteger SZFriendsMeterSlot(SZFriendsRouteMethod route) {
 
 @implementation SZFriendsRouteMeter {
     NSMutableDictionary<NSString *, SZFriendsTransferMeter *> *_transfers;
+    NSMutableDictionary<NSNumber *, SZFriendsSessionMoved *> *_sessions;
 }
 
 - (instancetype)init {
-    if ((self = [super init])) _transfers = [NSMutableDictionary dictionary];
+    if ((self = [super init])) {
+        _transfers = [NSMutableDictionary dictionary];
+        _sessions = [NSMutableDictionary dictionary];
+    }
     return self;
+}
+
+- (void)session:(uint64_t)session carried:(SZFriendsRouteMethod)route sent:(BOOL)sent now:(double)now {
+    NSInteger i = SZFriendsMeterSlot(route);
+    if (i < 0) return;
+    SZFriendsSessionMoved *moved = _sessions[@(session)];
+    if (moved == nil) {
+        for (NSNumber *key in _sessions.allKeys) {
+            SZFriendsSessionMoved *old = _sessions[key];
+            BOOL recent = NO;
+            for (NSInteger j = 0; j < 5; j++)
+                if (now - old->sent[j] < SZFriendsMeterForgetSeconds || now - old->received[j] < SZFriendsMeterForgetSeconds)
+                    recent = YES;
+            if (!recent) [_sessions removeObjectForKey:key];
+        }
+        moved = [SZFriendsSessionMoved new];
+        _sessions[@(session)] = moved;
+    }
+    if (sent) moved->sent[i] = now;
+    else moved->received[i] = now;
+}
+
+- (SZFriendsRouteMoving *)movingOf:(NSArray<NSNumber *> *)sessions now:(double)now {
+    SZFriendsRouteMoving *moving = [SZFriendsRouteMoving new];
+    NSMutableArray<NSNumber *> *routes = [NSMutableArray array];
+    for (NSInteger i = 0; i < 5; i++) {
+        BOOL used = NO;
+        for (NSNumber *session in sessions) {
+            SZFriendsSessionMoved *moved = _sessions[session];
+            if (moved == nil) continue;
+            if (moved->sent[i] > 0 && now - moved->sent[i] <= SZFriendsMeterActiveSeconds) {
+                used = YES;
+                moving.sending = YES;
+            }
+            if (moved->received[i] > 0 && now - moved->received[i] <= SZFriendsMeterActiveSeconds) {
+                used = YES;
+                moving.receiving = YES;
+            }
+        }
+        if (used) [routes addObject:@(SZFriendsMeterRoutes[i])];
+    }
+    moving.routes = routes;
+    return moving;
+}
+
+- (NSArray<NSString *> *)movingSessionsAt:(double)now {
+    NSMutableArray<NSString *> *moving = [NSMutableArray array];
+    [_sessions enumerateKeysAndObjectsUsingBlock:^(NSNumber *session, SZFriendsSessionMoved *moved, BOOL *stop) {
+        (void)stop;
+        for (NSInteger i = 0; i < 5; i++) {
+            double last = MAX(moved->sent[i], moved->received[i]);
+            if (last > 0 && now - last <= SZFriendsMeterActiveSeconds)
+                [moving addObject:[NSString stringWithFormat:@"%@:%ld", session, (long)i]];
+        }
+    }];
+    [moving sortUsingSelector:@selector(compare:)];
+    return moving;
 }
 
 - (void)carried:(uint64_t)bytes route:(SZFriendsRouteMethod)route transfer:(NSString *)transferID now:(double)now {

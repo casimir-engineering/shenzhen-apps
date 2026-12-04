@@ -50,7 +50,9 @@
 .szfriends-route-online { color: @szfriends_online_route; }
 .szfriends-route-offline, .szfriends-route-none { color: @szfriends_offline_route; }
 
-/* The icons of the routes carrying data now (szfriends_gtk_carried_glyphs), on rows and the conversation header. */
+/* The icons of the routes moving data now (szfriends_gtk_carried_glyphs), on rows and the conversation header; a route
+ * connected and idle is grey. */
+.szfriends-carried-idle { color: @szfriends_secondary_text; }
 .szfriends-carried-lan { color: @szfriends_route_lan; }
 .szfriends-carried-p2p_wifi { color: @szfriends_route_p2p_wifi; }
 .szfriends-carried-internet { color: @szfriends_route_internet; }

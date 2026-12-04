@@ -144,12 +144,12 @@ static NSString *SZFPrefixFittingBytes(NSString *text, NSUInteger maxBytes) {
         SZFriendsFlippedView *routeIcon = [[SZFriendsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, iconWidth, 11)];
         NSString *glyph = SZFriendsRouteGlyph(route);
         routeIcon.drawContents = ^(SZFriendsFlippedView *view) {
-            if (carried) SZFriendsDrawCarriedIcons(route, NSZeroPoint, 11, 2);
-            else SZFriendsDrawRouteIcon(glyph, view.bounds, routeColor);
+            if (carried) SZFriendsDrawCarriedIcons(route, NSZeroPoint, 11, 2, appearance);
+            else SZFriendsDrawRouteIcon(glyph, view.bounds, SZFriendsRouteIconColor(appearance, route, glyph));
         };
         routeLabel.hidden = routeLabel.stringValue.length == 0;
         routeIcon.hidden = routeLabel.hidden || glyph == nil;
-        routeIcon.toolTip = routeLabel.hidden ? nil : routeLabel.stringValue;
+        routeIcon.toolTip = routeLabel.hidden ? nil : SZFriendsRouteTip(route);
         for (NSView *view in @[ dot, name, detail, routeIcon, routeLabel ]) [self addSubview:view];
         [_names addObject:name];
         [_details addObject:detail];

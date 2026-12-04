@@ -117,6 +117,11 @@ typedef NS_ENUM(NSInteger, SZFriendsOnlineReach) {
 @property(nonatomic) BOOL hasVPN;
 @property(nonatomic) BOOL vpnOurs;
 @property(nonatomic) BOOL vpnTheirs;
+// The routes that moved file bytes with them in the last moments (the route meter's, SZFriendsRouteMethod numbers),
+// and which way: only these icons are drawn in their colours. Empty or nil while nothing moves.
+@property(nonatomic, copy, nullable) NSArray<NSNumber *> *moving;
+@property(nonatomic) BOOL movingSending;
+@property(nonatomic) BOOL movingReceiving;
 @end
 
 // Event kinds the helper records in history (store item eventKind) and the catalog words for each. The store

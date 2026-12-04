@@ -168,10 +168,13 @@ typedef struct { SZFriendsGtkPresence present; SZFriendsGtkAvatarKind kind; char
                  char *path; } SZFriendsGtkAvatar;
 /* A carried Internet or relay route through this side's VPN (`ours`) or the other side's (`theirs`), ADR 0027. */
 typedef struct { SZFriendsGtkPresence present; gboolean ours, theirs; } SZFriendsGtkRouteVpn;
-/* `carried`: the methods carrying data now, the session's first, then its lanes' (NULL when the helper says none);
- * `vpn`: NULL unless a carried Internet or relay route goes through a VPN. Both are drawn on the route's icons. */
+/* `carried`: the methods connected now, the session's first, then its lanes' (NULL when the helper says none);
+ * `vpn`: NULL unless a carried Internet or relay route goes through a VPN; `moving`: the methods that moved file
+ * bytes in the last moments (NULL while nothing moves), the only icons drawn in their colours, and `moving_label` what
+ * moves in words ("Sending over Bluetooth"), the icons' tooltip then. All are drawn on the route's icons. */
 typedef struct { SZFriendsGtkPresence present; SZFriendsGtkRouteKind kind; SZFriendsGtkRouteMethod method;
-                 char *label; char **carried; SZFriendsGtkRouteVpn *vpn; } SZFriendsGtkRoute;
+                 char *label; char **carried; SZFriendsGtkRouteVpn *vpn; char **moving; char *moving_label;
+} SZFriendsGtkRoute;
 /* The one checkbox a question can carry, unticked at first: ticked, the intent also carries `field`: true. */
 typedef enum { SZFRIENDS_GTK_CONFIRM_FIELD_UNKNOWN, SZFRIENDS_GTK_CONFIRM_FIELD_DELETE_HISTORY } SZFriendsGtkConfirmField;
 typedef struct { SZFriendsGtkPresence present; char *label; SZFriendsGtkConfirmField field; } SZFriendsGtkConfirmOption;

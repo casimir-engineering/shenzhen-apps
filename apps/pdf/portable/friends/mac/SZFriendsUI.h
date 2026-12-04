@@ -174,18 +174,29 @@ void SZFriendsDrawRouteIcon(NSString *_Nullable glyph, NSRect rect, NSColor *col
 // ADR 0027 § 4: the same with the VPN shield when `shield`: a small filled shield at the lower right, in `color`,
 // knocked out of the icon so it reads over the globe.
 void SZFriendsDrawRouteIconVPN(NSString *_Nullable glyph, NSRect rect, NSColor *color, BOOL shield);
-// A live route's `carried` (PROTOCOL.md § Shared objects, Route, carried and VPN): the methods carrying data now that
+// A live route's `carried` (PROTOCOL.md § Shared objects, Route, carried and VPN): the methods connected now that
 // this view draws, in order, each once; empty without them or on a route that is not up (views then draw the route's
 // one icon as before).
 NSArray<NSString *> *SZFriendsCarriedGlyphs(NSDictionary *_Nullable route);
+// The route's `moving`: the methods that moved file bytes in the last moments. Only these icons are drawn in their
+// routes' colours (SZFriendsTransferRouteColor); every other route icon is grey, whatever it is connected by.
+NSArray<NSString *> *SZFriendsMovingGlyphs(NSDictionary *_Nullable route);
+// The colour of `glyph`'s icon on `route`: its route's colour while it moves data, the secondary text colour while it
+// is up and idle, the offline colour on a route that is not up.
+NSColor *SZFriendsRouteIconColor(SZFriendsAppearance *appearance, NSDictionary *_Nullable route,
+                                 NSString *_Nullable glyph);
+// The route icons' tooltip and spoken words: what moves now ("Sending over Bluetooth") while something does, else the
+// route's `label`.
+NSString *_Nullable SZFriendsRouteTip(NSDictionary *_Nullable route);
 // The route's `vpn` says ours or theirs; the shield goes on the first Internet or relay icon of `carried`
-// (NSNotFound for none).
+// (NSNotFound for none), in that icon's colour.
 BOOL SZFriendsRouteThroughVPN(NSDictionary *_Nullable route);
 NSInteger SZFriendsCarriedShieldIndex(NSArray<NSString *> *carried, NSDictionary *_Nullable route);
-// The carried icons side by side from `origin` (the top left), `side` square and `gap` apart, each in its route's
-// colour (SZFriendsTransferRouteColor), the shield on its icon; returns the width drawn.
+// The carried icons side by side from `origin` (the top left), `side` square and `gap` apart, each in
+// SZFriendsRouteIconColor, the shield on its icon; returns the width drawn.
 CGFloat SZFriendsCarriedIconsWidth(NSUInteger count, CGFloat side, CGFloat gap);
-CGFloat SZFriendsDrawCarriedIcons(NSDictionary *_Nullable route, NSPoint origin, CGFloat side, CGFloat gap);
+CGFloat SZFriendsDrawCarriedIcons(NSDictionary *_Nullable route, NSPoint origin, CGFloat side, CGFloat gap,
+                                  SZFriendsAppearance *appearance);
 // Where the second figure's head of SZFriendsDrawPeopleIcon lies for an icon drawn in `iconRect` (stroke included),
 // so a badge can keep clear of it: covered, the two-people icon reads as one person.
 NSRect SZFriendsPeopleIconSecondHeadRect(NSRect iconRect);

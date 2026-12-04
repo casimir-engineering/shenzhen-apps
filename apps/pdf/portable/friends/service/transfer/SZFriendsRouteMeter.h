@@ -21,6 +21,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) double secondsLeft;    // counting down steadily; 0 when unknown
 @end
 
+// What a person's or device's sessions moved in the last moments (the Rust core's meter.rs `Moving`): the routes that
+// carried file bytes within the "right now" window, in the routes' fixed order, and which way. Only these route icons
+// are drawn in their colours.
+@interface SZFriendsRouteMoving : NSObject
+@property(nonatomic, copy) NSArray<NSNumber *> *routes; // SZFriendsRouteMethod
+@property(nonatomic) BOOL sending;
+@property(nonatomic) BOOL receiving;
+@end
+
 @interface SZFriendsRouteMeter : NSObject
 // `bytes` of `transferID`'s file went or came on a session over `route`, at `now` (monotonic seconds).
 - (void)carried:(uint64_t)bytes route:(SZFriendsRouteMethod)route transfer:(NSString *)transferID now:(double)now;
@@ -30,6 +39,12 @@ NS_ASSUME_NONNULL_BEGIN
 // its speed; nil when nothing was counted for it.
 - (nullable NSDictionary<NSNumber *, NSNumber *> *)routeBytesOf:(NSString *)transferID;
 - (void)forget:(NSString *)transferID;
+// File bytes went (`sent`) or came on the session `session` (its trace id) over `route`.
+- (void)session:(uint64_t)session carried:(SZFriendsRouteMethod)route sent:(BOOL)sent now:(double)now;
+// What `sessions` (trace ids, a person's or device's) moved within the window; empty routes while idle.
+- (SZFriendsRouteMoving *)movingOf:(NSArray<NSNumber *> *)sessions now:(double)now;
+// Every session moving now and on which route ("trace:slot", sorted): when it changes, the icons showing it change.
+- (NSArray<NSString *> *)movingSessionsAt:(double)now;
 @end
 
 NS_ASSUME_NONNULL_END

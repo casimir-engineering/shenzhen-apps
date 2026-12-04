@@ -143,6 +143,12 @@ static NSDictionary<NSString *, NSString *> *CoreEntries(void) {
         @"route.way.bluetooth" : @"over Bluetooth",
         @"route.nearby.ways" : @"Nearby, {ways}",
         @"route.online.nearby" : @"{route}, and nearby {ways}",
+        @"route.way.internet" : @"over the Internet",
+        @"route.way.relay" : @"through the Friends relay",
+        @"route.moving.sending" : @"Sending {ways}",
+        @"route.moving.receiving" : @"Receiving {ways}",
+        @"route.moving.both" : @"Sending and receiving {ways}",
+        @"route.moving.spoken" : @"{route}, {moving}",
         @"route.online" : @"Online",
         // A session straight to the friend's computer online, or through the relay when nothing direct works.
         @"route.internet" : @"Online, direct",

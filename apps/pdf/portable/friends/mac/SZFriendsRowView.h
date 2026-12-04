@@ -102,7 +102,7 @@ NSArray<NSString *> *SZFriendsFoundMethods(NSDictionary *_Nullable found);
 // Draws the methods' icons and `label` from the left of `line`; returns the width used.
 CGFloat SZFriendsDrawFound(NSArray<NSString *> *methods, NSString *label, NSRect line,
                            SZFriendsAppearance *appearance);
-// What a list row draws under the time: the route's icon (or, with `carried`, one per method carrying data now, ADR
+// What a list row draws under the time: the route's icon (or, with `carried`, one per method connected now, ADR
 // 0027), then each found method it does not already show. Offline
 // or still connecting while something sees the person, the found icons alone (a crossed circle beside them would
 // contradict them). `routeFirst` says whether the first icon is the route's own (drawn in its colour); `tip` gets
@@ -110,9 +110,9 @@ CGFloat SZFriendsDrawFound(NSArray<NSString *> *methods, NSString *label, NSRect
 NSArray<NSString *> *SZFriendsListRouteIcons(NSDictionary *_Nullable route, NSArray<NSString *> *foundMethods,
                                              NSString *_Nullable foundLabel, BOOL *routeFirst,
                                              NSString *_Nullable *_Nullable tip);
-// Where `count` such icons go, ending at `right` (empty for none); and drawing them there, the first in `routeKind`'s
-// colour when it is the route's own (nil: all found methods, in the nearby colour), or the route's carried ones each
-// in its route's colour with the VPN shield. Returns the width drawn.
+// Where `count` such icons go, ending at `right` (empty for none); and drawing them there: an icon in its route's
+// colour only while that route moves data (the route's `moving`), every other one grey (`routeKind` nil: all found
+// methods), the VPN shield on its carried icon. Returns the width drawn.
 NSRect SZFriendsListRouteIconsRect(NSUInteger count, CGFloat right, CGFloat top);
 CGFloat SZFriendsDrawListRouteIcons(NSArray<NSString *> *icons, NSString *_Nullable routeKind,
                                     NSDictionary *_Nullable route, NSRect rect, SZFriendsAppearance *appearance);
