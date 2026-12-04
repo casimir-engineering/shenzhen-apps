@@ -1,0 +1,215 @@
+# ADR 0027: The route planner
+
+Status: Accepted (the owner's rule). Date: 2026-12-04.
+Amends ADR 0011 § The direct phase (step 4 and the Standby retries), § VPN and tunnels (Revised 2026-11-27, the
+early end of c134e42d and f411d3f5), ADR 0018 § 6 (when lanes are dialled), ADR 0020 § 2 (the relay probe becomes
+one case of the planner) and ADR 0025 § 1 (10 s between dials). Builds on ADR 0001 (PING, the session race,
+resume), ADR 0004 (sightings), ADR 0009 (the online stack), ADR 0022 (direct Wi-Fi), ADR 0026 (BBR). Areas: both
+helpers' nearby service, online driver and order, lanes, presentation; the wire (`szfriends-wire`,
+`service/session`); the phone platform layer (Shenzhen 3D's Kotlin and Swift plugins); the views (Shenzhen 3D,
+the Mac panel, Files' GTK views). Fixtures: `friends/fixtures/routes/planner.json`. Client contract: PROTOCOL.md
+§ Shared objects, Route (`carried`, `vpn`).
+
+## Context
+
+The owner, 2026-12-04, after a fix round answered a routing problem with "a retry" and another blamed his VPN for a
+slow direct route:
+
+> "there should be a thread running, at high refresh rate (at least 1/s) to check if a better transfer solution is
+> available (unless on wifi same network). The 2 devices should share their status (wifi ssid, if they have
+> internet, if bt is enabled...) to logically find the best connection. Have a real freakin strategy. Also, … A VPN
+> IS NOT AN EXCUSE FOR LACK OF P2P, WebRTC calls work in it so p2p is possible."
+> "You can inform the user that the connection goes through a VPN though, with icons."
+
+Route choice today is spread over timers that each side runs blind:
+
+| Mechanism | Today | What it cannot know |
+|---|---|---|
+| Nearby dial backoff | per person 1 s doubling to 300 s, per endpoint 2 s doubling to 900 s | that the friend's phone just joined our Wi-Fi |
+| Online Standby retry | 30 s doubling to 300 s while another route carries the session | that a direct path would now beat the Bluetooth carrying a 300 MB copy |
+| Relay probe | 1 s, only while the relay carries the session | everything else that is worse than it could be |
+| Lane redial | 10 s, and a one-off 2 s redial after a quick Bluetooth failure (cd53dd6e) | whether the other side is dialling, or has Bluetooth on |
+| VPN early end | a connection kept around this Mac's VPN ends after 5 s when the friend's host address lies inside the VPN's subnet, unless the friend offered a public address (c134e42d, f411d3f5) | that the friend is behind a full tunnel that keeps apps off the LAN, and where its exit is |
+
+The owner's phone (AmneziaWG, a full tunnel that is not bypassable, so apps cannot reach the LAN) and Mac (Hiddify
+or AmneziaWG) on the same Wi-Fi showed every flaw at once: the LAN was never possible and nothing knew it, the direct
+Internet route was abandoned for Bluetooth and retried minutes later, and when it did form it was slow.
+
+## Decision
+
+**One planner per pair of devices with work between them, fed by both sides' status, deciding which routes to bring
+up and keep; retries and timeouts are consequences of its plan.**
+
+### 1. STATUS: what the two devices tell each other
+
+**Wire.** A PING frame may carry field 57, STATUS: a nested tag-length-value list in the same encoding as frame
+fields (`tag:u8 len:u16be value`; its own tag space; unknown inner tags skipped, duplicates refused), at most 512
+bytes. PING defines no fields, and both helpers' decoders skip fields a frame does not define, so every released helper
+(Friends protocol 1 and 2) reads such a PING as a PING. No capability bit, no new frame, no minor version. Like
+every frame it travels inside the Noise session, so it is authenticated and confidential.
+
+A helper sends STATUS on a person's or device's first session (never on lanes): once when the session is adopted,
+then whenever any field below changes (coalesced over 250 ms), and with fresh measurements at most once a second while
+a transfer moves. The receiver keeps the newest by `seq` per session and drops it when the session ends.
+
+| Tag | Field | Size | Sent to |
+|---|---|---|---|
+| 1 | `seq`: increases with every STATUS of this helper process | u32 | all |
+| 2 | `flags` (below) | u32 | all |
+| 3 | `wifi`: HMAC-SHA-256(h, "szf-net-wifi" ‖ SSID), first 8 bytes; absent when the SSID cannot be read | 8 | all |
+| 4 | `lan`: HMAC(h, "szf-net-lan" ‖ the Wi-Fi or Ethernet interface's IPv4 network address ‖ prefix length ‖ gateway address), 8 bytes | 8 | all |
+| 5 | `lan6`: HMAC(h, "szf-net-lan6" ‖ the first global /64 of that interface), 8 bytes | 8 | all |
+| 6 | `vpn`: kind u8 (0 none, 1 full tunnel, 2 split tunnel, 3 proxy TUN such as sing-box) ‖ flags u8 (bit 0 bypassable by this app, bit 1 keeps this app off the LAN, bit 2 this app's direct Internet connections go around it, bit 3 this app is excluded from it) | 2 | all |
+| 7 | `nat`: class u8 (0 unknown, 1 endpoint-independent, 2 per destination) ‖ step i16 | 3 | all |
+| 8 | `public4`: the server-reflexive IPv4 address of the direct path this side would use (around its VPN when it goes around) | 4 | own devices |
+| 9 | `measured`: up to 6 × (route u8 wire class, bytes per second u32 sent, bytes per second u32 received, round trip ms u16), the scheduler's last 10 s | ≤ 66 | all |
+| 10 | `battery`: percent u8 (255 unknown) | 1 | own devices |
+| 11 | `vpn_interfaces`: interface names joined by commas | ≤ 64 | own devices |
+
+`flags`: bit 0 Wi-Fi up (associated to a network), 1 Ethernet up, 2 Internet reachable (the system says the
+default network is validated, or the Friends host is checked in), 3 Bluetooth on, 4 Bluetooth advertising, 5 can
+scan and dial over Bluetooth now (a phone in the background whose scans are held clears it), 6 metered, 7 on
+cellular, 8 low power mode, 9 in the background or screen off (phones), 10 direct Wi-Fi allowed (ADR 0022's bit 6,
+live), 11 on mains power or charging.
+
+**Privacy.** Friends get what decides a route and nothing that identifies a place: network names and subnets only
+as keyed hashes under the session's handshake hash h, which only the two ends know, so a friend learns "same network
+as me, now" and nothing they could compare across sessions or with anyone else; whether a VPN is on and what it
+allows (they see its exit address in the candidates already, ADR 0011, and the views tell them a route goes through
+it); the NAT class (already in signalling); Bluetooth and power flags (whether the person is nearby is what a
+sighting already tells). The person's own devices also get the public address, battery and interface names, which
+help them and stay within one profile. Nothing goes to the Friends host or the relay; nothing is stored.
+
+### 2. The evaluator
+
+**Who and how often.** For every person and own device with a live session, sighting or online attempt, the helper
+keeps a pair record and evaluates its plan:
+
+| Work between the two | Period |
+|---|---|
+| A transfer or pull moving, an offer or Download here waiting for bytes, things queued to deliver | 0.5 s |
+| Their conversation open in a view | 1 s |
+| Nothing (an idle session, a sighting) | 10 s |
+
+and at once on any input event: a STATUS received or sent, a sighting gained or lost, a session or lane up or down,
+an online attempt ending, a network change, the scheduler asking for a lane. Evaluation is pure: inputs in, plan
+out, no I/O; both helpers implement the same function and run the same fixtures.
+
+**Inputs.** Local and peer STATUS (the peer's may be absent: a released helper; every rule then falls back to
+today's behaviour for the facts it lacks), fresh sightings per route (LAN, direct Wi-Fi, Bluetooth), the live
+session's route and its lanes with measured rate and round trip, each route's try state (trying, last try ended at,
+failures since the inputs last changed), whether the Friends host is reachable, and the work level above.
+
+**Rules,** in order. Ranks are the owner's: LAN, direct Wi-Fi, Internet direct, Bluetooth, relay.
+
+1. **Feasible routes.** LAN: a LAN sighting, and neither side's VPN keeps the app off the LAN (`vpn` flag bit 1).
+   Direct Wi-Fi: ADR 0022 (both flags bit 10) and a sighting. Internet direct: both sides reach the Internet
+   (absent means yes) and the host is reachable; a VPN never makes it infeasible. Bluetooth: a Bluetooth sighting
+   (or the peer advertising while we can scan), and both radios on. Relay: both reach the Internet. A route a VPN
+   blocks is *blocked* with that reason, so nothing waits for it.
+2. **Same Wi-Fi stays put.** When the LAN carries the session and both sides say the same network (`wifi`, `lan` or
+   `lan6` equal), the plan is the LAN alone: no Internet try, no upgrade search, no churn. Only the scheduler's
+   own rule adds Bluetooth beside a LAN measured under 4 MB/s (ADR 0018 § 7).
+3. **Upgrade.** Every feasible route ranked above the one carrying the session (all of them when none does) is
+   tried now when it is not being tried and either its inputs changed since its last try (a new STATUS, sighting or
+   network) or its retry gap passed since the last try ended. Retry gaps while there is work: 1 s for LAN, Internet
+   and Bluetooth, 30 s for direct Wi-Fi (it moves the radio); in a conversation that is only open, 5 s; idle, none
+   (only input changes start tries, as sightings and the host's records do today). The per-person and per-endpoint
+   dial backoffs, the online Standby retries and the online driver's backoff end for a route the plan tries.
+   Whatever comes up wins the session race as today (ADR 0001) and the transfer resumes on it; the scheduler moves the
+   blocks, nothing restarts.
+4. **Lanes.** While a transfer or pull moves and the session's route measures under 4 MB/s (or the scheduler asks),
+   a feasible Bluetooth or direct Wi-Fi route that is not carrying gets a lane; the same 1 s gap after a failed dial
+   (2 s for Bluetooth, whose link setup holds the radio) while it is wanted. The side that dials is decided from
+   both statuses: the side that can scan and dial now (flag 5); when both can, the existing rule (an Android phone
+   dials its Mac, ADR 0025). A lane the plan no longer wants closes after ADR 0025's 30 s.
+5. **Downgrade.** When the route carrying the session dies, the best other live route carries it (a lane or a
+   standby session, as today) and rule 3 applies at once. The relay is still the last resort (ADR 0020): it opens
+   only when every feasible direct route was tried since the inputs last changed and none carries the session.
+6. **Internet through or around a VPN.** On a Mac whose VPN holds the default route and lets the app bind the
+   physical interface (`vpn` flag bit 0), direct connections go around it (ADR 0011, Revised), whatever the friend's
+   addresses look like: a peer inside a full tunnel is reached at its tunnel's exit, which the physical interface
+   reaches. Through the VPN only when around failed twice on this network since its inputs last changed. A connection
+   is never ended early because the friend's host address looks inside our VPN's subnet: that rule (c134e42d,
+   f411d3f5) is removed.
+7. **What the views show.** The plan names the routes carrying data now (the session's, then its lanes') and, for
+   an Internet or relay route, whether it goes through this side's VPN (our VPN holds the route and we do not go
+   around it) and through the other side's (its STATUS says a full or proxy tunnel that does not exclude the app).
+
+**What goes.** The online Standby retry curve (30 s to 300 s) and the relay probe become rule 3; the lane redial
+of cd53dd6e and ADR 0025's fixed 10 s while a lane is wanted become rule 4; the VPN early end becomes rule 6. What
+stays: the direct phase's own budgets (5 s, 12 s: how long one try's checks run), loop breakers between two sides
+dialling each other (Superseded and RepeatedDial backoffs, the Mac waiting 8 s for an Android phone's Bluetooth
+dial), the backoffs of a person nobody answers online (presence, not route choice), and 8372e2b8 (a peer that
+restarted, seen before any session or STATUS exists).
+
+### 3. Shared fixtures
+
+`friends/fixtures/routes/planner.json` holds the planner's scenarios; both helpers run all of them (the Rust core in
+`szfriends-core/tests/planner_scenarios.rs`, the Objective-C helper in `friends-transfer-check` beside the scheduler
+scenarios). A scenario is a timeline of inputs and the plan expected after each step:
+
+```json
+{"name": "phone on a non-bypassable VPN, same Wi-Fi: no LAN wait, Internet and Bluetooth at once",
+ "kind": "own_device",
+ "steps": [
+   {"t_ms": 0,
+    "local": {"flags": ["wifi", "internet", "bt_on", "bt_scan"], "lan": "a1", "vpn": {"kind": "full", "flags": ["bypassable", "around"]}},
+    "peer":  {"flags": ["wifi", "internet", "bt_on", "bt_adv", "bt_scan"], "lan": "a1", "vpn": {"kind": "full", "flags": ["lan_blocked"]}},
+    "sightings": ["lan", "bluetooth"], "work": "moving", "live": {"route": "bluetooth"},
+    "expect": {"next_eval_ms": 500, "same_network": true, "blocked": {"lan": "peer_vpn_lan"},
+               "try": ["internet"], "lanes": [], "carried": ["bluetooth"], "vpn": {}}}]}
+```
+
+Step fields: `t_ms`; `local` and `peer` (STATUS as names; `peer: null` is a released helper); `sightings`; `work`
+(`moving`, `open`, `idle`); `live` (`route`, `lanes` with `route`, `mbps`, `rtt_ms`); `tries` (per route `trying`,
+`ended_ms`, `failures`); `host` (default true); `event` (`status`, `sighting`, `session`, `lane`, `attempt`,
+`network`, `lane_wanted`). Expectations: `next_eval_ms`, `same_network` (true, false, null), `blocked` (route →
+reason), `try` (routes to try now, in rank order), `no_try` (routes that must not be tried), `refresh` (routes
+whose discovery looks again at once: the LAN when both say the same network and no LAN sighting exists yet),
+`lanes` (lanes to open now) and `lane_dialer` (`us`, `them`, `either`), `relay` (open it now), `path` (`around` or
+`through`), `carried` and `vpn` (`ours`, `theirs`: true or false for the carried Internet or relay route). An absent
+expectation is not checked. The fixture's `about` states every rule exactly; it is the reference both
+implementations follow.
+
+### 4. The views
+
+PROTOCOL.md § Shared objects, Route gains two optional keys that older views ignore:
+
+- `carried`: the methods carrying data now, the session's first, then its lanes' (`["internet", "bluetooth"]`);
+  views draw one icon per method on the right of a friend's row and in the conversation header, in that order, then
+  the found methods not carrying (a7bb20d2), each icon once.
+- `vpn`: `null`, or `{ "ours": bool, "theirs": bool }` for an Internet or relay route; views draw a small shield on
+  that route's icon, and the route's `label` and the row's accessibility label say it in words written for the
+  reader: "Online, direct, through your VPN", "… through Mei’s VPN", "… through your VPN and Mei’s"; for the person's
+  own devices the device's name ("… through the phone’s VPN").
+
+## Alternatives considered
+
+- **Keep the timers and shorten them.** Every timer still runs blind; shortening the Standby retry to 1 s costs
+  signalling for routes that cannot work (a phone whose VPN blocks the LAN never gets a LAN), and never tells the
+  views anything.
+- **A new STATUS frame behind a capability bit.** Released helpers close the session on an unknown frame type, so
+  it would need the bit and a fallback path; a PING field needs neither, and PINGs already flow every second while
+  a file moves.
+- **Status through the Friends host.** It would tell the host who is on which network; the session already
+  connects the two who need it.
+- **Raw SSIDs and subnets to friends.** Equality is all the planner needs, and keyed hashes give exactly that.
+
+## Consequences
+
+- One more field on a PING about once a second while a transfer moves, under 150 bytes, and one per change
+  otherwise.
+- While a transfer moves on a route worse than a feasible one, the planner tries the better one every second: on
+  the Internet that is a signalling exchange and up to 5 s of checks per try, as the relay probe already does.
+- Released peers send no STATUS: the planner uses what it sees (sightings, routes, measurements) and today's
+  defaults for the rest, so mixed pairs behave as before or better.
+- The views can say when a route goes through a VPN, on both sides.
+
+## Verification
+
+- The fixtures, in both helpers, in `friends-transfer-check` and the core crate's tests.
+- The interop rig with emulated routes: a LAN that appears mid-transfer beside Bluetooth or the Internet is
+  carrying within 2 s; a LAN cut leaves the file to the next route without restart.
+- On the owner's devices (short runs, 10 to 15 s each, run once): the phone on its VPN and the Mac on the same Wi-Fi;
+  the phone on cellular and its VPN if it is already so; the routes and VPN icons in the phone's and the Mac's views.
