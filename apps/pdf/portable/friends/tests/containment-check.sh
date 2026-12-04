@@ -33,16 +33,14 @@ sqlite_lib="sql""ite3"
 sqlite_file="friends.sql""ite"
 store_pattern="$sqlite_lib|${sqlite_file/./\\.}"
 
-# Files that still name the database outside the store, each waiting on its owner: only friends.mk now, whose
-# comment lists what the service areas link (the helper dropped databasePath and its test in wave 4). A stale entry
-# would let a file add the database's name unseen, so remove an entry as soon as its file stops naming it; the rule
-# applies to every other file.
-store_pending_exemptions=" friends.mk "
+# Files that still name the database outside the store, each waiting on its owner: none since friends.mk stopped
+# listing what the Objective-C service linked (ADR 0028 stage 1d). A stale entry would let a file add the database's
+# name unseen, so remove an entry as soon as its file stops naming it; the rule applies to every other file.
+store_pending_exemptions=" "
 
-# Files allowed to name one reader build variable, each with its reason: universal.mk runs the portable Makefile
-# itself for each slice and must turn its release mode off there (the variable belongs to that Makefile, not to a
-# reader source Friends uses).
-reader_exemptions=" service/helper/universal.mk "
+# Files allowed to name one reader build variable, each with its reason: none since the Objective-C helper's
+# universal.mk went with service/ (ADR 0028 stage 1d).
+reader_exemptions=" "
 
 is_code_file() {
     case "$1" in
@@ -306,16 +304,13 @@ self_test() {
     printf 'STORE_LIBS := -l%s\n' "$sqlite_lib" > "$work/store-owner/service/store/store.mk"
     printf 'The helper keeps %s through %s.\n' "$sqlite_file" "$sqlite_lib" > "$work/store-owner/x/notes.md"
     expect pass "the store and Markdown naming the database" "$work/store-owner"
-    # The portable core's tools may name the database; Cargo's build output is not scanned; universal.mk may turn
-    # the portable Makefile's release mode off, and nothing more of the reader's.
+    # The portable core's tools may name the database; Cargo's build output is not scanned.
     make_clean_tree "$work/core"
-    mkdir -p "$work/core/core-rs/tools" "$work/core/core-rs/target/debug" "$work/core/tauri/target/x" \
-        "$work/core/service/helper"
+    mkdir -p "$work/core/core-rs/tools" "$work/core/core-rs/target/debug" "$work/core/tauri/target/x"
     printf '#import <%s.h>\n' "$sqlite_lib" > "$work/core/core-rs/tools/export.m"
     printf '{"features":"%s %s"}\n' "$sqlite_lib" "$prefix" > "$work/core/core-rs/target/debug/lib.json"
     printf '{"features":"%s"}\n' "$sqlite_lib" > "$work/core/tauri/target/x/lib.json"
-    printf 'm = $(MAKE) %s_RELEASE_MODE=0\n' "$prefix" > "$work/core/service/helper/universal.mk"
-    expect pass "core-rs tools, build output and the universal helper's release mode" "$work/core"
+    expect pass "core-rs tools and build output" "$work/core"
     plant universal-other-reader service/helper/universal.mk "SRCS += \$(${prefix}_MAC_SOURCES)"
 
     # Header mode: a self-contained header passes; one that leans on an earlier import fails.

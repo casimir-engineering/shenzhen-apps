@@ -11,14 +11,14 @@
 #                                build stamp the bundle's CFBundleVersion names; then checked: the stamp, the floor,
 #                                the architectures, system libraries only, the signature.
 #
-# FRIENDS_HELPER_IMPL=rust (helper.mk) puts this bundle at $(FRIENDS_HELPER_APP), which every app's packaging copies.
+# helper.mk's friends-helper-bundle puts this bundle at $(FRIENDS_HELPER_APP), which every app's packaging copies.
 #
 # The stamp (core-rs/crates/szfriends-helper/build.rs) is the helper's version and build number compiled in: the Rust
 # helper reads its own build from it, where the Objective-C one reads SZFriendsBuildNumber from its Info.plist, so the
 # two must be the same number. cargo rebuilds when the numbers change; the bundle is made again when they, the
 # architectures, the floor, the signing identity or the test switches change (a record rewritten as make reads this
-# file, as helper.mk records FRIENDS_HELPER_IMPL). cargo runs every time and decides itself what to rebuild; the
-# executable it gives is copied only when its bytes changed, so an app that depends on the bundle relinks only then.
+# file). cargo runs every time and decides itself what to rebuild; the executable it gives is copied only when its
+# bytes changed, so an app that depends on the bundle relinks only then.
 
 FRIENDS_HELPER_RUST_DIR := $(FRIENDS_BUILD)/rust-helper
 FRIENDS_HELPER_RUST_APP := $(FRIENDS_HELPER_RUST_DIR)/$(FRIENDS_HELPER_APP_NAME).app
@@ -101,8 +101,8 @@ define friends_helper_rust_check
 	echo "$(FRIENDS_HELPER_APP_NAME).app (Rust): $$stamp; $$(lipo -archs "$$exe"); $$(stat -f %z "$$exe") bytes"
 endef
 
-# FRIENDS_HELPER_IMPL=rust: the bundle the apps embed is this one (helper.mk's FRIENDS_HELPER_BUNDLE_STAMP).
-$(FRIENDS_HELPER_RUST_SHIPPED_STAMP): $(FRIENDS_HELPER_RUST_STAMP) $(FRIENDS_HELPER_IMPL_STAMP)
+# The bundle the apps embed (helper.mk's FRIENDS_HELPER_BUNDLE_STAMP).
+$(FRIENDS_HELPER_RUST_SHIPPED_STAMP): $(FRIENDS_HELPER_RUST_STAMP)
 	rm -rf "$(FRIENDS_HELPER_APP)"
 	cp -R "$(FRIENDS_HELPER_RUST_APP)" "$(FRIENDS_HELPER_APP)"
 	codesign --verify --strict "$(FRIENDS_HELPER_APP)"

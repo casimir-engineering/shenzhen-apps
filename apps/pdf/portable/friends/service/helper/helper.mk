@@ -1,9 +1,11 @@
-# Shenzhen Friends helper (owner: helper area): the helper executable, its standalone bundle, and its suite.
-# Included by friends/friends.mk; make runs with cwd portable/, so every path is relative to portable/.
+# Shenzhen Friends helper bundle (owner: helper area). Included by friends/friends.mk; make runs with cwd portable/,
+# so every path is relative to portable/.
 #
-# Output: $(FRIENDS_BUILD)/Shenzhen Friends.app, background-only, ad-hoc signed unless an identity is given, linked
-# with every service area's objects (FRIENDS_SERVICE_OBJS) and the client library. Embedding it in an app's
-# Contents/Helpers/ and signing it there is the lead's integration step. Suite: friends-helper-check.
+# Output: $(FRIENDS_BUILD)/Shenzhen Friends.app, background-only, ad-hoc signed unless an identity is given, around
+# the Rust helper (core-rs's szfriends-helper, ADR 0028; rust-bundle.mk builds it). The Objective-C helper that
+# lived beside this file was deleted at ADR 0028 stage 1d; the interop checks build it from a frozen tree
+# (core-rs/tools/objc-frozen.sh). Embedding the bundle in an app's Contents/Helpers/ and signing it there is each
+# app's packaging.
 
 FRIENDS_HELPER_DIR := friends/service/helper
 FRIENDS_HELPER_BUILD := $(FRIENDS_BUILD)/helper
@@ -38,69 +40,14 @@ FRIENDS_HELPER_BUNDLE_RESOURCES = $(FRIENDS_HELPER_ANIMAL_RESOURCES) $(FRIENDS_H
 	$(FRIENDS_HELPER_RESOURCES)
 FRIENDS_HELPER_RESOURCE_SOURCES = $(foreach r,$(FRIENDS_HELPER_BUNDLE_RESOURCES),$(firstword $(subst =, ,$(r))))
 
-# The helper's own pure and IPC parts, which need no other service area: what the unit tests link.
-FRIENDS_HELPER_CORE_NAMES := SZFriendsStatePaths SZFriendsInstanceLock SZFriendsHelperPolicy SZFriendsPeerCheck \
-	SZFriendsHelperSupport SZFriendsClientContext SZFriendsIPCConnection SZFriendsIPCServer SZFriendsHelperLifecycle
-# The dispatch layer and startup, which reach every other area through its header.
-FRIENDS_HELPER_DISPATCH_NAMES := SZFriendsHelperServices SZFriendsHelperFacts SZFriendsHelperCapabilities \
-	SZFriendsSubscriptions SZFriendsFileWatch \
-	SZFriendsIntentRouter SZFriendsIntentRouter+Profile SZFriendsIntentRouter+People SZFriendsIntentRouter+Content \
-	SZFriendsIntentRouter+History \
-	SZFriendsIntentRouter+Cancel SZFriendsIntentRouter+Mentions SZFriendsIntentRouter+Links SZFriendsHelperLinks \
-	SZFriendsIntentRouter+Join SZFriendsIntentRouter+Devices SZFriendsIntentRouter+Reset \
-	SZFriendsIntentRouter+Notifications SZFriendsHostCheckIn SZFriendsHelperMain
-# Nearby orchestration (nearby/): discovery, sessions, delivery and transfers wired together for the helper.
-FRIENDS_HELPER_NEARBY_SRCS := $(sort $(wildcard $(FRIENDS_HELPER_DIR)/nearby/*.m))
-FRIENDS_HELPER_NEARBY_OBJS := $(patsubst $(FRIENDS_HELPER_DIR)/nearby/%.m,$(FRIENDS_HELPER_BUILD)/obj/nearby/%.o,\
-	$(FRIENDS_HELPER_NEARBY_SRCS))
-FRIENDS_HELPER_UNIT_OBJS := $(patsubst %,$(FRIENDS_HELPER_BUILD)/obj/%.o,$(FRIENDS_HELPER_CORE_NAMES))
-FRIENDS_HELPER_OBJS := $(FRIENDS_HELPER_UNIT_OBJS) \
-	$(patsubst %,$(FRIENDS_HELPER_BUILD)/obj/%.o,$(FRIENDS_HELPER_DISPATCH_NAMES)) $(FRIENDS_HELPER_NEARBY_OBJS)
-FRIENDS_HELPER_MAIN_OBJ := $(FRIENDS_HELPER_BUILD)/obj/main.o
-# Every Friends header: the helper includes most of them, and a changed contract must rebuild it.
-FRIENDS_HELPER_HDRS := $(sort $(wildcard $(FRIENDS_HELPER_DIR)/*.h $(FRIENDS_HELPER_DIR)/nearby/*.h \
-	friends/service/*/*.h friends/avatars/*.h friends/client/*.h))
-
-$(FRIENDS_HELPER_BUILD)/obj/nearby/%.o: $(FRIENDS_HELPER_DIR)/nearby/%.m $(FRIENDS_HELPER_HDRS) \
-		$(FRIENDS_HELPER_DIR)/helper.mk
-	@mkdir -p "$(@D)"
-	clang $(PORTABLE_OPTFLAGS) $(FRIENDS_OBJC_FLAGS) $(FRIENDS_SODIUM_CFLAGS) -c "$<" -o "$@"
-
-$(FRIENDS_HELPER_BUILD)/obj/%.o: $(FRIENDS_HELPER_DIR)/%.m $(FRIENDS_HELPER_HDRS) $(FRIENDS_HELPER_DIR)/helper.mk
-	@mkdir -p "$(@D)"
-	clang $(PORTABLE_OPTFLAGS) $(FRIENDS_OBJC_FLAGS) $(FRIENDS_SODIUM_CFLAGS) -c "$<" -o "$@"
-
-# IOKit for sleep and wake (nearby/SZFriendsWakeMonitor.m): the helper links no UI toolkit, so no NSWorkspace.
-# UserNotifications posts its notifications and CoreServices' LaunchServices opens their clicks (service/notify/).
-FRIENDS_HELPER_FRAMEWORKS := -framework Foundation -framework Security -framework IOKit -framework UserNotifications \
-	-framework CoreServices -framework CoreWLAN -framework CoreLocation
-FRIENDS_HELPER_EXE := $(FRIENDS_HELPER_BUILD)/szfriends-helper
-$(FRIENDS_HELPER_EXE): $(FRIENDS_HELPER_OBJS) $(FRIENDS_HELPER_MAIN_OBJ) $(FRIENDS_SODIUM_LIB) $(FRIENDS_CJSON_OBJ) \
-		$$(FRIENDS_SERVICE_OBJS) $$(FRIENDS_CLIENT_OBJS)
-	@mkdir -p "$(@D)"
-	clang $(MAC_TARGET_FLAGS) -fobjc-arc $(FRIENDS_HELPER_OBJS) $(FRIENDS_HELPER_MAIN_OBJ) $(FRIENDS_SERVICE_OBJS) \
-		$(FRIENDS_CLIENT_OBJS) $(FRIENDS_CJSON_OBJ) $(FRIENDS_SODIUM_LIB) $(FRIENDS_SERVICE_LIBS) \
-		$(FRIENDS_HELPER_FRAMEWORKS) -Wl,-dead_strip -o "$@"
-
 # Stamps stand in for the bundle as a make target: make cannot name a path with a space in it.
 FRIENDS_HELPER_APP := $(FRIENDS_BUILD)/$(FRIENDS_HELPER_APP_NAME).app
-FRIENDS_HELPER_OBJC_STAMP := $(FRIENDS_HELPER_BUILD)/bundle.stamp
 
-# Which helper $(FRIENDS_HELPER_APP) holds, and so which one the apps embed (ShenzhenPDF's MAC_FRIENDS_EMBED, Shenzhen
-# Files' and Shenzhen 3D's setup-friends.sh, which build friends-helper-bundle and copy that path): objc, this
-# directory's, or rust, the Rust helper of ADR 0028 in the same bundle (rust-bundle.mk). Set on make's command line
-# or in the environment. objc until stage 1d ships; every other target is the same either way.
-# FRIENDS_HELPER_BUNDLE_STAMP is the shipped bundle's stamp. A record of the choice, rewritten as make reads this file
-# only when it changes, is a prerequisite of both, so switching makes $(FRIENDS_HELPER_APP) again.
-FRIENDS_HELPER_IMPL ?= objc
-$(if $(filter-out objc rust,$(FRIENDS_HELPER_IMPL)),$(error FRIENDS_HELPER_IMPL must be objc or rust, not \
-	'$(FRIENDS_HELPER_IMPL)'))
-FRIENDS_HELPER_IMPL_STAMP := $(FRIENDS_HELPER_BUILD)/impl
-FRIENDS_HELPER_IMPL_NOW := $(shell mkdir -p "$(FRIENDS_HELPER_BUILD)" && printf '%s\n' '$(FRIENDS_HELPER_IMPL)' | \
-	cmp -s - "$(FRIENDS_HELPER_IMPL_STAMP)" || printf '%s\n' '$(FRIENDS_HELPER_IMPL)' > "$(FRIENDS_HELPER_IMPL_STAMP)")
+# What the apps embed (ShenzhenPDF's MAC_FRIENDS_EMBED, Shenzhen Files' and Shenzhen 3D's setup-friends.sh, which
+# build friends-helper-bundle and copy that path): the Rust helper's bundle (rust-bundle.mk). FRIENDS_HELPER_BUNDLE_STAMP
+# is its stamp.
 FRIENDS_HELPER_RUST_SHIPPED_STAMP := $(FRIENDS_HELPER_BUILD)/rust-shipped.stamp
-FRIENDS_HELPER_BUNDLE_STAMP := $(if $(filter rust,$(FRIENDS_HELPER_IMPL)),$(FRIENDS_HELPER_RUST_SHIPPED_STAMP),\
-	$(FRIENDS_HELPER_OBJC_STAMP))
+FRIENDS_HELPER_BUNDLE_STAMP := $(FRIENDS_HELPER_RUST_SHIPPED_STAMP)
 # Licences of what the executable links, as Contents/Resources/Licenses/<name>.txt: libsodium and cJSON, the
 # online transport's stack (ADR 0009 § Licences), and miniupnpc for the NAT techniques' UPnP. Mbed TLS's LICENSE
 # holds both of its licences (Apache-2.0, which Friends uses, and GPL-2.0-or-later), and goes whole.
@@ -109,9 +56,10 @@ FRIENDS_HELPER_LICENSES := ../ext/libsodium/LICENSE=libsodium ../ext/cjson/LICEN
 	../ext/plog/LICENSE=plog ../ext/mbedtls/LICENSE=mbedtls ../ext/miniupnpc/LICENSE=miniupnpc
 # The icon notification banners show beside "Shenzhen Friends" (CFBundleIconFile), made from AppIcon.svg.
 FRIENDS_HELPER_ICON := $(FRIENDS_HELPER_DIR)/AppIcon.icns
-# The bundle around an executable, in $(1) from $(2): what both helpers' bundles are made of (rust-bundle.mk calls it
-# too), so the apps see the same identifier, keys, icon, licences, resources and signature whichever runs inside.
-# $(3): more licences, as FRIENDS_HELPER_LICENSES lists them (the Rust helper's crates).
+# The bundle around an executable, in $(1) from $(2) (rust-bundle.mk calls it): the identifier, keys, icon,
+# licences, resources and signature the Objective-C helper's bundle had, so the apps' spawn, the client's signature
+# check and the Keychain item's access list see the same helper. $(3): more licences, as FRIENDS_HELPER_LICENSES lists
+# them (the Rust helper's crates).
 define friends_helper_assemble
 rm -rf "$(1)"
 mkdir -p "$(1)/Contents/MacOS" "$(1)/Contents/Resources/Licenses"
@@ -141,43 +89,5 @@ else \
 fi
 endef
 
-$(FRIENDS_HELPER_OBJC_STAMP): $(FRIENDS_HELPER_EXE) $(FRIENDS_HELPER_DIR)/Info.plist $(FRIENDS_HELPER_DIR)/helper.mk \
-		$(FRIENDS_HELPER_ICON) $(FRIENDS_HELPER_IMPL_STAMP) \
-		$(foreach license,$(FRIENDS_HELPER_LICENSES),$(firstword $(subst =, ,$(license)))) \
-		$$(FRIENDS_HELPER_RESOURCE_SOURCES)
-	$(call friends_helper_assemble,$(FRIENDS_HELPER_APP),$(FRIENDS_HELPER_EXE))
-	@touch "$@"
-
-.PHONY: friends-helper-bundle friends-helper-check
+.PHONY: friends-helper-bundle
 friends-helper-bundle: $(FRIENDS_HELPER_BUNDLE_STAMP)
-
-# Tests are compiled inside the target (make skips a rebuild when source and binary share an mtime second). The
-# process tests link the same service objects as the helper, so they can seed a store the helper then opens.
-FRIENDS_HELPER_TEST_DIR := $(FRIENDS_HELPER_DIR)/tests
-FRIENDS_HELPER_UNIT_TEST := $(FRIENDS_HELPER_BUILD)/SZFriendsHelperUnitTests
-FRIENDS_HELPER_PROCESS_SRCS := $(sort $(wildcard $(FRIENDS_HELPER_TEST_DIR)/SZFriendsHelperProcess*.m))
-FRIENDS_HELPER_PROCESS_TEST := $(FRIENDS_HELPER_BUILD)/SZFriendsHelperProcessTests
-FRIENDS_HELPER_NEARBY_TEST := $(FRIENDS_HELPER_BUILD)/SZFriendsHelperNearbyTests
-FRIENDS_HELPER_NEARBY_TEST_SRCS := $(sort $(wildcard $(FRIENDS_HELPER_TEST_DIR)/SZFriendsHelperNearby*.m))
-FRIENDS_HELPER_TEST_FLAGS = $(PORTABLE_TEST_OPTFLAGS) $(FRIENDS_OBJC_FLAGS) $(FRIENDS_SODIUM_CFLAGS)
-
-FRIENDS_TEST_TARGETS += friends-helper-check
-friends-helper-check: $(FRIENDS_HELPER_OBJS) $(FRIENDS_HELPER_BUNDLE_STAMP) \
-		$(FRIENDS_SODIUM_LIB) $(FRIENDS_CJSON_OBJ) $$(FRIENDS_SERVICE_OBJS) $$(FRIENDS_CLIENT_OBJS)
-	@rm -f "$(FRIENDS_HELPER_UNIT_TEST)" "$(FRIENDS_HELPER_PROCESS_TEST)" "$(FRIENDS_HELPER_NEARBY_TEST)"
-	@# The bundle stamp depends on every animal file it copies, so editing one rebuilds the bundle.
-	@missing="$(filter-out $(FRIENDS_HELPER_RESOURCE_SOURCES),$(wildcard $(FRIENDS_HELPER_ANIMALS)/svg/*.svg \
-		$(FRIENDS_HELPER_ANIMALS)/pdf/*.pdf))"; \
-		test -z "$$missing" || { echo "the helper bundle stamp does not track: $$missing" >&2; exit 1; }
-	clang $(FRIENDS_HELPER_TEST_FLAGS) $(FRIENDS_HELPER_TEST_DIR)/SZFriendsHelperUnitTests.m \
-		$(FRIENDS_HELPER_UNIT_OBJS) $(FRIENDS_CLIENT_OBJS) $(FRIENDS_CJSON_OBJ) $(FRIENDS_HELPER_FRAMEWORKS) \
-		-o "$(FRIENDS_HELPER_UNIT_TEST)"
-	"$(FRIENDS_HELPER_UNIT_TEST)" friends/fixtures
-	clang $(FRIENDS_HELPER_TEST_FLAGS) $(FRIENDS_HELPER_PROCESS_SRCS) $(FRIENDS_SERVICE_OBJS) $(FRIENDS_CLIENT_OBJS) \
-		$(FRIENDS_CJSON_OBJ) $(FRIENDS_SODIUM_LIB) $(FRIENDS_SERVICE_LIBS) \
-		$(FRIENDS_HELPER_FRAMEWORKS) -Wl,-dead_strip -o "$(FRIENDS_HELPER_PROCESS_TEST)"
-	"$(FRIENDS_HELPER_PROCESS_TEST)" "$(FRIENDS_HELPER_APP)" friends/fixtures
-	clang $(FRIENDS_HELPER_TEST_FLAGS) $(FRIENDS_HELPER_NEARBY_TEST_SRCS) $(FRIENDS_HELPER_OBJS) \
-		$(FRIENDS_SERVICE_OBJS) $(FRIENDS_CLIENT_OBJS) $(FRIENDS_CJSON_OBJ) $(FRIENDS_SODIUM_LIB) $(FRIENDS_SERVICE_LIBS) \
-		$(FRIENDS_HELPER_FRAMEWORKS) -Wl,-dead_strip -o "$(FRIENDS_HELPER_NEARBY_TEST)"
-	"$(FRIENDS_HELPER_NEARBY_TEST)"

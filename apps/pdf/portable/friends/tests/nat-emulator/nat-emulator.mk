@@ -18,10 +18,11 @@ ifeq ($(UNAME_S),Darwin)
 FRIENDS_TEST_TARGETS += friends-nat-emulator-check
 endif
 .PHONY: friends-nat-emulator-build friends-nat-emulator-check
-# Every binary is compiled inside the recipe after an rm, so a stale one never passes. The peer links every service
-# object (the driver with its transport, order and NAT techniques) and the shim, which sits beside it
-# (@executable_path), so it starts behind its NAT whenever SZFNAT_INSIDE_PORT is set.
-friends-nat-emulator-build: $$(FRIENDS_SERVICE_OBJS) $(FRIENDS_SODIUM_LIB) $(FRIENDS_CJSON_OBJ)
+# Every binary is compiled inside the recipe after an rm, so a stale one never passes. The peer is the Objective-C
+# helper's online driver with its transport, order and NAT techniques, built against the frozen helper
+# (friends-objc-frozen, core-rs.mk), and copied beside the shim (@executable_path), so it starts behind its NAT
+# whenever SZFNAT_INSIDE_PORT is set.
+friends-nat-emulator-build: friends-objc-frozen
 	@mkdir -p "$(FRIENDS_NATEMU_BUILD)"
 	@cd "$(FRIENDS_NATEMU_BUILD)" && rm -f libszfnat_shim.dylib szfnat_tests szfnat-peer SZFNATMatrix
 	clang $(PORTABLE_TEST_OPTFLAGS) $(FRIENDS_C_FLAGS) -dynamiclib \
@@ -31,10 +32,7 @@ friends-nat-emulator-build: $$(FRIENDS_SERVICE_OBJS) $(FRIENDS_SODIUM_LIB) $(FRI
 		$(FRIENDS_NATEMU_DIR)/szfnat_tests.c -L"$(FRIENDS_NATEMU_BUILD)" -lszfnat_shim \
 		-o "$(FRIENDS_NATEMU_BUILD)/szfnat_tests"
 	"$(FRIENDS_NATEMU_BUILD)/szfnat_tests"
-	clang $(PORTABLE_TEST_OPTFLAGS) $(FRIENDS_OBJC_FLAGS) $(FRIENDS_SODIUM_CFLAGS) $(FRIENDS_NATEMU_DIR)/SZFNATPeer.m \
-		$(FRIENDS_SERVICE_OBJS) $(FRIENDS_CJSON_OBJ) $(FRIENDS_SODIUM_LIB) $(FRIENDS_SERVICE_LIBS) \
-		-L"$(FRIENDS_NATEMU_BUILD)" -lszfnat_shim -framework Foundation -framework Security \
-		-framework LocalAuthentication -framework IOKit -Wl,-dead_strip -o "$(FRIENDS_NATEMU_BUILD)/szfnat-peer"
+	cp "$(FRIENDS_OBJC_NAT_PEER)" "$(FRIENDS_NATEMU_BUILD)/szfnat-peer"
 	clang $(PORTABLE_TEST_OPTFLAGS) $(FRIENDS_C_FLAGS) -c $(FRIENDS_NATEMU_DIR)/szfnat.c \
 		-o "$(FRIENDS_NATEMU_BUILD)/szfnat.o"
 	clang $(PORTABLE_TEST_OPTFLAGS) $(FRIENDS_C_FLAGS) -c $(FRIENDS_NATEMU_DIR)/szfnat_tcp.c \
