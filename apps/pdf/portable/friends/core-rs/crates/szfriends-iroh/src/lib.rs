@@ -1,0 +1,307 @@
+//! Friends sessions over iroh (ADR 0028 § 2; the owner's decision of 2026-12-05 replaced our own QUIC and TURN with
+//! iroh): one iroh endpoint per helper run carries every IP path of protocol 3, LAN, direct Wi-Fi, Internet direct
+//! (iroh's hole punching) and the relay, with QUIC multipath moving a connection between paths (Wi-Fi to cellular).
+//!
+//! iroh is only a pipe. A session runs over one bidirectional stream exactly as over TCP: the Noise session, frames,
+//! lanes and the session race above do not change, and peers are authenticated by the Noise handshake. iroh's own
+//! identity (an Ed25519 key per device, its `EndpointId`) is bound to the Friends identity above it: the helper sends
+//! its endpoint id inside the authenticated session (STATUS) and closes a connection whose iroh peer is not the one
+//! bound to the identity it authenticated as.
+//!
+//! Addresses come from our own lookups only (DNS-SD, STATUS, the host's signalling): the endpoint has no address
+//! lookup service, so nothing is published to or asked of n0's DNS. A relay is ours (iroh-relay next to the Friends
+//! host), given at run time; test builds may use n0's public relays (`SZFRIENDS_TEST_N0_RELAYS=1`), shipped ones never.
+//!
+//! iroh needs tokio: one small current-thread runtime runs on a thread of its own here (`szfriends-iroh`); every other
+//! thread of the core stays on std threads and channels. What this crate hands out blocks the calling thread.
+
+mod config;
+#[cfg(feature = "netsim")]
+pub mod netsim;
+mod stream;
+
+use std::io;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use iroh::endpoint::{presets, BindOpts, Connection};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayConfig, RelayMode, RelayUrl, SecretKey, TransportAddr};
+
+pub use config::{IDLE_TIMEOUT, KEEP_ALIVE};
+pub use stream::{QuicReader, QuicStream, QuicWriter, Via};
+
+/// An iroh endpoint id: the device's iroh public key.
+pub type EndpointId = [u8; 32];
+
+/// The protocol a connection carries: a Friends session (protocol 3).
+pub const ALPN: &[u8] = b"szf/3";
+/// A connection must finish its handshake and open its stream within this, or it is dropped.
+const ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Handshakes the endpoint runs at once; more are refused at once (the session's admission limits come after).
+const PENDING_MAX: usize = 16;
+
+/// How the endpoint starts.
+#[derive(Clone)]
+pub struct Config {
+    /// The device's iroh secret key (kept with the device's state, never shown).
+    pub secret: [u8; 32],
+    /// The UDP port to take on every interface, where it is free; 0 for any.
+    pub port: u16,
+    /// A test home on a loopback network: the endpoint takes 127.0.0.1 only, so no firewall is met.
+    pub loopback: bool,
+    /// Our relay server, when the host named one.
+    pub relay: Option<String>,
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("port", &self.port)
+            .field("loopback", &self.loopback)
+            .field("relay", &self.relay)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the endpoint does with each connection whose peer opened its stream: called on the runtime's thread, so it
+/// must return at once (hand the stream to a channel).
+pub type OnStream = Box<dyn Fn(QuicStream) + Send + Sync>;
+
+struct Shared {
+    handle: tokio::runtime::Handle,
+    endpoint: Endpoint,
+    accepting: tokio::task::JoinHandle<()>,
+    port: u16,
+}
+
+static SHARED: Mutex<Option<Arc<Shared>>> = Mutex::new(None);
+static RUNTIME: Mutex<Option<tokio::runtime::Handle>> = Mutex::new(None);
+
+fn other(error: impl std::fmt::Display) -> io::Error {
+    io::Error::other(error.to_string())
+}
+
+fn runtime() -> io::Result<tokio::runtime::Handle> {
+    let mut slot = RUNTIME.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(handle) = slot.as_ref() {
+        return Ok(handle.clone());
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let handle = runtime.handle().clone();
+    std::thread::Builder::new()
+        .name("szfriends-iroh".into())
+        .spawn(move || runtime.block_on(std::future::pending::<()>()))?;
+    *slot = Some(handle.clone());
+    Ok(handle)
+}
+
+fn shared() -> io::Result<Arc<Shared>> {
+    SHARED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "iroh endpoint not started"))
+}
+
+/// A free UDP port on both address families, where `wanted` is taken.
+fn free_port(wanted: u16, loopback: bool) -> u16 {
+    if wanted != 0 {
+        return wanted;
+    }
+    let ip = if loopback { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+    std::net::UdpSocket::bind((ip, 0)).and_then(|s| s.local_addr()).map_or(0, |a| a.port())
+}
+
+fn relay_mode(relay: Option<&str>) -> RelayMode {
+    #[cfg(feature = "netsim")]
+    if std::env::var_os("SZFRIENDS_TEST_N0_RELAYS").is_some_and(|v| v == "1") {
+        return RelayMode::Default;
+    }
+    match relay.and_then(|url| url.parse::<RelayUrl>().ok()) {
+        Some(url) => RelayMode::custom([url]),
+        None => RelayMode::Disabled,
+    }
+}
+
+async fn bind(config: &Config, port: u16) -> io::Result<Endpoint> {
+    let mut builder = Endpoint::builder(presets::Minimal)
+        .secret_key(SecretKey::from_bytes(&config.secret))
+        .alpns(vec![ALPN.to_vec()])
+        .transport_config(config::transport())
+        .relay_mode(relay_mode(config.relay.as_deref()))
+        .clear_ip_transports();
+    #[cfg(feature = "netsim")]
+    let netsim = netsim::enabled();
+    #[cfg(not(feature = "netsim"))]
+    let netsim = false;
+    if netsim {
+        #[cfg(feature = "netsim")]
+        {
+            builder = builder.add_custom_transport(netsim::transport(config.loopback, port)?);
+        }
+    } else if config.loopback {
+        builder = builder.bind_addr((Ipv4Addr::LOCALHOST, port)).map_err(other)?;
+    } else {
+        builder = builder.bind_addr((Ipv4Addr::UNSPECIFIED, port)).map_err(other)?;
+        let v6 = BindOpts::default().set_is_required(false);
+        builder = builder.bind_addr_with_opts((Ipv6Addr::UNSPECIFIED, port), v6).map_err(other)?;
+    }
+    builder.bind().await.map_err(other)
+}
+
+/// Starts this run's endpoint (again, with a new configuration, if it ran): every connection whose peer opens its
+/// stream goes to `on_stream`. Returns the UDP port it took.
+pub fn start(config: Config, on_stream: OnStream) -> io::Result<u16> {
+    stop();
+    let handle = runtime()?;
+    let wanted = free_port(config.port, config.loopback);
+    let endpoint = handle.block_on(async {
+        match bind(&config, wanted).await {
+            Err(_) if wanted != 0 => bind(&config, 0).await,
+            other => other,
+        }
+    })?;
+    let port = endpoint.bound_sockets().first().map_or(wanted, SocketAddr::port);
+    #[cfg(feature = "netsim")]
+    let port = if netsim::enabled() { netsim::port().unwrap_or(port) } else { port };
+    let accepting = handle.spawn(accept_loop(endpoint.clone(), Arc::new(on_stream), handle.clone()));
+    *SHARED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shared { handle, endpoint, accepting, port }));
+    Ok(port)
+}
+
+/// Stops the endpoint: no more connections in or out; those open end.
+pub fn stop() {
+    let Some(shared) = SHARED.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    shared.accepting.abort();
+    let endpoint = shared.endpoint.clone();
+    let _ = shared.handle.block_on(async move { tokio::time::timeout(Duration::from_secs(1), endpoint.close()).await });
+}
+
+/// Whether the endpoint runs.
+pub fn running() -> bool {
+    SHARED.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
+/// This device's endpoint id, derived from its secret key.
+pub fn endpoint_id_of(secret: &[u8; 32]) -> EndpointId {
+    *SecretKey::from_bytes(secret).public().as_bytes()
+}
+
+/// The UDP port the endpoint took (what DNS-SD entries say as `q=`).
+pub fn port() -> Option<u16> {
+    shared().ok().map(|s| s.port)
+}
+
+/// The addresses the endpoint can be reached at directly now (its sockets' interface addresses, and the public ones
+/// a relay saw), for STATUS and the host's signalling.
+pub fn direct_addresses() -> Vec<SocketAddr> {
+    let Ok(shared) = shared() else { return Vec::new() };
+    let addr = shared.endpoint.addr();
+    #[cfg(feature = "netsim")]
+    if netsim::enabled() {
+        return addr.addrs.iter().filter_map(|a| match a {
+            TransportAddr::Custom(custom) => netsim::address_of(custom),
+            _ => None,
+        }).collect();
+    }
+    addr.ip_addrs().copied().collect()
+}
+
+/// The relay the endpoint is reachable through now, when it has one.
+pub fn home_relay() -> Option<String> {
+    let shared = shared().ok()?;
+    let addr = shared.endpoint.addr();
+    let url = addr.relay_urls().next().map(|u| u.to_string());
+    url
+}
+
+/// Uses `relay` from now on (the host named a new one, or none).
+pub fn set_relay(relay: Option<&str>) {
+    let Ok(shared) = shared() else { return };
+    let endpoint = shared.endpoint.clone();
+    let wanted = relay.and_then(|r| r.parse::<RelayUrl>().ok());
+    shared.handle.block_on(async move {
+        let current: Vec<RelayUrl> = endpoint.addr().relay_urls().cloned().collect();
+        for url in current.iter().filter(|u| Some(*u) != wanted.as_ref()) {
+            endpoint.remove_relay(url).await;
+        }
+        if let Some(url) = wanted {
+            endpoint.insert_relay(url.clone(), Arc::new(RelayConfig::from(url))).await;
+        }
+    });
+}
+
+/// The network changed (interfaces, default route): iroh probes its paths again at once.
+pub fn network_changed() {
+    let Ok(shared) = shared() else { return };
+    let endpoint = shared.endpoint.clone();
+    shared.handle.spawn(async move { endpoint.network_change().await });
+}
+
+/// Where a peer may be reached.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PeerAddr {
+    pub id: EndpointId,
+    pub direct: Vec<SocketAddr>,
+    pub relay: Option<String>,
+}
+
+fn endpoint_addr(peer: &PeerAddr) -> io::Result<EndpointAddr> {
+    let id = PublicKey::from_bytes(&peer.id).map_err(other)?;
+    let mut addrs: Vec<TransportAddr> = Vec::new();
+    for address in &peer.direct {
+        #[cfg(feature = "netsim")]
+        if netsim::enabled() {
+            addrs.push(TransportAddr::Custom(netsim::custom_address(*address)));
+            continue;
+        }
+        addrs.push(TransportAddr::Ip(*address));
+    }
+    if let Some(url) = peer.relay.as_deref().and_then(|u| u.parse::<RelayUrl>().ok()) {
+        addrs.push(TransportAddr::Relay(url));
+    }
+    Ok(EndpointAddr::from_parts(id, addrs))
+}
+
+/// Connects to `peer` and opens the session's stream, within `timeout`: iroh's handshake proves the peer holds
+/// `peer.id`'s key.
+pub fn connect(peer: &PeerAddr, timeout: Duration) -> io::Result<QuicStream> {
+    let shared = shared()?;
+    let addr = endpoint_addr(peer)?;
+    let endpoint = shared.endpoint.clone();
+    let handle = shared.handle.clone();
+    shared.handle.block_on(async move {
+        let opened = tokio::time::timeout(timeout, async {
+            let connection = endpoint.connect(addr, ALPN).await.map_err(other)?;
+            let (send, recv) = connection.open_bi().await.map_err(other)?;
+            Ok::<_, io::Error>(QuicStream::new(handle, connection, send, recv))
+        });
+        opened.await.unwrap_or_else(|_| Err(io::Error::new(io::ErrorKind::TimedOut, "no iroh connection in time")))
+    })
+}
+
+async fn accept_loop(endpoint: Endpoint, on_stream: Arc<OnStream>, handle: tokio::runtime::Handle) {
+    let pending = Arc::new(AtomicUsize::new(0));
+    while let Some(incoming) = endpoint.accept().await {
+        if pending.load(Ordering::SeqCst) >= PENDING_MAX {
+            incoming.refuse();
+            continue;
+        }
+        pending.fetch_add(1, Ordering::SeqCst);
+        let (pending, on_stream, handle) = (pending.clone(), on_stream.clone(), handle.clone());
+        tokio::spawn(async move {
+            let accepted = tokio::time::timeout(ACCEPT_TIMEOUT, async {
+                let connection: Connection = incoming.accept().ok()?.await.ok()?;
+                let (send, recv) = connection.accept_bi().await.ok()?;
+                Some(QuicStream::new(handle, connection, send, recv))
+            });
+            let accepted = accepted.await.ok().flatten();
+            pending.fetch_sub(1, Ordering::SeqCst);
+            if let Some(stream) = accepted {
+                on_stream(stream);
+            }
+        });
+    }
+}
