@@ -211,7 +211,7 @@ Where each acts:
   Wi-Fi, no SSID and no network hashes (and no validated Internet unless a cable or cellular carries it), and the
   service gets the network change a system notification gives (`network changed: …` in the log). Internet and relay
   sessions go on, as over a phone's cellular. `restore-wifi` reverses it with another network change. A Mac's loopback
-  test homes read no local facts at all, so there only the links and the network change show.
+  test homes read no local facts at all; there the STATUS says just no Wi-Fi and no Internet while it is dropped.
 - **cellular on|off** (Android): the plugin's Kotlin (`tauri/android/src/netsim/`, compiled only with
   `SZFRIENDS_TEST_NETSIM=1`, whose manifest alone holds `CHANGE_NETWORK_STATE`) requests the phone's cellular network
   beside Wi-Fi and binds the process to it, so every socket opened from then on goes over cellular; then the network

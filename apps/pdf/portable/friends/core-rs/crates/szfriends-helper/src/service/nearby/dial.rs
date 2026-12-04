@@ -199,9 +199,14 @@ impl State {
             let options = self.ik_options(person, route);
             let mut plan = self.plan(&attempt.sighting, Purpose::Friend, options);
             plan.conversation = Some(conversation.clone());
-            // A phone dials a Mac over Bluetooth itself, faster (phone_dials.rs): the Mac's own dial waits for it.
-            let delay =
-                self.bluetooth_dial_delay(attempt.sighting.method, Dialed::Person(person.identity_key), attempt.delay);
+            // A phone dials a Mac over Bluetooth itself, faster (phone_dials.rs): the Mac's own dial waits for it,
+            // unless the phone's STATUS said it does not see us or cannot scan (ADR 0027 rule 4): then nobody else
+            // would dial, and a transfer whose LAN just died would wait 8 s for nothing.
+            let delay = if self.peer_leaves_bluetooth_dial(conversation) {
+                attempt.delay
+            } else {
+                self.bluetooth_dial_delay(attempt.sighting.method, Dialed::Person(person.identity_key), attempt.delay)
+            };
             let dialing = self.dial(plan, delay);
             notes.push(match dialing {
                 true => format!("{route} dialing in {delay:.1} s"),
