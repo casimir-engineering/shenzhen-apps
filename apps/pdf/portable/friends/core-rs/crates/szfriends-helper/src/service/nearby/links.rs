@@ -92,6 +92,8 @@ pub struct LinkMeta {
     pub tcp_counters: Option<super::super::tcp_health::Counters>,
     /// The IP transport under it ("TCP", "iroh"), for the log; `None` on Bluetooth and data channels.
     pub transport: Option<&'static str>,
+    /// The peer's address on the direct path an iroh session or a data channel takes now.
+    pub iroh_path: Option<crate::nearby::stream::PathWatch>,
 }
 
 impl LinkMeta {

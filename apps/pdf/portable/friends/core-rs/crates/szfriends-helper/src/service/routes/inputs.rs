@@ -143,6 +143,7 @@ impl State {
             live.route = Some(route);
             live.mbit = mbit(route);
         }
+        live.through_our_vpn = context.head.and_then(|id| self.path_through_our_vpn(id));
         let group = context.head.and_then(|h| self.sessions.groups.by_head.get(&h));
         if let Some(group) = group {
             for (lane, _, route) in group.lanes.live() {

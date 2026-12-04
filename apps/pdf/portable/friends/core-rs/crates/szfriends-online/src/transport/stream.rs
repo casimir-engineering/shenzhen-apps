@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use szfriends_datachannel_sys::DataChannel;
 
+use super::candidate::{Candidate, CandidateType};
 use super::MESSAGE_MAX;
 
 pub const HIGH_WATER: usize = 1024 * 1024;
@@ -90,6 +91,18 @@ impl std::fmt::Debug for StreamWriter {
 }
 
 impl StreamWriter {
+    /// What reads the peer's address on the direct pair ICE selected now (`None` over a TURN relay, or once the
+    /// channel is gone).
+    pub fn remote_watcher(&self) -> impl Fn() -> Option<std::net::SocketAddr> + Send + Sync + 'static {
+        let channel = Arc::downgrade(&self.channel);
+        move || {
+            let (local, remote) = channel.upgrade()?.selected_pair()?;
+            let (local, remote) = (Candidate::parse(&local)?, Candidate::parse(&remote)?);
+            let relayed = [&local, &remote].iter().any(|c| c.kind == CandidateType::Relay);
+            (!relayed).then_some(remote.address)
+        }
+    }
+
     pub(crate) fn new(channel: Arc<DataChannel>, on_close: Arc<dyn Fn() + Send + Sync>) -> Self {
         let negotiated = channel.max_message_size();
         let max = if negotiated == 0 { MESSAGE_MAX } else { negotiated.min(MESSAGE_MAX) };
