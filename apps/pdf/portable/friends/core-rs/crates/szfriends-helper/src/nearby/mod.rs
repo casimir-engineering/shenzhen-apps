@@ -58,6 +58,11 @@ pub const ENV_TEST_SERVICE_TYPE: &str = "SZFRIENDS_TEST_SERVICE_TYPE";
 /// under a test service type ([`ENV_TEST_SERVICE_TYPE`]), so no real Friends sees the entries.
 #[cfg(target_os = "macos")]
 pub const ENV_TEST_REAL_NEARBY: &str = "SZFRIENDS_TEST_REAL_NEARBY";
+/// With [`ENV_TEST_REAL_NEARBY`] containing "lan" and no test service type: `1` puts the test home on the real service
+/// type, so it meets a phone's test build (which has no test type). Device checks only: it also sees the person's own
+/// helper's entries, which it must never be asked to dial.
+#[cfg(target_os = "macos")]
+pub const ENV_TEST_REAL_SERVICE_TYPE: &str = "SZFRIENDS_TEST_REAL_SERVICE_TYPE";
 /// Whether a test home on the test network accepts connections (`$SZFRIENDS_TEST_INBOUND`): `blocked` never, as a
 /// computer whose firewall admits nothing (`public`: as one on a public network with Friends' rule); `firewall` as this computer's firewall decides (Windows), still on loopback
 /// only when it admits. Unset: on loopback. Read again before every hidden listener and every set-up.
@@ -172,7 +177,11 @@ pub fn adapters(state_dir: &Path, test_home: bool, sink: std::sync::Arc<Sink>) -
         if let Ok(wanted) = std::env::var(ENV_TEST_REAL_NEARBY) {
             crate::macos::nearby::install(quic);
             let service_type = std::env::var(ENV_TEST_SERVICE_TYPE).ok();
-            let service_type = service_type.filter(|t| szfriends_core::nearby::is_test_service_type(t));
+            let service_type = service_type.filter(|t| szfriends_core::nearby::is_test_service_type(t)).or_else(|| {
+                // A device check against a phone, which advertises only the real type: asked for by name.
+                (std::env::var_os(ENV_TEST_REAL_SERVICE_TYPE).is_some_and(|v| v == "1"))
+                    .then(|| szfriends_core::nearby::SERVICE_TYPE.to_string())
+            });
             if let (true, Some(service_type), Some(discovery)) =
                 (wanted.contains("lan"), service_type, platform::installed())
             {

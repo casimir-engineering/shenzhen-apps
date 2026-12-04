@@ -166,13 +166,19 @@ impl State {
             }
             SystemEvent::Wake | SystemEvent::NetworkChanged => {
                 if event == SystemEvent::NetworkChanged {
-                    crate::log!("network changed: local status read again, nearby restarted, routes raced again");
+                    crate::log!("network changed: local status read again, LAN restarted, routes raced again");
                 }
                 self.routes.network_changed();
                 if let Some(online) = &self.online {
                     online.network_changed();
                 }
-                self.restart_nearby_after_wake();
+                // After wake everything is looked for again; a network change moves the LAN only: Bluetooth does
+                // not ride the network, and restarting it would end its links (a transfer's fallback when Wi-Fi goes).
+                if event == SystemEvent::Wake {
+                    self.restart_nearby_after_wake();
+                } else {
+                    self.restart_lan_after_network_move();
+                }
             }
         }
     }
