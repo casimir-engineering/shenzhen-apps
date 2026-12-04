@@ -66,8 +66,13 @@ fn platform_connect(state: &StateDir) -> Result<Arc<dyn Duplex>, ConnectError> {
     Ok(Arc::new(crate::windows::ipc::connect(state)?))
 }
 
-/// The Rust helper runs on Windows and Linux only; on a Mac the Objective-C helper serves Friends.
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+fn platform_connect(state: &StateDir) -> Result<Arc<dyn Duplex>, ConnectError> {
+    Ok(Arc::new(crate::macos::ipc::connect(state)?))
+}
+
+/// Phones run the core in the app's own process: there is no helper to connect to.
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 fn platform_connect(_state: &StateDir) -> Result<Arc<dyn Duplex>, ConnectError> {
     Err(ConnectError::NoHelper)
 }

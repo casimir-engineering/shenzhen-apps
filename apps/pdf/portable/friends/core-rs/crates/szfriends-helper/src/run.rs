@@ -1,6 +1,7 @@
 //! The helper's start, in the Mac helper's order (`SZFriendsHelperMain.m`): the lock before anything else, so a
-//! duplicate spawn costs nothing and never disturbs the running helper's files; the log; then listen and serve;
-//! events last. The lock is released after the socket or pipe is gone, so a successor never listens beside it.
+//! duplicate spawn costs nothing and never disturbs the running helper's files (nor opens its store); the log; the
+//! service; then listen and serve; events last. The lock is released after the socket or pipe is gone, so a successor
+//! never listens beside it.
 
 use std::io;
 use std::sync::mpsc::channel;
@@ -41,18 +42,30 @@ pub fn policy_from_environment() -> LifecyclePolicy {
     policy
 }
 
-/// Runs the helper for `state` until the lifecycle says to leave.
-pub fn serve(state: &StateDir, presentation: Arc<dyn Presentation>, policy: LifecyclePolicy) -> io::Result<Outcome> {
+/// Runs the helper for `state` until the lifecycle says to leave. `presentation` makes the Friends service once the
+/// lock is held.
+pub fn serve(
+    state: &StateDir,
+    presentation: impl FnOnce() -> Arc<dyn Presentation>,
+    policy: LifecyclePolicy,
+) -> io::Result<Outcome> {
     state.prepare()?;
+    let own = stamp::own();
     #[cfg(target_os = "linux")]
     let lock = crate::linux::ipc::acquire_lock(state)?;
     #[cfg(windows)]
     let lock = crate::windows::ipc::acquire_lock(state)?;
+    #[cfg(target_os = "macos")]
+    let lock = crate::macos::ipc::acquire_lock(state, own.build)?;
     // Dropped last (locals drop in reverse order): the lock outlives the socket or pipe.
     let Some(_lock) = lock else { return Ok(Outcome::AlreadyRunning) };
     log::open(&state.path);
+    #[cfg(target_os = "macos")]
+    if !crate::macos::signing::dropped().is_empty() {
+        log!("signed build: ignoring {}", crate::macos::signing::dropped().join(", "));
+    }
+    let presentation = presentation();
 
-    let own = stamp::own();
     let helper = HelperFacts {
         version: own.version.clone(),
         build_number: own.build,
@@ -60,9 +73,13 @@ pub fn serve(state: &StateDir, presentation: Arc<dyn Presentation>, policy: Life
         pid: std::process::id(),
     };
     let (sender, receiver) = channel();
+    #[cfg(not(target_os = "macos"))]
     let backs = Box::new(|peer: &crate::transport::PeerInfo, build: u64| {
         peer.executable.as_deref().is_some_and(|exe| copy::executable_carries_build(exe, build))
     });
+    // An app's embedded helper bundle names its build in its Info.plist; a helper binary carries its stamp.
+    #[cfg(target_os = "macos")]
+    let backs = Box::new(crate::macos::ipc::backs_handover);
     let server = Server::new(presentation, helper, sender.clone(), backs);
 
     #[cfg(target_os = "linux")]
@@ -72,11 +89,16 @@ pub fn serve(state: &StateDir, presentation: Arc<dyn Presentation>, policy: Life
     };
     #[cfg(windows)]
     let listener: Arc<dyn Listener> = Arc::new(crate::windows::ipc::PipeServer::listen(state)?);
+    #[cfg(target_os = "macos")]
+    let listener: Arc<dyn Listener> = {
+        let path = crate::macos::ipc::helper_socket(state)?;
+        Arc::new(crate::macos::ipc::SocketListener::bind(&path, crate::macos::signing::peer_team())?)
+    };
 
     copy::prune_stale_copies(state);
     let accept = server.serve(listener.clone());
     let _watchers = events::start(sender.clone());
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     watch_signals(sender.clone());
     log!("serving build {} ({})", own.build, own.version);
 
@@ -85,8 +107,9 @@ pub fn serve(state: &StateDir, presentation: Arc<dyn Presentation>, policy: Life
     Ok(Outcome::Exited(exit))
 }
 
-/// SIGTERM, SIGINT and SIGHUP (logout, shutdown) end the helper with goodbye `shutdown` rather than silently.
-#[cfg(target_os = "linux")]
+/// SIGTERM, SIGINT and SIGHUP (logout, shutdown, a client ending a helper that no longer answers) end the helper
+/// with goodbye `shutdown` rather than silently.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn watch_signals(sender: std::sync::mpsc::Sender<lifecycle::Event>) {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     match signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP]) {

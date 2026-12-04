@@ -3431,6 +3431,7 @@ dependencies = [
 name = "szfriends-helper-sys"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "libc",
  "windows-sys 0.52.0",
 ]

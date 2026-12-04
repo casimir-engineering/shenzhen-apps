@@ -15,11 +15,14 @@
 //! - [`firewall`]: what Defender Firewall would do with a listener, read through `INetFwPolicy2` (§ 15).
 //! - [`known_folders`]: the person's Downloads folder (`SHGetKnownFolderPath`), where received files go.
 //!
-//! The decisions over these facts are pure functions in `szfriends-contract::pipe`. Everywhere, [`local_time`]: the
-//! computer's own time zone for the words about time; [`tcp_info`]: a TCP connection's counters from the kernel.
-//! Otherwise Linux needs no `unsafe` (rustix covers it).
+//! The decisions over these facts are pure functions in `szfriends-contract::pipe`. On macOS, [`macos`]: the
+//! Objective-C glue for signatures, the Keychain, sleep, wake and network changes (build.rs compiles it). Everywhere,
+//! [`local_time`]: the computer's own time zone for the words about time; [`tcp_info`]: a TCP connection's counters
+//! from the kernel. Otherwise Linux needs no `unsafe` (rustix covers it).
 
 pub mod local_time;
+#[cfg(target_os = "macos")]
+pub mod macos;
 /// A TCP connection's sent and retransmitted counters (Unix).
 pub mod tcp_info;
 #[cfg(windows)]

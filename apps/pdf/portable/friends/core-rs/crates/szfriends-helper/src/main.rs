@@ -1,4 +1,5 @@
-//! `szfriends-helper`: the desktop helper for Windows and Linux (ADR 0015 § 3).
+//! `szfriends-helper`: the desktop helper for Windows, Linux and macOS (ADR 0015 § 3; on a Mac ADR 0028 § 1, run in
+//! test homes until the apps embed it).
 //!
 //! - no argument: serve the person's Friends until the last app leaves (apps spawn it from their per-user copy);
 //! - `--handover`: ask a running older helper to step aside for this build, wait for it to leave, exit (installers
@@ -13,6 +14,9 @@ use std::process::ExitCode;
 use szfriends_helper::stamp;
 
 fn main() -> ExitCode {
+    // Before anything reads the environment or starts a thread: a team-signed Mac helper obeys no SZFRIENDS_*.
+    #[cfg(target_os = "macos")]
+    szfriends_helper::macos::signing::drop_overrides_if_signed();
     // A panic ends the helper (release builds abort): its log says where, since a Windows helper has no console.
     std::panic::set_hook(Box::new(|info| szfriends_helper::log!("panic: {info}")));
     let own = stamp::own();
@@ -25,7 +29,7 @@ fn main() -> ExitCode {
     run(argument.as_deref(), &own)
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 fn run(argument: Option<&str>, own: &stamp::Stamp) -> ExitCode {
     use szfriends_helper::client::{hand_over, Handover};
     use szfriends_helper::run::{policy_from_environment, serve, Outcome};
@@ -36,7 +40,7 @@ fn run(argument: Option<&str>, own: &stamp::Stamp) -> ExitCode {
         return ExitCode::from(69);
     };
     match argument {
-        None => match serve(&state, presentation(&state), policy_from_environment()) {
+        None => match serve(&state, || presentation(&state), policy_from_environment()) {
             Ok(Outcome::AlreadyRunning | Outcome::Exited(_)) => ExitCode::SUCCESS,
             Err(error) => {
                 szfriends_helper::log!("cannot serve: {error}");
@@ -59,7 +63,7 @@ fn run(argument: Option<&str>, own: &stamp::Stamp) -> ExitCode {
 
 /// The Friends service for the person's state directory, which Reset Friends replaces with a new identity's; the
 /// stub, which serves an empty badge, when the identity or the store cannot be opened (the log says why).
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 fn presentation(
     state: &szfriends_helper::state::StateDir,
 ) -> std::sync::Arc<dyn szfriends_helper::presentation::Presentation> {
@@ -74,9 +78,9 @@ fn presentation(
     Resettable::start(state.path.clone(), keys, state.received_defaults())
 }
 
-/// On a Mac the Objective-C helper serves Friends (ADR 0015 § 2); nothing Rust runs there as a helper.
-#[cfg(not(any(target_os = "linux", windows)))]
+/// Phones embed the core in the app; there is no helper process there.
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 fn run(_argument: Option<&str>, _own: &stamp::Stamp) -> ExitCode {
-    eprintln!("szfriends-helper runs on Windows and Linux");
+    eprintln!("szfriends-helper runs on Windows, Linux and macOS");
     ExitCode::from(69)
 }

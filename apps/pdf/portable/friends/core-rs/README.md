@@ -2,8 +2,9 @@
 
 The Friends protocols and view contract implemented again in Rust, for Shenzhen 3D's Windows, Linux, Android and iOS
 builds and any later host off the Mac. [ADR 0015](../docs/adr/0015-portable-core.md) is the decision;
-[friends-portable-core.md](../../docs/plans/friends-portable-core.md) the plan and its waves. On a Mac, Friends stays
-the Objective-C helper in `../service/`.
+[friends-portable-core.md](../../docs/plans/friends-portable-core.md) the plan and its waves. On a Mac the apps still
+ship the Objective-C helper in `../service/`; [ADR 0028](../docs/adr/0028-one-core-one-ip-transport.md) replaces it
+with `szfriends-helper` in stages, and since stage 1a that helper runs on macOS in test homes.
 
 - `szfriends-wire`: frames and field rules, handshake payloads, preamble and prologue, the length-prefixed stream,
   route rank and the session race. Mirrors `service/session/SZFriendsFrame*.m`, `SZFriendsHandshakePayload.m`.
@@ -26,11 +27,16 @@ the Objective-C helper in `../service/`.
   `store/sync_*.rs`) and `sync/`: signed events, capture, the merge rules, tombstones, what a removed computer still
   counts for, secrets after a removal, file copies and the SYNC exchange (ADR 0014; `service/sync/`). Later areas
   arrive wave by wave, each mirroring its `service/` area.
-- `szfriends-helper`: the Windows and Linux helper (`service/helper/`): single instance by lock, the PROTOCOL.md
-  server over a Unix socket (peer uid checked both ways) or a named pipe (ADR 0015 § 8's checks), exit after the last
-  client, handover by build, the versioned per-user copy and `--handover` (§ 14), the Secret Service (with a 0600
-  file where none runs) and DPAPI key stores, sleep, wake and network events (§ 16), and the client an app's bridge
-  uses. `service/` is the Friends service behind the server: identity and store, the views built by
+- `szfriends-helper`: the Windows, Linux and macOS helper (`service/helper/`): single instance by lock, the
+  PROTOCOL.md server over a Unix socket (peer uid checked both ways) or a named pipe (ADR 0015 § 8's checks), exit
+  after the last client, handover by build, the versioned per-user copy and `--handover` (§ 14), the Secret Service
+  (with a 0600 file where none runs) and DPAPI key stores, sleep, wake and network events (§ 16), and the client an
+  app's bridge uses. On macOS (`macos/`, ADR 0028 stage 1a) it keeps the Objective-C helper's paths and rules, so the
+  apps' C client talks to it unchanged: the lock with its `<pid> <build>` record, the socket from
+  `client/szfriends_paths.c`, the peer checks of `SZFriendsPeerCheck.m` (same user; a team-signed helper admits only
+  its team's code), the signing policy (a team-signed helper ignores every `SZFRIENDS_*` variable), handover to the
+  build an app's embedded helper bundle names, and the Keychain item of `SZFriendsKeychainKeyStore.m`, which a test
+  home never reaches (a 0600 file under it instead). `service/` is the Friends service behind the server: identity and store, the views built by
   `szfriends-core`'s presentation, the intents read by its parser, and IK sessions between friends carrying messages
   and files through the outbox. `nearby/` finds people nearby (ADR 0004): the LAN adapter over mdns-sd (Linux),
   Windows' DNS-SD API with listeners only where the firewall admits them, or a phone's own DNS-SD; the Bluetooth
@@ -62,7 +68,9 @@ the Objective-C helper in `../service/`.
   `examples/befriend` makes two test homes friends. `tests/vm/` holds the pipe test plan's cross-account cases
   (`windows-pipe-plan.sh`) and the 6 MB size check (`helper-size.sh`).
 - `szfriends-helper-sys`: the Win32 calls the helper needs (byte lock, named pipe, token facts, DPAPI, power and
-  network notifications) behind a safe interface; empty elsewhere.
+  network notifications) behind a safe interface; on macOS a small Objective-C glue (`src/macos/glue.m`, compiled by
+  `build.rs` with ARC) for code signatures, the Keychain, IOKit sleep and wake and `nw_path_monitor`; empty
+  elsewhere.
 - `szfriends-datachannel-sys`: the helper's pinned WebRTC data-channel stack (libdatachannel, libjuice, usrsctp,
   Mbed TLS from `ext/`) built with `cc`, and a safe interface over it. Mirrors `deps/datachannel.mk` and
   `service/online/transport/`; its README records the wave 2 spike (targets, sizes).

@@ -9,7 +9,7 @@ pub enum Platform {
     Windows,
     Android,
     Ios,
-    /// The Objective-C helper owns the state directory on a Mac; the Rust core never runs there as a helper.
+    /// The same directory the Objective-C helper and the C client library use (ADR 0028 § 1).
     MacOs,
 }
 
@@ -31,8 +31,9 @@ impl Platform {
 
 /// The state directory, from the environment `env` reads (injected for tests) and, on a phone, the app's private
 /// directory the host passes in (`Context.getNoBackupFilesDir()` on Android; Application Support on iOS, where the
-/// plugin marks the directory excluded from backups: ADR 0015 § Backups). `None` on a Mac, and when the variable a
-/// desktop needs is missing or not absolute.
+/// plugin marks the directory excluded from backups: ADR 0015 § Backups); on a Mac `~/Library/Application
+/// Support/Shenzhen Friends`, as `client/szfriends_paths.c` says. `None` when the variable a desktop needs is missing
+/// or not absolute.
 pub fn state_dir(
     platform: Platform,
     env: impl Fn(&str) -> Option<String>,
@@ -45,8 +46,13 @@ pub fn state_dir(
             .map(|base| base.join("shenzhen-friends")),
         Platform::Windows => absolute(env("LOCALAPPDATA")).map(|base| base.join("Shenzhen Friends")),
         Platform::Android | Platform::Ios => app_private.map(|base| base.join("Shenzhen Friends")),
-        Platform::MacOs => None,
+        Platform::MacOs => absolute(env("HOME")).map(|home| mac_state_dir(&home)),
     }
+}
+
+/// The Mac's state directory under a home directory (`szfriends_default_state_dir()`).
+pub fn mac_state_dir(home: &Path) -> PathBuf {
+    home.join("Library/Application Support/Shenzhen Friends")
 }
 
 /// The person's Downloads folder, where received files go until they choose another (PROTOCOL.md § Views,
@@ -181,7 +187,8 @@ mod tests {
         let phone = state_dir(Platform::Android, env(&[]), Some(PathBuf::from("/data/user/0/app/no_backup")));
         assert_eq!(phone, Some(PathBuf::from("/data/user/0/app/no_backup/Shenzhen Friends")));
         assert_eq!(state_dir(Platform::Android, env(&[]), None), None);
-        assert_eq!(state_dir(Platform::MacOs, env(&[("HOME", "/Users/mei")]), None), None);
+        let mac = state_dir(Platform::MacOs, env(&[("HOME", "/Users/mei")]), None);
+        assert_eq!(mac, Some(PathBuf::from("/Users/mei/Library/Application Support/Shenzhen Friends")));
     }
 
     #[cfg(unix)]

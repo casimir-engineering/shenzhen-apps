@@ -1,6 +1,6 @@
 [package]
 name = "szfriends-helper"
-description = "Shenzhen Friends helper for Windows and Linux desktops: the core behind the client-protocol socket"
+description = "Shenzhen Friends helper for Windows, Linux and macOS: the core behind the client-protocol socket"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -43,10 +43,12 @@ szfriends-helper-sys = { path = "../szfriends-helper-sys" }
 szfriends-online = { path = "../szfriends-online", optional = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", default-features = false, features = ["std", "fs", "process", "net"] }
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process", "net", "event"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+signal-hook = { version = "0.3", default-features = false, features = ["iterator"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-signal-hook = { version = "0.3", default-features = false, features = ["iterator"] }
 # DNS-SD beside Avahi (ADR 0015 § 9); no async runtime.
 mdns-sd = { version = "0.20", default-features = false }
 bluer = { version = "0.17", optional = true, default-features = false, features = ["bluetoothd", "l2cap"] }

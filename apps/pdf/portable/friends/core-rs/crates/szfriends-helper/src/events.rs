@@ -2,6 +2,8 @@
 //! before sleep the service pauses transfers at a verified offset; on wake or a network change it announces,
 //! browses and races routes again and resumes. Windows: `PowerRegisterSuspendResumeNotification`,
 //! `NotifyIpInterfaceChange` and `NotifyUnicastIpAddressChange`. Linux: logind's `PrepareForSleep` and rtnetlink.
+//! macOS: `IORegisterForSystemPower` and `nw_path_monitor`, as the Objective-C helper (Objective-C glue in
+//! `szfriends-helper-sys`).
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
@@ -75,6 +77,10 @@ pub struct Watchers {
     _power: Option<szfriends_helper_sys::events::PowerWatch>,
     #[cfg(windows)]
     _network: Option<szfriends_helper_sys::events::NetworkWatch>,
+    #[cfg(target_os = "macos")]
+    _power: Option<szfriends_helper_sys::macos::events::Watch>,
+    #[cfg(target_os = "macos")]
+    _network: Option<szfriends_helper_sys::macos::events::Watch>,
 }
 
 /// Starts watching; each event goes to the lifecycle, which hands it to the service.
@@ -136,7 +142,29 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+mod platform {
+    use szfriends_helper_sys::macos::events::{watch_network, watch_power, Event};
+
+    use super::{Debouncer, SystemEvent, Watchers};
+    use crate::log;
+
+    pub fn start(send: impl Fn(SystemEvent) + Send + Sync + Clone + 'static, network: Debouncer) -> Watchers {
+        let power = watch_power(move |event| {
+            send(if event == Event::WillSleep { SystemEvent::Sleep } else { SystemEvent::Wake })
+        });
+        let network = watch_network(move |_| network.changed());
+        if let Err(error) = &power {
+            log!("sleep and wake events unavailable: {error}");
+        }
+        if let Err(error) = &network {
+            log!("network events unavailable: {error}");
+        }
+        Watchers { _power: power.ok(), _network: network.ok() }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 mod platform {
     use super::{Debouncer, SystemEvent, Watchers};
 

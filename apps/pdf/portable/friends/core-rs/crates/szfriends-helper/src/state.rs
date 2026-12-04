@@ -20,6 +20,17 @@ pub fn platform_downloads() -> Option<PathBuf> {
 /// An absolute path here replaces the platform's state directory (tests, probes, two helpers side by side).
 pub const ENV_STATE_DIR: &str = "SZFRIENDS_STATE_DIR";
 
+/// The platform's state directory; on a Mac whose `$HOME` is missing or relative, under the home the password
+/// database names, as the C client library finds it.
+fn platform_dir() -> Option<PathBuf> {
+    let found = state_dir(Platform::current(), |key| std::env::var(key).ok(), None);
+    #[cfg(target_os = "macos")]
+    let found = found.or_else(|| {
+        szfriends_helper_sys::macos::home_directory().map(|home| szfriends_core::paths::mac_state_dir(&home))
+    });
+    found
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StateDir {
     pub path: PathBuf,
@@ -29,21 +40,18 @@ pub struct StateDir {
 }
 
 impl StateDir {
-    /// `$SZFRIENDS_STATE_DIR` when absolute, else the platform's directory (`None` on a Mac and when the
-    /// environment names none).
+    /// `$SZFRIENDS_STATE_DIR` when absolute, else the platform's directory (`None` when the environment names
+    /// none). A team-signed Mac helper has dropped the variable before this is read (`macos::signing`).
     pub fn from_environment() -> Option<Self> {
-        let env = |key: &str| std::env::var(key).ok();
-        let chosen = env(ENV_STATE_DIR)
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| state_dir(Platform::current(), env, None))?;
+        let chosen =
+            std::env::var(ENV_STATE_DIR).ok().map(PathBuf::from).filter(|p| p.is_absolute()).or_else(platform_dir)?;
         Some(Self::new(chosen))
     }
 
-    /// The person's own Friends home on this platform, whatever `$SZFRIENDS_STATE_DIR` says (`None` on a Mac and
-    /// when the environment names no home). What an app's release build uses.
+    /// The person's own Friends home on this platform, whatever `$SZFRIENDS_STATE_DIR` says (`None` when the
+    /// environment names no home). What an app's release build uses.
     pub fn platform() -> Option<Self> {
-        state_dir(Platform::current(), |key| std::env::var(key).ok(), None).map(Self::new)
+        platform_dir().map(Self::new)
     }
 
     /// Whether this is the person's own home rather than a test or development one.
@@ -66,8 +74,19 @@ impl StateDir {
         platform_downloads().map_or_else(ReceivedDefaults::default, ReceivedDefaults::folder)
     }
 
-    /// Creates the directory (0700 on Unix) and checks it is the user's own and not a link.
+    /// Creates the directory (0700 on Unix) and checks it is the user's own and not a link. On a Mac an existing
+    /// one of ours that others may enter is tightened to 0700 first, never loosened, as the Objective-C helper does.
     pub fn prepare(&self) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            if let Ok(metadata) = std::fs::symlink_metadata(&self.path) {
+                let ours = metadata.uid() == rustix::process::geteuid().as_raw();
+                if metadata.is_dir() && ours && metadata.permissions().mode() & 0o077 != 0 {
+                    std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o700))?;
+                }
+            }
+        }
         create_private_dir(&self.path)
     }
 }
