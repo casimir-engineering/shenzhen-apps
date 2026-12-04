@@ -1,0 +1,135 @@
+//! STATUS on PING (ADR 0027 § 1): sent on a person's or own device's first session (never on lanes) once it is
+//! adopted, again whenever a field changes (coalesced over 250 ms), and with fresh measurements at most once a second
+//! while a transfer moves; the network names and subnets only as hashes keyed by that session's handshake hash; the
+//! public address, battery and VPN interfaces only to the person's own devices. The newest STATUS a session brought is
+//! kept by `seq` until the session ends. A released peer reads a plain PING.
+
+use std::time::{Duration, Instant};
+
+use szfriends_core::session::monotonic_now;
+use szfriends_core::wire::status::{Measured, Status};
+use szfriends_core::wire::{Pattern, RouteMethod};
+
+use super::{own_key, Sent};
+use crate::log;
+use crate::service::State;
+
+/// A change goes out after this, so a burst of changes is one STATUS.
+const COALESCE: Duration = Duration::from_millis(250);
+/// Measurements go out at most this often while a transfer moves.
+const MEASURED_EVERY: Duration = Duration::from_secs(1);
+/// How often, at most, the sessions are looked at for a STATUS due.
+const CHECK_EVERY: Duration = Duration::from_millis(100);
+
+impl State {
+    /// The STATUS each session brought since the last pass; the newest by `seq` is kept per session.
+    pub(super) fn take_peer_statuses(&mut self) {
+        let mut arrived = false;
+        let ids: Vec<u64> = self.sessions.map.keys().copied().collect();
+        for id in ids {
+            let Some(bytes) = self.sessions.map.get_mut(&id).and_then(|s| s.channel.take_peer_status()) else {
+                continue;
+            };
+            match Status::decode(&bytes) {
+                Ok(status) => {
+                    if self.routes.received.get(&id).is_none_or(|old| status.seq > old.seq) {
+                        self.routes.received.insert(id, status);
+                        arrived = true;
+                    }
+                }
+                Err(error) => log!("session {id}: a STATUS that does not decode ({error}), ignored"),
+            }
+        }
+        let sessions = &self.sessions.map;
+        self.routes.received.retain(|id, _| sessions.contains_key(id));
+        self.routes.sent.retain(|id, _| sessions.contains_key(id));
+        if arrived {
+            self.routes.events += 1;
+        }
+    }
+
+    /// The sessions that carry STATUS: live, adopted, not a lane, IK with a friend or one of our devices.
+    fn status_sessions(&self) -> Vec<u64> {
+        let mut ids: Vec<u64> = self
+            .sessions
+            .map
+            .iter()
+            .filter(|(id, s)| {
+                s.channel.is_established()
+                    && !s.channel.is_closed()
+                    && s.meta.adopted
+                    && !s.meta.superseded
+                    && s.channel.pattern() == Pattern::IK
+                    && self.head_of(**id) == **id
+                    && (s.conversation.is_some() || s.channel.remote_identity().is_some_and(|r| self.is_own_device(r)))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// This side's STATUS for session `id`: the network hashes under its handshake hash, the own-device fields only to
+    /// our own devices, the pair's measurements while it moves.
+    fn status_for(&self, id: u64) -> Option<Status> {
+        let session = self.sessions.map.get(&id)?;
+        let remote = session.channel.remote_identity().copied();
+        let own = remote.is_some_and(|r| self.is_own_device(&r));
+        let mut status = self.routes.local.clone();
+        if let Some(h) = session.channel.handshake_hash() {
+            (status.wifi, status.lan, status.lan6) = self.routes.network.hashed(h);
+        }
+        let key = match (own, remote) {
+            (true, Some(device)) => Some(own_key(&device)),
+            _ => session.conversation.clone(),
+        };
+        let sending = !session.senders.is_empty() || !session.block_senders.is_empty();
+        if let Some(pair) = key.as_deref().and_then(|k| self.routes.pairs.get(k)) {
+            let mut routes: Vec<(&u8, &f64)> = pair.rate.mbit.iter().collect();
+            routes.sort_by_key(|(route, _)| **route);
+            for (route, mbit) in routes.into_iter().take(szfriends_core::wire::status::MEASURED_MAX) {
+                let rate = (mbit * 1e6 / 8.0).min(f64::from(u32::MAX)) as u32;
+                let (sent, received) = if sending { (rate, 0) } else { (0, rate) };
+                let route = RouteMethod::from_byte(*route) as u8;
+                status.measured.push(Measured { route, sent_per_second: sent, received_per_second: received, rtt_ms: 0 });
+            }
+        }
+        Some(if own { status } else { status.for_friend() })
+    }
+
+    /// Sends STATUS where one is due: a session adopted since, a change (after 250 ms), measurements (each second).
+    pub(super) fn send_statuses(&mut self, now: Instant) {
+        let ids = self.status_sessions();
+        let new_session = ids.iter().any(|id| !self.routes.sent.contains_key(id));
+        let checked = self.routes.status_checked_at.is_some_and(|at| now.duration_since(at) < CHECK_EVERY);
+        let due_change = self.routes.sent.values().filter_map(|s| s.due).any(|due| due <= now);
+        if checked && !new_session && !due_change {
+            return;
+        }
+        self.routes.status_checked_at = Some(now);
+        for id in ids {
+            let Some(mut status) = self.status_for(id) else { continue };
+            let send = match self.routes.sent.get_mut(&id) {
+                None => true,
+                Some(sent) if !sent.facts.same_facts(&status) => *sent.due.get_or_insert(now + COALESCE) <= now,
+                Some(sent) => {
+                    !status.measured.is_empty()
+                        && status.measured != sent.facts.measured
+                        && now.duration_since(sent.at) >= MEASURED_EVERY
+                }
+            };
+            if !send {
+                continue;
+            }
+            self.routes.seq = self.routes.seq.wrapping_add(1);
+            status.seq = self.routes.seq;
+            let Ok(bytes) = status.encode() else { continue };
+            let sent = self.sessions.map.get_mut(&id).is_some_and(|s| s.channel.send_status(bytes, monotonic_now()));
+            if sent {
+                self.routes.sent.insert(id, Sent { facts: status, at: now, due: None });
+                self.routes.events += 1;
+                self.flush_writes(id);
+            }
+        }
+    }
+}

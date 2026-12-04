@@ -24,7 +24,7 @@ use szfriends_core::store::unix_now;
 use szfriends_core::transfer::scheduler::BLUETOOTH_HELPS_BELOW;
 use szfriends_core::wire::{tag, CloseReason, Frame, FrameType, NoiseCipher, RouteMethod};
 
-use super::lanes::REDIAL_SECONDS;
+use super::lanes::redial_seconds;
 use super::nearby::{DialPlan, Purpose};
 use super::{hex, State};
 use crate::log;
@@ -87,7 +87,7 @@ impl State {
                     }
                     "dialling a lane for the pull".to_owned()
                 }
-                None => "not dialled: not seen on that route, a lane there already, or dialled within 10 s".to_owned(),
+                None => "not dialled: not seen on that route, a lane there already, or dialled within 2 s".to_owned(),
             };
             self.nearby
                 .trace
@@ -96,13 +96,13 @@ impl State {
     }
 
     /// Dials a Bluetooth lane to the device of own-device group `head`, unless the group has one on Bluetooth (live,
-    /// being dialed, or the session itself), dialed one there within the last 10 s, or the device is not seen there.
+    /// being dialed, or the session itself), dialed one there within the last 2 s (ADR 0027 rule 4), or the device is not seen there.
     pub(crate) fn open_own_lane(&mut self, head: u64, why: &str) -> bool {
         let route = RouteMethod::Bluetooth;
         let Some(device) = self.own_group_device(head).filter(|_| self.lanes) else { return false };
         let group = &self.sessions.groups.by_head[&head];
         let now = unix_now();
-        if group.lanes.has_route(route) || group.dialed.get(&route).is_some_and(|at| now - at < REDIAL_SECONDS) {
+        if group.lanes.has_route(route) || group.dialed.get(&route).is_some_and(|at| now - at < redial_seconds(route)) {
             return false;
         }
         let name = format!("dev-{}", hex(&device));

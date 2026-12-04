@@ -53,12 +53,15 @@ pub(crate) mod pulls;
 mod radio_pace;
 pub mod reset;
 mod room;
+mod route_view;
+mod routes;
 pub mod seed;
 mod serving;
 mod sessions;
 mod shown_files;
 mod tcp_health;
 mod test_routes;
+mod timers;
 mod transfers;
 mod views;
 mod write_rate;
@@ -356,6 +359,8 @@ pub(crate) struct State {
     pub finishing: HashMap<String, std::time::Instant>,
     /// What each route carried for each transfer moving, for its bar, routes, speed and time left (`meter.rs`).
     pub meter: std::cell::RefCell<szfriends_core::transfer::RouteMeter>,
+    /// ADR 0027: the route planner's pairs, STATUS in and out, this device's status (`routes/`).
+    pub(crate) routes: routes::RoutesArea,
     /// ADR 0019: the Wi-Fi Direct boost (`boost.rs`).
     pub(crate) boost: boost::BoostArea,
     /// Get again and own-device copies asked for by blocks on fast sessions (ADR 0018 § 4), which both helpers
@@ -415,6 +420,7 @@ fn run(mut state: State, inbox: Receiver<Input>) {
     state.boost_launched();
     state.start_nearby();
     let mut later = std::collections::VecDeque::new();
+    let mut ticked = std::time::Instant::now();
     loop {
         let mut wait = state.next_wakeup().min(Duration::from_millis(250));
         if state.dirty {
@@ -447,8 +453,17 @@ fn run(mut state: State, inbox: Receiver<Input>) {
                     }
                 }
             }
-            Err(RecvTimeoutError::Timeout) => state.tick(),
+            Err(RecvTimeoutError::Timeout) => {
+                ticked = std::time::Instant::now();
+                state.tick();
+            }
             Err(RecvTimeoutError::Disconnected) => break,
+        }
+        // Timers run at least every 250 ms even while inputs never let the inbox time out (a copy's bytes), or a
+        // staged dial or a reconsider waits for the copy to end.
+        if ticked.elapsed() >= Duration::from_millis(250) {
+            ticked = std::time::Instant::now();
+            state.tick();
         }
         state.service_sessions();
         state.look_at_shown_files();

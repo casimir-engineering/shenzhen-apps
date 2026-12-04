@@ -391,6 +391,7 @@ impl State {
                 self.online_stream(friend, stream, route, initiator)
             }
             OnlineEvent::Reserved(id, attestation) => self.friends_id_reserved(&id, attestation),
+            OnlineEvent::DirectTry { friend, trying, direct } => self.routes_direct_try(friend, trying, direct),
             OnlineEvent::PreJoinReleased(released) => self.pre_join_released(released),
             OnlineEvent::HostList(list) => {
                 if let Some(online) = self.online.as_mut() {

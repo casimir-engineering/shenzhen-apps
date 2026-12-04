@@ -31,7 +31,9 @@ pub mod lan;
 pub mod listeners;
 #[cfg(target_os = "linux")]
 pub mod mdns;
+pub mod netinfo;
 pub mod platform;
+pub mod platform_status;
 pub mod radio;
 pub mod registry;
 pub mod stream;

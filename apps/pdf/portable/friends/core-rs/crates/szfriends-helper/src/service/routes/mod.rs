@@ -1,0 +1,303 @@
+//! The route planner in the helper (ADR 0027 § 2): a pair record for every person and own device with a live
+//! session, a sighting or an online attempt, its plan evaluated by `szfriends_core::routes::evaluate` (pure) every
+//! 0.5 s while work moves, every second while their conversation is open, every 10 s otherwise, and at once when an
+//! input changes (a STATUS, a sighting, a session or lane, an online try, the network). The plan is acted on in
+//! `act.rs`; STATUS goes out and comes in in `status.rs`; this device's own status is gathered in `local.rs`; the
+//! inputs each pair is evaluated on are `inputs.rs`'s. Runs from `service_sessions` after every input, so a busy loop
+//! never starves it.
+
+mod act;
+mod inputs;
+mod local;
+mod status;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use szfriends_core::routes::status::NetworkFacts;
+use szfriends_core::routes::{evaluate, Plan};
+use szfriends_core::wire::status::Status;
+use szfriends_core::wire::RouteMethod;
+
+use super::State;
+
+/// Pairs evaluated on an event are evaluated again no sooner than this.
+const EVENT_SPACING: Duration = Duration::from_millis(100);
+/// A try the plan asked for counts as running this long before a dial or online try shows for it.
+const PENDING: Duration = Duration::from_millis(1000);
+/// A pair with no session, sighting or online try left is forgotten after this.
+const FORGET_AFTER: Duration = Duration::from_secs(60);
+
+/// One route's tries for one pair: what [`szfriends_core::routes::TryState`] is made from.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Track {
+    pending_until: Option<Instant>,
+    trying: bool,
+    ended_ms: Option<i64>,
+    failures: u32,
+    /// The inputs' fingerprint when the last try ended: another one now means they changed.
+    inputs_at_end: u64,
+}
+
+/// What each route carried for the pair's transfers, sampled at each evaluation.
+#[derive(Debug, Default)]
+pub(crate) struct Rate {
+    totals: HashMap<u8, u64>,
+    at: Option<Instant>,
+    /// Megabits per second, smoothed.
+    pub mbit: HashMap<u8, f64>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Pair {
+    tracks: BTreeMap<u8, Track>,
+    next_eval: Instant,
+    evaluated_at: Option<Instant>,
+    pub plan: Option<Plan>,
+    /// The plan as the log last said it.
+    said: String,
+    pub rate: Rate,
+    alive_at: Instant,
+}
+
+impl Pair {
+    fn new(now: Instant) -> Self {
+        Self {
+            tracks: BTreeMap::new(),
+            next_eval: now,
+            evaluated_at: None,
+            plan: None,
+            said: String::new(),
+            rate: Rate::default(),
+            alive_at: now,
+        }
+    }
+}
+
+/// What the last STATUS on a session said, when it went, and when a change is due to go.
+#[derive(Debug)]
+pub(crate) struct Sent {
+    facts: Status,
+    at: Instant,
+    due: Option<Instant>,
+}
+
+#[derive(Debug)]
+pub(crate) struct RoutesArea {
+    epoch: Instant,
+    pub(crate) pairs: HashMap<String, Pair>,
+    /// This device's status as last gathered, without the per-session hashes.
+    local: Status,
+    network: NetworkFacts,
+    background: bool,
+    gathered_at: Option<Instant>,
+    /// Bumped by every network change: tries before it count as made on other inputs.
+    network_generation: u64,
+    network_dirty: bool,
+    seq: u32,
+    /// Inputs that change plans at once (STATUS in, this device's status, online tries).
+    events: u64,
+    signature: u64,
+    received: HashMap<u64, Status>,
+    sent: HashMap<u64, Sent>,
+    status_checked_at: Option<Instant>,
+    /// Device keys with a direct online try running (the online driver's word).
+    online_trying: HashMap<[u8; 32], bool>,
+    lan_refreshed_at: Option<Instant>,
+    bluetooth_refreshed_at: Option<Instant>,
+    next_due: Option<Instant>,
+}
+
+impl Default for RoutesArea {
+    fn default() -> Self {
+        Self {
+            epoch: Instant::now(),
+            pairs: HashMap::new(),
+            local: Status::default(),
+            network: NetworkFacts::default(),
+            background: false,
+            gathered_at: None,
+            network_generation: 0,
+            network_dirty: true,
+            seq: 0,
+            events: 0,
+            signature: 0,
+            received: HashMap::new(),
+            sent: HashMap::new(),
+            status_checked_at: None,
+            online_trying: HashMap::new(),
+            lan_refreshed_at: None,
+            bluetooth_refreshed_at: None,
+            next_due: None,
+        }
+    }
+}
+
+impl RoutesArea {
+    fn ms(&self, at: Instant) -> i64 {
+        at.saturating_duration_since(self.epoch).as_millis() as i64
+    }
+
+    /// The network changed: this device's status is read again at once, and every route's inputs changed.
+    pub(crate) fn network_changed(&mut self) {
+        self.network_dirty = true;
+        self.network_generation += 1;
+        self.events += 1;
+    }
+}
+
+/// The pair key of one of our own devices, as the merger names it.
+pub(crate) fn own_key(device: &[u8; 32]) -> String {
+    format!("dev-{}", super::hex(device))
+}
+
+/// The device an own-device pair key names.
+pub(crate) fn own_device(key: &str) -> Option<[u8; 32]> {
+    super::unhex(key.strip_prefix("dev-")?)?.try_into().ok()
+}
+
+impl State {
+    /// After every input: STATUS in and out, then every pair whose plan is due (or whose inputs changed).
+    pub(crate) fn routes_pass(&mut self) {
+        let now = Instant::now();
+        self.take_peer_statuses();
+        self.gather_local_status(now);
+        self.send_statuses(now);
+        let signature = self.routes_signature();
+        let event = signature != self.routes.signature;
+        self.routes.signature = signature;
+        if !event && self.routes.next_due.is_some_and(|due| due > now) {
+            return;
+        }
+        self.evaluate_pairs(now, event);
+    }
+
+    /// When a pair's plan or a STATUS is next due.
+    pub(crate) fn routes_wakeup(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let status = self.routes.sent.values().filter_map(|s| s.due).min();
+        [self.routes.next_due, status].into_iter().flatten().min().map(|at| at.saturating_duration_since(now))
+    }
+
+    /// What changes plans at once: sightings, sessions and lanes, STATUS, online tries, the host, the network.
+    fn routes_signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.nearby.merger.generation().hash(&mut hasher);
+        self.routes.events.hash(&mut hasher);
+        self.online.as_ref().is_some_and(|o| o.is_available()).hash(&mut hasher);
+        let mut live: Vec<(u64, u8, bool)> = self
+            .sessions
+            .map
+            .iter()
+            .filter(|(_, s)| s.channel.is_established() && !s.channel.is_closed() && !s.meta.superseded)
+            .map(|(id, s)| (*id, s.meta.race_route(&s.channel) as u8, s.meta.adopted))
+            .collect();
+        live.sort_unstable();
+        live.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Every pair: persons and own devices with a live session, a sighting or an online try.
+    fn pair_keys(&self) -> HashSet<String> {
+        let mut keys = HashSet::new();
+        for session in self.sessions.map.values() {
+            if !session.meta.adopted || session.meta.superseded || !session.channel.is_established() {
+                continue;
+            }
+            if let Some(conversation) = &session.conversation {
+                keys.insert(conversation.clone());
+            }
+        }
+        for device in self.devices.links.keys() {
+            if self.own_device_live_link(device).is_some() {
+                keys.insert(own_key(device));
+            }
+        }
+        for candidate in self.nearby.merger.candidates() {
+            if let Some(conversation) = &candidate.conversation_id {
+                keys.insert(conversation.clone());
+            }
+        }
+        for (device, trying) in &self.routes.online_trying {
+            if !*trying {
+                continue;
+            }
+            if self.is_own_device(device) {
+                keys.insert(own_key(device));
+            } else if let Some(person) = self.store.person_with_identity_key(device).ok().flatten() {
+                keys.insert(person.conversation_id);
+            }
+        }
+        keys.retain(|key| own_device(key).is_some() || self.is_friend_conversation(key));
+        keys
+    }
+
+    fn is_friend_conversation(&self, key: &str) -> bool {
+        let person = self.store.person_with_conversation(key).ok().flatten();
+        person.is_some_and(|p| p.relation == szfriends_core::store::Relation::Friend)
+    }
+
+    fn evaluate_pairs(&mut self, now: Instant, event: bool) {
+        let keys = self.pair_keys();
+        for key in &keys {
+            self.routes.pairs.entry(key.clone()).or_insert_with(|| Pair::new(now)).alive_at = now;
+        }
+        self.routes.pairs.retain(|key, pair| keys.contains(key) || now.duration_since(pair.alive_at) < FORGET_AFTER);
+        let mut due: Vec<String> = self
+            .routes
+            .pairs
+            .iter()
+            .filter(|(key, pair)| {
+                keys.contains(*key)
+                    && (pair.next_eval <= now
+                        || (event && pair.evaluated_at.is_none_or(|at| now.duration_since(at) >= EVENT_SPACING)))
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        due.sort();
+        for key in due {
+            self.evaluate_pair(&key, now);
+        }
+        self.routes.next_due = self.routes.pairs.values().map(|p| p.next_eval).min();
+    }
+
+    fn evaluate_pair(&mut self, key: &str, now: Instant) {
+        let Some(context) = self.pair_context(key) else { return };
+        self.sample_rate(key, &context, now);
+        let work = self.pair_work(key, &context);
+        let mut input = self.planner_input(key, &context, work, now);
+        let fingerprint = inputs::fingerprint(&input, self.routes.network_generation);
+        self.update_tracks(key, &context, &input, fingerprint, now);
+        input.tries = self.planner_tries(key, fingerprint);
+        let plan = evaluate(&input);
+        let next = now + Duration::from_millis(plan.next_eval_ms.max(100) as u64);
+        if let Some(pair) = self.routes.pairs.get_mut(key) {
+            pair.evaluated_at = Some(now);
+            pair.next_eval = next;
+        }
+        self.act_on_plan(key, &context, &plan, now);
+        self.say_plan(key, &plan);
+        if let Some(pair) = self.routes.pairs.get_mut(key) {
+            pair.plan = Some(plan);
+        }
+    }
+
+    /// The online driver says a direct try toward `device` started or ended (ADR 0027: the Internet's try state).
+    #[cfg_attr(not(feature = "online"), allow(dead_code))]
+    pub(crate) fn routes_direct_try(&mut self, device: [u8; 32], trying: bool, direct: bool) {
+        self.routes.online_trying.insert(device, trying);
+        self.routes.events += 1;
+        if direct {
+            let key = if self.is_own_device(&device) {
+                Some(own_key(&device))
+            } else {
+                self.store.person_with_identity_key(&device).ok().flatten().map(|p| p.conversation_id)
+            };
+            let track = key.and_then(|k| self.routes.pairs.get_mut(&k)).map(|p| p.tracks.entry(RouteMethod::Internet as u8));
+            if let Some(track) = track {
+                track.or_default().failures = 0;
+            }
+        }
+    }
+}

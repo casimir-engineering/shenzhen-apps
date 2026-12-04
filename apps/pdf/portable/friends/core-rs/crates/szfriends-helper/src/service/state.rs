@@ -78,6 +78,7 @@ impl State {
             session_capabilities,
             lanes,
             boost,
+            routes: Default::default(),
             route_rates: if test_home {
                 route_rates(&std::env::var(ENV_TEST_ROUTE_RATES).unwrap_or_default())
             } else {
@@ -153,6 +154,7 @@ impl State {
                 let _ = self.store.flush_progress();
             }
             SystemEvent::Wake | SystemEvent::NetworkChanged => {
+                self.routes.network_changed();
                 if let Some(online) = &self.online {
                     online.network_changed();
                 }

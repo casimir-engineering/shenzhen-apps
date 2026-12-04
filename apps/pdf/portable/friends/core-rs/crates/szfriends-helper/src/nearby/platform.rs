@@ -49,6 +49,11 @@ pub trait PlatformDiscovery: Send + Sync {
     fn wifi_standing(&self) -> Option<szfriends_core::nearby::WifiStanding> {
         None
     }
+    /// This device's networks, VPN and power for the route planner's STATUS (ADR 0027 § 1); `None` where the platform
+    /// cannot say.
+    fn route_status(&self) -> Option<super::platform_status::PlatformStatus> {
+        None
+    }
 }
 
 /// Our registered entries and whether each is the public one.

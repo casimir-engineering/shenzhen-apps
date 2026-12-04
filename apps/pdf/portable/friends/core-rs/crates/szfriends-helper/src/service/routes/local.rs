@@ -1,0 +1,71 @@
+//! This device's own STATUS (ADR 0027 § 1), read at most once a second and at once after a network change: what the
+//! phone's platform says (`nearby::platform_status`) or what a desktop can read (`nearby::netinfo`), the Bluetooth
+//! adapter's state, whether the Friends host is checked in, and the owner's direct Wi-Fi rule. What nobody can say
+//! stays out.
+
+use std::time::{Duration, Instant};
+
+use szfriends_core::nearby::Method;
+use szfriends_core::presentation::AdapterState;
+use szfriends_core::wire::status::{flag, Status};
+
+use crate::service::State;
+
+/// How often this device's status is read while nothing says the network changed.
+const GATHER_EVERY: Duration = Duration::from_secs(1);
+
+const PHONE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+impl State {
+    /// Reads this device's status when due; a change of any field is an input change for every pair.
+    pub(super) fn gather_local_status(&mut self, now: Instant) {
+        let routes = &self.routes;
+        if !routes.network_dirty && routes.gathered_at.is_some_and(|at| now.duration_since(at) < GATHER_EVERY) {
+            return;
+        }
+        self.routes.gathered_at = Some(now);
+        self.routes.network_dirty = false;
+        let platform = crate::nearby::platform::installed()
+            .and_then(|platform| platform.route_status())
+            .or_else(crate::nearby::netinfo::read)
+            .unwrap_or_default();
+        let checked_in = self.online.as_ref().is_some_and(|o| o.is_available());
+        let set = |on: Option<bool>, bit: u32| if on == Some(true) { bit } else { 0 };
+        let mut flags = set(platform.wifi, flag::WIFI)
+            | set(platform.ethernet, flag::ETHERNET)
+            | set(platform.validated.map(|v| v || checked_in).or(Some(checked_in)), flag::INTERNET)
+            | set(platform.metered, flag::METERED)
+            | set(platform.cellular, flag::CELLULAR)
+            | set(platform.low_power, flag::LOW_POWER)
+            | set(platform.background, flag::BACKGROUND)
+            | set(platform.charging, flag::CHARGING);
+        if self.nearby.state_of(Method::Bluetooth) == AdapterState::Working {
+            flags |= flag::BT_ON | flag::BT_ADV;
+            // A phone in the background has its scans held: the other side dials.
+            if !(PHONE && platform.background == Some(true)) {
+                flags |= flag::BT_SCAN;
+            }
+        }
+        if self.direct_wifi_capability() != 0 {
+            flags |= flag::DIRECT_WIFI;
+        }
+        let status = Status {
+            flags,
+            vpn: platform.vpn,
+            battery: platform.battery,
+            vpn_interfaces: platform.vpn_interfaces,
+            ..Status::default()
+        };
+        let network_moved = platform.network != self.routes.network
+            || (status.flags ^ self.routes.local.flags) & (flag::WIFI | flag::ETHERNET | flag::CELLULAR) != 0;
+        if status != self.routes.local || network_moved {
+            if network_moved {
+                self.routes.network_generation += 1;
+            }
+            self.routes.local = status;
+            self.routes.network = platform.network;
+            self.routes.background = platform.background == Some(true);
+            self.routes.events += 1;
+        }
+    }
+}

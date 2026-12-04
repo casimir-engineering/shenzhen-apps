@@ -24,6 +24,14 @@ impl OnlineRoutes {
     pub fn network_changed(&self) {
         match *self {}
     }
+
+    pub fn is_available(&self) -> bool {
+        match *self {}
+    }
+
+    pub fn try_direct_now(&self, _device: [u8; 32]) {
+        match *self {}
+    }
 }
 
 impl State {

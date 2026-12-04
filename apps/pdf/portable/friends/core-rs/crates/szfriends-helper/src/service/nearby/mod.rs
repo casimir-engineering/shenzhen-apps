@@ -18,7 +18,6 @@
 //! | `chain.rs` | `+Chain.m` | our chain to friends, theirs kept, a chain before a first request |
 //! | `friend_devices.rs` | `+FriendDevices.m` | finding and reaching friends' other computers |
 //! | `removed.rs` | `+Removed.m` | telling a computer we removed that it was removed |
-//! | `relayed.rs` | `+Relayed.m` | while the relay carries a session, every direct route tried each second (ADR 0020) |
 //! | `trace.rs` | | the log of dials, sessions, the race, routes tried and transfers |
 
 mod by_id;
@@ -34,9 +33,7 @@ mod links;
 mod own;
 mod people;
 pub mod policy;
-mod relayed;
 mod repeated;
-pub use relayed::RELAY_PROBE_SECONDS;
 mod removed;
 mod trace;
 
@@ -121,8 +118,6 @@ pub struct Nearby {
     states: HashMap<Method, AdapterState>,
     working_since: Option<f64>,
     reconsider_at: Option<f64>,
-    /// While the relay carries a session: when direct routes are tried again next (relayed.rs, ADR 0020).
-    relay_probe_at: Option<f64>,
     expire_at: f64,
     callback_refresh_at: Option<f64>,
     pub shut_down: bool,
@@ -166,7 +161,6 @@ impl Nearby {
             states,
             working_since: None,
             reconsider_at: None,
-            relay_probe_at: None,
             expire_at: 0.0,
             callback_refresh_at: None,
             shut_down: false,

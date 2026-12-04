@@ -1,0 +1,91 @@
+//! What a phone's platform says about its networks for the route planner's STATUS (ADR 0027 § 1): Wi-Fi, cable or
+//! mobile data, whether the system validated the Internet, the VPN and what it allows this app, the LAN's IPv4
+//! network and global /64 (hashed per session before they leave the device), power and screen. The plugin's Kotlin and
+//! Swift answer `directWifiConnectivity` with a `route` object; [`PlatformStatus::from_json`] reads it. Anything the
+//! platform does not say stays `None` and is left out of STATUS.
+
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+use serde_json::Value;
+use szfriends_core::routes::status::NetworkFacts;
+use szfriends_core::wire::status::{vpn_flag, Vpn, VpnKind};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlatformStatus {
+    pub wifi: Option<bool>,
+    pub ethernet: Option<bool>,
+    pub cellular: Option<bool>,
+    /// The system validated the default network's Internet.
+    pub validated: Option<bool>,
+    pub metered: Option<bool>,
+    pub low_power: Option<bool>,
+    /// The app in the background, or the screen off.
+    pub background: Option<bool>,
+    pub charging: Option<bool>,
+    pub battery: Option<u8>,
+    pub vpn: Option<Vpn>,
+    pub vpn_interfaces: Option<String>,
+    pub network: NetworkFacts,
+}
+
+impl PlatformStatus {
+    /// The plugin's `route` object: `{"wifi", "ethernet", "cellular", "validated", "metered", "lowPower", "background",
+    /// "charging": bool, "battery": 0-100, "vpn": {"kind": "full"|"split"|"proxy", "bypassable", "lanBlocked",
+    /// "excluded": bool, "interfaces": "tun0"}, "lan4": {"address", "prefix", "gateway"}, "lan6": "2001:db8::1"}`.
+    pub fn from_json(value: &Value) -> Option<Self> {
+        let object = value.as_object()?;
+        let flag = |key: &str| object.get(key).and_then(Value::as_bool);
+        let vpn = object.get("vpn").filter(|v| v.is_object()).map(|v| {
+            let kind = match v["kind"].as_str() {
+                Some("full") => VpnKind::Full,
+                Some("split") => VpnKind::Split,
+                Some("proxy") => VpnKind::Proxy,
+                _ => VpnKind::None,
+            };
+            let bit = |key: &str, bit: u8| if v[key].as_bool() == Some(true) { bit } else { 0 };
+            let flags = bit("bypassable", vpn_flag::BYPASSABLE)
+                | bit("lanBlocked", vpn_flag::LAN_BLOCKED)
+                | bit("excluded", vpn_flag::EXCLUDED);
+            Vpn { kind, flags }
+        });
+        let vpn_interfaces = object
+            .get("vpn")
+            .and_then(|v| v["interfaces"].as_str())
+            .filter(|names| !names.is_empty())
+            .map(|names| names.chars().take(64).collect());
+        let lan4 = object.get("lan4").and_then(|lan| {
+            let address: Ipv4Addr = lan["address"].as_str()?.parse().ok()?;
+            let prefix = u8::try_from(lan["prefix"].as_u64()?).ok().filter(|p| *p <= 32)?;
+            let gateway: Ipv4Addr = lan["gateway"].as_str().and_then(|g| g.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED);
+            Some((network_of(address, prefix), prefix, gateway.octets()))
+        });
+        let lan6 = object.get("lan6").and_then(Value::as_str).and_then(|a| a.parse::<Ipv6Addr>().ok()).map(prefix64);
+        Some(Self {
+            wifi: flag("wifi"),
+            ethernet: flag("ethernet"),
+            cellular: flag("cellular"),
+            validated: flag("validated"),
+            metered: flag("metered"),
+            low_power: flag("lowPower"),
+            background: flag("background"),
+            charging: flag("charging"),
+            battery: object.get("battery").and_then(Value::as_u64).map(|b| b.min(100) as u8),
+            vpn,
+            vpn_interfaces,
+            network: NetworkFacts { ssid: None, lan4, lan6 },
+        })
+    }
+}
+
+/// The network address of `address` under `prefix`.
+pub fn network_of(address: Ipv4Addr, prefix: u8) -> [u8; 4] {
+    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - u32::from(prefix)) };
+    (u32::from(address) & mask).to_be_bytes()
+}
+
+/// The first 64 bits of a global address: its /64.
+pub fn prefix64(address: Ipv6Addr) -> [u8; 8] {
+    let mut out = [0u8; 8];
+    out.copy_from_slice(&address.octets()[..8]);
+    out
+}
