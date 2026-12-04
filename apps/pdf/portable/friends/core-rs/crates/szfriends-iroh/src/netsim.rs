@@ -54,6 +54,9 @@ pub trait Shaper: Send + Sync + 'static {
 static SHAPER: OnceLock<Arc<dyn Shaper>> = OnceLock::new();
 /// The port the custom transport took.
 static PORT: AtomicU16 = AtomicU16::new(0);
+/// The custom transport's addresses now. iroh's `Endpoint::addr()` lists IP and relay addresses only, never a custom
+/// transport's, so [`crate::direct_addresses`] reads them here.
+static ADDRESSES: Mutex<Vec<SocketAddr>> = Mutex::new(Vec::new());
 
 /// Installs the shaper every datagram is judged by from now on (once per process, before the endpoint starts).
 pub fn install(shaper: Arc<dyn Shaper>) {
@@ -67,6 +70,16 @@ pub(crate) fn enabled() -> bool {
 
 pub(crate) fn port() -> Option<u16> {
     Some(PORT.load(Ordering::SeqCst)).filter(|p| *p != 0)
+}
+
+/// Where the custom transport can be reached now (the interfaces' addresses at its port).
+pub(crate) fn addresses() -> Vec<SocketAddr> {
+    ADDRESSES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn set_addresses(addrs: &Watchable<Vec<CustomAddr>>, found: Vec<CustomAddr>) {
+    *ADDRESSES.lock().unwrap_or_else(|e| e.into_inner()) = found.iter().filter_map(address_of).collect();
+    let _ = addrs.set(found);
 }
 
 fn shaper() -> Option<&'static Arc<dyn Shaper>> {
@@ -181,7 +194,7 @@ impl CustomTransport for Transport {
         PORT.store(port, Ordering::SeqCst);
         let addrs = Watchable::new(Vec::new());
         if self.loopback {
-            let _ = addrs.set(vec![custom_address(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))]);
+            set_addresses(&addrs, vec![custom_address(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))]);
         } else {
             tokio::spawn(read_addresses(addrs.clone(), Arc::downgrade(&socket), port));
         }
@@ -208,7 +221,7 @@ async fn read_addresses(addrs: Watchable<Vec<CustomAddr>>, socket: Weak<tokio::n
             .collect();
         found.sort_by_key(CustomAddr::to_vec);
         if addrs.get() != found {
-            let _ = addrs.set(found);
+            set_addresses(&addrs, found);
         }
         tokio::time::sleep(ADDRESSES_EVERY).await;
     }

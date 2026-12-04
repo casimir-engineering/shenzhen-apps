@@ -148,10 +148,19 @@ impl Attempt {
 
     /// A new connection, and where this side's endpoint is to the friend; `NONE` when it cannot have one.
     fn quic_offer(&mut self, ctx: &mut Ctx<'_>) {
-        let Some(id) = szfriends_iroh::local_id() else { return self.quic_send_none(ctx) };
+        let Some(id) = szfriends_iroh::local_id() else {
+            log_line(&format!("online: attempt {} has no iroh connection to offer: no endpoint", self.id));
+            return self.quic_send_none(ctx);
+        };
         let endpoints = self.quic_local_addresses(ctx);
         let relay = szfriends_iroh::relay();
         if endpoints.is_empty() && relay.is_none() {
+            log_line(&format!(
+                "online: attempt {} has no iroh connection to offer: no relay and no usable direct address (of {}{})",
+                self.id,
+                szfriends_iroh::direct_addresses().len(),
+                if ctx.context.direct_paths_blocked() { ", direct paths blocked" } else { "" }
+            ));
             return self.quic_send_none(ctx);
         }
         let connection_id = ctx.context.next_connection_id();

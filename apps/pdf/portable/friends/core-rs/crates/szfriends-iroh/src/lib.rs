@@ -219,12 +219,10 @@ pub fn port() -> Option<u16> {
 pub fn direct_addresses() -> Vec<SocketAddr> {
     let Ok(shared) = shared() else { return Vec::new() };
     let addr = shared.endpoint.addr();
+    // A test build's direct paths go over the netsim transport, whose addresses iroh's EndpointAddr never lists.
     #[cfg(feature = "netsim")]
     if netsim::enabled() {
-        return addr.addrs.iter().filter_map(|a| match a {
-            TransportAddr::Custom(custom) => netsim::address_of(custom),
-            _ => None,
-        }).collect();
+        return netsim::addresses();
     }
     addr.ip_addrs().copied().collect()
 }
