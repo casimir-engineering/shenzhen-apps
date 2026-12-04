@@ -95,7 +95,8 @@ impl State {
         if let (true, Some(device)) = (context.own, context.device) {
             self.devices.dial_after.remove(&device);
         }
-        let fresh = self.routes.bluetooth_refreshed_at.is_some_and(|at| now.duration_since(at) < BLUETOOTH_REFRESH_EVERY);
+        let fresh =
+            self.routes.bluetooth_refreshed_at.is_some_and(|at| now.duration_since(at) < BLUETOOTH_REFRESH_EVERY);
         if route == RouteMethod::Bluetooth && !fresh {
             // A device coming back into range is reported only by a new scan.
             self.routes.bluetooth_refreshed_at = Some(now);

@@ -294,7 +294,8 @@ impl State {
             } else {
                 self.store.person_with_identity_key(&device).ok().flatten().map(|p| p.conversation_id)
             };
-            let track = key.and_then(|k| self.routes.pairs.get_mut(&k)).map(|p| p.tracks.entry(RouteMethod::Internet as u8));
+            let track =
+                key.and_then(|k| self.routes.pairs.get_mut(&k)).map(|p| p.tracks.entry(RouteMethod::Internet as u8));
             if let Some(track) = track {
                 track.or_default().failures = 0;
             }

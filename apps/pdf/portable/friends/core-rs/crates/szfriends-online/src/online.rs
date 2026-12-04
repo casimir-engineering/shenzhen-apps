@@ -17,7 +17,7 @@ use crate::join::{JoinEvent, JoinPipes};
 
 #[path = "online_outcome.rs"]
 mod outcome;
-use crate::driver::{self, DirectBlocked, Driver, DriverEvent, Friends, SignalHost};
+use crate::driver::{self, DirectBlocked, Driver, Friends, SignalHost};
 use crate::host::{HostClient, HostInput, HostList};
 use crate::links::{LinkEvent, LinkFiles, Links};
 use crate::nat::classifier::NatClass;
@@ -348,11 +348,7 @@ impl World {
             Input::Driver(input) => self.driver.input(input, &mut Host { client: &mut self.host }),
             Input::Host(input) => self.host.input(input),
             Input::Reach(friend) => self.reach(friend),
-            Input::TryDirect(friend) => {
-                if self.host.is_checked_in() && self.host.host_id().is_some() {
-                    self.driver.try_direct_now(&friend, &mut Host { client: &mut self.host });
-                }
-            }
+            Input::TryDirect(friend) => self.try_direct(friend),
             Input::NearbyRoutesChanged => self.driver.nearby_routes_changed(&mut Host { client: &mut self.host }),
             Input::NetworkChanged => {
                 self.host.network_changed();
@@ -442,20 +438,6 @@ impl World {
         }
         for event in self.join.take_events() {
             let _ = self.events.send(OnlineEvent::Join(event));
-        }
-    }
-
-    fn forward_driver_events(&mut self) {
-        for event in self.driver.take_events() {
-            let event = match event {
-                DriverEvent::Stream { friend, stream, route, initiator } => {
-                    OnlineEvent::Stream { friend, stream, route, initiator }
-                }
-                DriverEvent::ReachChanged(friend) => OnlineEvent::ReachChanged(friend),
-                DriverEvent::DirectTry { friend, trying, direct } => OnlineEvent::DirectTry { friend, trying, direct },
-                DriverEvent::AttemptEnded { friend, entry, .. } => OnlineEvent::AttemptEnded { friend, entry },
-            };
-            let _ = self.events.send(event);
         }
     }
 

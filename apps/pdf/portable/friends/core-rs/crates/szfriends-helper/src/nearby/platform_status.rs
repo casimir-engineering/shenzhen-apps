@@ -56,7 +56,8 @@ impl PlatformStatus {
         let lan4 = object.get("lan4").and_then(|lan| {
             let address: Ipv4Addr = lan["address"].as_str()?.parse().ok()?;
             let prefix = u8::try_from(lan["prefix"].as_u64()?).ok().filter(|p| *p <= 32)?;
-            let gateway: Ipv4Addr = lan["gateway"].as_str().and_then(|g| g.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED);
+            let gateway: Ipv4Addr =
+                lan["gateway"].as_str().and_then(|g| g.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED);
             Some((network_of(address, prefix), prefix, gateway.octets()))
         });
         let lan6 = object.get("lan6").and_then(Value::as_str).and_then(|a| a.parse::<Ipv6Addr>().ok()).map(prefix64);

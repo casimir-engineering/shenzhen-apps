@@ -6,7 +6,8 @@
 use super::platform_status::PlatformStatus;
 
 /// Interface names that are tunnels: VPN clients and proxies' TUN devices.
-const TUNNELS: &[&str] = &["tun", "tap", "wg", "utun", "ppp", "ipsec", "zt", "tailscale", "nordlynx", "proton", "singbox"];
+const TUNNELS: &[&str] =
+    &["tun", "tap", "wg", "utun", "ppp", "ipsec", "zt", "tailscale", "nordlynx", "proton", "singbox"];
 
 fn is_tunnel(name: &str) -> bool {
     TUNNELS.iter().any(|prefix| name.starts_with(prefix))

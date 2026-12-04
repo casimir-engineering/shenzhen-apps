@@ -14,7 +14,8 @@ use super::{own_device, Track};
 use crate::service::State;
 
 /// The routes a pair's tries are kept for.
-const TRIED: [RouteMethod; 4] = [RouteMethod::Lan, RouteMethod::PeerToPeerWifi, RouteMethod::Internet, RouteMethod::Bluetooth];
+const TRIED: [RouteMethod; 4] =
+    [RouteMethod::Lan, RouteMethod::PeerToPeerWifi, RouteMethod::Internet, RouteMethod::Bluetooth];
 
 /// The flags whose change is a change of a route's inputs (not power, screen or charging).
 const ROUTE_FLAGS: u32 = flag::WIFI
@@ -51,12 +52,14 @@ pub(crate) fn fingerprint(input: &PlannerInput, network_generation: u64) -> u64 
 
 impl State {
     pub(crate) fn pair_context(&self, key: &str) -> Option<Context> {
-        let open = |id: &u64| self.sessions.map.get(id).is_some_and(|s| s.channel.is_established() && !s.channel.is_closed());
+        let open =
+            |id: &u64| self.sessions.map.get(id).is_some_and(|s| s.channel.is_established() && !s.channel.is_closed());
         if let Some(device) = own_device(key) {
             let head = self.own_device_live_link(&device).filter(open);
             return Some(Context { own: true, device: Some(device), head, person: None });
         }
-        let person = self.store.person_with_conversation(key).ok().flatten().filter(|p| p.relation == Relation::Friend)?;
+        let person =
+            self.store.person_with_conversation(key).ok().flatten().filter(|p| p.relation == Relation::Friend)?;
         let head = self.sessions.live_for(key);
         let remote = head.and_then(|id| self.sessions.map.get(&id)).and_then(|s| s.channel.remote_identity().copied());
         Some(Context { own: false, device: remote.or(person.identity_key), head, person: Some(person) })
@@ -164,9 +167,9 @@ impl State {
     /// A dial for the pair on `route` runs (staggered, or waiting for its stream); lanes aside.
     fn nearby_dialing(&self, key: &str, route: RouteMethod) -> bool {
         let staged = self.nearby.staged.iter().map(|(_, plan)| plan);
-        staged.chain(self.nearby.dials.values()).any(|plan| {
-            plan.lane.is_none() && plan.route == route && plan.conversation.as_deref() == Some(key)
-        })
+        staged
+            .chain(self.nearby.dials.values())
+            .any(|plan| plan.lane.is_none() && plan.route == route && plan.conversation.as_deref() == Some(key))
     }
 
     /// Each route's try state from what runs now: a try that stopped running ended now, and failed unless its

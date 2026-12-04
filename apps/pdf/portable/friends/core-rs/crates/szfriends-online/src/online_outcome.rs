@@ -2,6 +2,7 @@
 //! (`online.rs`'s thread runs it).
 
 use super::{Host, IdExchanges, JoinPipes, OnlineEvent, World};
+use crate::driver::DriverEvent;
 use crate::host::{HostOutcome, Via};
 
 impl World {
@@ -78,6 +79,27 @@ impl World {
             }
             HostOutcome::Records { token, blobs } => self.records(token, blobs),
             HostOutcome::LinkRegistered { link_id, ok } => self.links.registered(link_id, ok),
+        }
+    }
+
+    /// The route planner wants a direct try toward this friend now (ADR 0027 rule 3), once checked in.
+    pub(super) fn try_direct(&mut self, friend: [u8; 32]) {
+        if self.host.is_checked_in() && self.host.host_id().is_some() {
+            self.driver.try_direct_now(&friend, &mut Host { client: &mut self.host });
+        }
+    }
+
+    pub(super) fn forward_driver_events(&mut self) {
+        for event in self.driver.take_events() {
+            let event = match event {
+                DriverEvent::Stream { friend, stream, route, initiator } => {
+                    OnlineEvent::Stream { friend, stream, route, initiator }
+                }
+                DriverEvent::ReachChanged(friend) => OnlineEvent::ReachChanged(friend),
+                DriverEvent::DirectTry { friend, trying, direct } => OnlineEvent::DirectTry { friend, trying, direct },
+                DriverEvent::AttemptEnded { friend, entry, .. } => OnlineEvent::AttemptEnded { friend, entry },
+            };
+            let _ = self.events.send(event);
         }
     }
 }

@@ -91,7 +91,12 @@ impl State {
                 let rate = (mbit * 1e6 / 8.0).min(f64::from(u32::MAX)) as u32;
                 let (sent, received) = if sending { (rate, 0) } else { (0, rate) };
                 let route = RouteMethod::from_byte(*route) as u8;
-                status.measured.push(Measured { route, sent_per_second: sent, received_per_second: received, rtt_ms: 0 });
+                status.measured.push(Measured {
+                    route,
+                    sent_per_second: sent,
+                    received_per_second: received,
+                    rtt_ms: 0,
+                });
             }
         }
         Some(if own { status } else { status.for_friend() })
