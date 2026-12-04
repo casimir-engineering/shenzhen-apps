@@ -4,10 +4,11 @@
 //! received: let it through, drop it (loss, a blocked route, a full queue), or hold it until an instant (rate, delay,
 //! jitter). So QUIC's congestion control, loss recovery and idle timeout meet real loss and delay on real datagrams.
 //!
-//! The custom transport's addresses wrap socket addresses ([`custom_address`], [`address_of`]). What a test build
-//! loses with it: iroh's own hole punching, which works on its IP transport only; direct Internet paths then open
-//! because both sides dial each other (the online driver does so anyway when no relay is configured). The relay is
-//! iroh's own transport and is not shaped.
+//! The custom transport's addresses wrap socket addresses ([`custom_address`], [`address_of`]). Its one socket takes
+//! both families where the system has IPv6 (as iroh's own sockets do), so two devices on one network still meet over
+//! their public IPv6 addresses while their LAN is blocked. What a test build loses with it: iroh's own hole punching,
+//! which works on its IP transport only; direct Internet paths then open because both sides dial each other (the
+//! online driver does so anyway when no relay is configured). The relay is iroh's own transport and is not shaped.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -186,9 +187,17 @@ pub(crate) fn transport(loopback: bool, port: u16) -> io::Result<Arc<dyn CustomT
 
 impl CustomTransport for Transport {
     fn bind(&self) -> io::Result<Box<dyn CustomEndpoint>> {
-        let ip = if self.loopback { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
-        let socket = std::net::UdpSocket::bind((ip, self.port)).or_else(|_| std::net::UdpSocket::bind((ip, 0)))?;
+        let socket = if self.loopback {
+            let ip = Ipv4Addr::LOCALHOST;
+            std::net::UdpSocket::bind((ip, self.port)).or_else(|_| std::net::UdpSocket::bind((ip, 0)))?
+        } else {
+            // Both families on one socket (the system's default dual stack), else IPv4 alone.
+            let any =
+                |ip: IpAddr| std::net::UdpSocket::bind((ip, self.port)).or_else(|_| std::net::UdpSocket::bind((ip, 0)));
+            any(Ipv6Addr::UNSPECIFIED.into()).or_else(|_| any(Ipv4Addr::UNSPECIFIED.into()))?
+        };
         socket.set_nonblocking(true)?;
+        let dual = socket.local_addr()?.is_ipv6();
         let socket = Arc::new(tokio::net::UdpSocket::from_std(socket)?);
         let port = socket.local_addr()?.port();
         PORT.store(port, Ordering::SeqCst);
@@ -196,10 +205,11 @@ impl CustomTransport for Transport {
         if self.loopback {
             set_addresses(&addrs, vec![custom_address(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))]);
         } else {
-            tokio::spawn(read_addresses(addrs.clone(), Arc::downgrade(&socket), port));
+            tokio::spawn(read_addresses(addrs.clone(), Arc::downgrade(&socket), port, dual));
         }
         let shared = Arc::new(Shared {
             socket,
+            dual,
             line: Arc::default(),
             line_started: AtomicBool::new(false),
             seq: AtomicU64::new(0),
@@ -209,14 +219,18 @@ impl CustomTransport for Transport {
 }
 
 /// Keeps the transport's addresses to the interfaces' (every regular address at the socket's port).
-async fn read_addresses(addrs: Watchable<Vec<CustomAddr>>, socket: Weak<tokio::net::UdpSocket>, port: u16) {
+async fn read_addresses(addrs: Watchable<Vec<CustomAddr>>, socket: Weak<tokio::net::UdpSocket>, port: u16, dual: bool) {
     while socket.strong_count() > 0 {
         let state = netwatch::interfaces::State::new().await;
         let mut found: Vec<CustomAddr> = state
             .local_addresses
             .regular
             .iter()
-            .filter(|ip| ip.is_ipv4())
+            .filter(|ip| match ip {
+                IpAddr::V4(_) => true,
+                // Link-local needs a scope a socket address here does not carry.
+                IpAddr::V6(v6) => dual && !v6.is_unicast_link_local(),
+            })
             .map(|ip| custom_address(SocketAddr::new(*ip, port)))
             .collect();
         found.sort_by_key(CustomAddr::to_vec);
@@ -229,19 +243,29 @@ async fn read_addresses(addrs: Watchable<Vec<CustomAddr>>, socket: Weak<tokio::n
 
 struct Shared {
     socket: Arc<tokio::net::UdpSocket>,
+    /// The socket takes both families: an IPv4 peer is written to as its IPv4-mapped IPv6 address.
+    dual: bool,
     line: Arc<Line>,
     line_started: AtomicBool,
     seq: AtomicU64,
 }
 
 impl Shared {
+    /// Where a datagram to `peer` goes on this socket.
+    fn wire(&self, peer: SocketAddr) -> SocketAddr {
+        match peer {
+            SocketAddr::V4(v4) if self.dual => SocketAddr::new(v4.ip().to_ipv6_mapped().into(), v4.port()),
+            other => other,
+        }
+    }
+
     fn next_seq(&self) -> u64 {
         self.seq.fetch_add(1, Ordering::Relaxed)
     }
 
     /// Queues one datagram for its time; the line's task sends it.
     fn send_later(&self, at: Instant, peer: SocketAddr, bytes: &[u8]) {
-        let held = Held { at, seq: self.next_seq(), peer, bytes: bytes.to_vec() };
+        let held = Held { at, seq: self.next_seq(), peer: self.wire(peer), bytes: bytes.to_vec() };
         self.line.queue.lock().unwrap_or_else(|e| e.into_inner()).push(Reverse(held));
         self.line.wake.notify_one();
         if !self.line_started.swap(true, Ordering::SeqCst) {
@@ -318,7 +342,7 @@ impl CustomSender for Sender {
             match verdict {
                 Verdict::Drop => {}
                 Verdict::At(at) => self.shared.send_later(at, peer, datagram),
-                Verdict::Pass => match self.shared.socket.poll_send_to(cx, datagram, peer) {
+                Verdict::Pass => match self.shared.socket.poll_send_to(cx, datagram, self.shared.wire(peer)) {
                     Poll::Ready(_) => {
                         if shaper.is_none() {
                             passed(peer, true, datagram.len());
@@ -358,7 +382,8 @@ impl CustomEndpoint for Endpoint {
         for _ in 0..64 {
             let mut read = tokio::io::ReadBuf::new(&mut self.scratch);
             let peer = match self.shared.socket.poll_recv_from(cx, &mut read) {
-                Poll::Ready(Ok(peer)) => peer,
+                // An IPv4 peer on the dual-stack socket arrives IPv4-mapped: it is the IPv4 address iroh knows.
+                Poll::Ready(Ok(peer)) => SocketAddr::new(peer.ip().to_canonical(), peer.port()),
                 Poll::Ready(Err(error)) if arrivals.queue.is_empty() => return Poll::Ready(Err(error)),
                 Poll::Ready(Err(_)) => break,
                 Poll::Pending => {
