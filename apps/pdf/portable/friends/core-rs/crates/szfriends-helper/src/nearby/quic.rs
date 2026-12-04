@@ -27,9 +27,9 @@ use szfriends_core::nearby::txt::admission_key;
 use szfriends_core::wire::RouteMethod;
 
 use super::stream::LinkStream;
-use super::Sink;
 #[cfg(feature = "quic")]
 use super::Event;
+use super::Sink;
 
 #[cfg(feature = "quic")]
 pub use szfriends_iroh::{EndpointId, PeerAddr, QuicStream, Via};
@@ -56,12 +56,35 @@ pub const KEY_FILE: &str = "iroh.key";
 /// What the book keeps, in the state directory.
 const BOOK_FILE: &str = "iroh-peers";
 
-/// Whether this helper speaks protocol 3: built with it, and not switched off in a test home. Not on Windows yet: a
-/// UDP socket there may meet a firewall prompt the TCP-only installer rule does not prevent (ADR 0015 § 15).
+/// Whether this helper speaks protocol 3: built with it, not switched off in a test home, and, on Windows, where a
+/// firewall rule admits UDP for it (the installer's, ADR 0015 § 15): without one, a UDP listener could meet a
+/// firewall prompt, so the helper stays on protocol 2 for the run.
 pub fn enabled(test_home: bool) -> bool {
     cfg!(feature = "quic")
-        && !cfg!(windows)
         && !(test_home && std::env::var_os(ENV_TEST_QUIC).is_some_and(|v| v == "0"))
+        && firewall_speaks(test_home)
+}
+
+/// A test home's endpoint on loopback meets no firewall, unless it asked to follow this computer's
+/// (`SZFRIENDS_TEST_INBOUND=firewall`, as its TCP listeners do).
+fn follows_firewall(test_home: bool) -> bool {
+    !test_home || std::env::var(super::ENV_TEST_INBOUND).as_deref() == Ok("firewall")
+}
+
+/// Windows: whether a rule admits UDP for the helper, read once per run (the capability it decides is told to every
+/// peer). Elsewhere: yes.
+fn firewall_speaks(test_home: bool) -> bool {
+    if !cfg!(windows) || !follows_firewall(test_home) {
+        return true;
+    }
+    static SPEAKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SPEAKS.get_or_init(|| {
+        let speaks = super::firewall::udp().speaks;
+        if !speaks {
+            crate::log!("no firewall rule admits UDP for Friends: protocol 3 is off");
+        }
+        speaks
+    })
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -249,29 +272,47 @@ fn secret_key(state_dir: &Path) -> std::io::Result<[u8; 32]> {
     Ok(key)
 }
 
+/// What [`start`] was given, so a network change can start the endpoint again (Windows: after a network whose
+/// firewall admitted no UDP port).
+#[cfg(feature = "quic")]
+static STARTED_WITH: Mutex<Option<(PathBuf, bool, Arc<Sink>)>> = Mutex::new(None);
+
 /// Starts the endpoint for this run: connections it takes go to `sink` as `Event::Accepted` (route by the path they
-/// came on), unless the online driver claims them (`szfriends_iroh::claim`). `loopback`: a test home on a loopback network. The UDP port, or
-/// `None` when the endpoint could not start (protocol 3 is then off for the run: no `q=`, no iroh dials).
+/// came on), unless the online driver claims them (`szfriends_iroh::claim`). `loopback`: a test home on a loopback
+/// network. On Windows the endpoint takes a UDP port only where the firewall of the moment admits one
+/// ([`network_changed`] starts it later otherwise). The UDP port, or `None` when the endpoint could not start (no
+/// `q=`, no iroh dials).
 #[cfg(feature = "quic")]
 pub fn start(state_dir: &Path, loopback: bool, sink: Arc<Sink>) -> Option<u16> {
     book::load(state_dir);
+    *lock(&STARTED_WITH) = Some((state_dir.to_path_buf(), loopback, sink.clone()));
     let secret = secret_key(state_dir).inspect_err(|e| crate::log!("iroh: no key ({e}): protocol 3 is off")).ok()?;
-    let on_stream: szfriends_iroh::OnStream = Box::new(move |stream| {
-        let (route, address) = nearby_route(&stream);
-        let listener = "iroh".to_owned();
-        sink(Event::Accepted { stream: LinkStream::Quic(stream), route, public: false, listener, address });
-    });
-    let config = szfriends_iroh::Config { secret, port: 0, loopback, relay: None };
-    match szfriends_iroh::start(config, on_stream) {
-        Ok(port) => {
-            crate::log!("iroh endpoint on UDP port {port}");
-            Some(port)
-        }
-        Err(error) => {
-            crate::log!("iroh: the endpoint did not start ({error}): protocol 3 is off");
-            None
+    let ports = if loopback && !follows_firewall(true) { vec![0] } else { super::firewall::udp().ports };
+    if ports.is_empty() {
+        crate::log!("iroh: this network's firewall admits no UDP port for Friends: the endpoint waits");
+        return None;
+    }
+    let mut last = None;
+    for port in ports {
+        let sink = sink.clone();
+        let on_stream: szfriends_iroh::OnStream = Box::new(move |stream| {
+            let (route, address) = nearby_route(&stream);
+            let listener = "iroh".to_owned();
+            sink(Event::Accepted { stream: LinkStream::Quic(stream), route, public: false, listener, address });
+        });
+        let config = szfriends_iroh::Config { secret, port, fixed: port != 0, loopback, relay: None };
+        match szfriends_iroh::start(config, on_stream) {
+            Ok(port) => {
+                crate::log!("iroh endpoint on UDP port {port}");
+                return Some(port);
+            }
+            Err(error) => last = Some(error),
         }
     }
+    if let Some(error) = last {
+        crate::log!("iroh: the endpoint did not start ({error}): protocol 3 is off");
+    }
+    None
 }
 
 #[cfg(not(feature = "quic"))]
@@ -295,8 +336,27 @@ pub fn port() -> Option<u16> {
     None
 }
 
-/// The network changed: iroh looks at its paths again at once.
+/// The network changed: iroh looks at its paths again at once. On Windows the firewall is read again first: an
+/// endpoint whose port the new network does not admit stops (no prompt, ever), and one that waited starts.
 pub fn network_changed() {
+    #[cfg(all(feature = "quic", windows))]
+    {
+        let started = lock(&STARTED_WITH).clone();
+        if let Some((state_dir, loopback, sink)) =
+            started.filter(|(_, loopback, _)| !*loopback || follows_firewall(true))
+        {
+            match szfriends_iroh::port() {
+                Some(port) if !super::firewall::admits_udp(port) => {
+                    crate::log!("iroh: this network's firewall does not admit UDP port {port}: the endpoint stops");
+                    szfriends_iroh::stop();
+                }
+                None => {
+                    start(&state_dir, loopback, sink);
+                }
+                Some(_) => {}
+            }
+        }
+    }
     #[cfg(feature = "quic")]
     szfriends_iroh::network_changed();
 }

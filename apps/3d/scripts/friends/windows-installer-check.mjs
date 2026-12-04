@@ -37,9 +37,9 @@ export function treeStamp(root = path.resolve(here, "../../../pdf/portable")) {
 }
 
 /** The stamp a helper binary carries (src/stamp.rs: magic, 24 bytes of version, 20 digits of build), or null. */
-/** Friends' firewall rule as szfriends-core defines it (nearby/firewall.rs: RULE_NAME, FRIENDS_PORTS), and as the
- * NSIS hooks and the MSI fragment add it: the same name and ports everywhere, or the Nearby page and the installers
- * disagree about what admits people nearby. Returns the differences (none when they agree). */
+/** Friends' firewall rules as szfriends-core defines them (nearby/firewall.rs: RULE_NAME, FRIENDS_PORTS; TCP and UDP),
+ * and as the NSIS hooks and the MSI fragment add them: the same name and ports everywhere, or the Nearby page and the
+ * installers disagree about what admits people nearby. Returns the differences (none when they agree). */
 export function firewallRuleDifferences(
   friends = path.resolve(here, "../../../pdf/portable/friends"),
   tauri = path.resolve(here, "../../src-tauri/friends"),
@@ -55,6 +55,9 @@ export function firewallRuleDifferences(
     if (!text.includes(name)) differences.push(`${file} does not name the rule "${name}"`);
     if (!text.includes(`localport=${range}`)) differences.push(`${file} does not open ports ${range}`);
     if (!text.includes("profile=private,domain")) differences.push(`${file} does not limit the rule to private networks`);
+    for (const protocol of ["TCP", "UDP"])
+      if (!text.includes(`protocol=${protocol} localport=${range}`))
+        differences.push(`${file} does not add the ${protocol} rule`);
   }
   return differences;
 }
