@@ -5,7 +5,7 @@
 use serde_json::{json, Map, Value};
 
 use super::devices::YOU_ID;
-use super::facts::{ItemFacts, ItemKind, PersonFacts, RouteKind, RouteMethod};
+use super::facts::{ItemFacts, ItemKind, PersonFacts};
 use super::SnapshotBuilder;
 
 pub(crate) fn percent_of(fraction: f64) -> i64 {
@@ -31,15 +31,21 @@ impl SnapshotBuilder {
         };
         if self.is_you(person) {
             let others = |key: &str, values: &[(&str, &str)]| self.you_others_text(facts, key, values);
+            // How the other computers are connected, drawn after the subtitle as on the You row (ADR 0027 § 4).
+            let (route, spoken_route) = self.you_route(facts);
+            let mut spoken = others("you.header.accessibility", &[]);
+            if let Some(said) = spoken_route {
+                spoken = format!("{spoken}, {said}");
+            }
             result.insert(
                 "header".into(),
                 json!({
                     "title": s.text("you.title"),
                     "subtitle": others("you.header.subtitle", &[]),
-                    "route": self.route_for_kind(RouteKind::None, RouteMethod::None),
+                    "route": route,
                     "avatar": self.own_avatar_for_you(person),
                     "details_available": false,
-                    "accessibility_label": others("you.header.accessibility", &[]),
+                    "accessibility_label": spoken,
                 }),
             );
             result.insert("request".into(), Value::Null);

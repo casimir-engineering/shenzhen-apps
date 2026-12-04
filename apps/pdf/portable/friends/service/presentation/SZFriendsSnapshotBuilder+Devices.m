@@ -82,7 +82,7 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     return live ?: [self routeForKind:SZFriendsRouteKindNone method:SZFriendsRouteMethodNone];
 }
 
-// The You row's route: the worst way any of the person's other computers is connected now (SZFriendsRouteRank, the
+// The You row's and the You conversation header's route: the worst way any of the person's other computers is connected now (SZFriendsRouteRank, the
 // relay last), with every connected computer and its route in the tooltip, one per line, so a slow one is never
 // hidden behind a fast one. While none is connected, the crossed-out icon of a route that is not up, saying whether
 // there is no other computer yet or none is connected now. `spoken` gets the same, read aloud.
@@ -378,13 +378,18 @@ static const NSUInteger SZFriendsDeviceNameMaxBytes = 64;
     NSMutableDictionary *result = [conversation mutableCopy];
     NSMutableDictionary *composer = [conversation[@"composer"] mutableCopy];
     if ([self isYou:person]) {
+        // How the other computers are connected, drawn after the subtitle as on the You row (ADR 0027 § 4).
+        NSString *spokenRoute = nil;
+        NSDictionary *route = [self youRouteSpoken:&spokenRoute];
+        NSString *spoken = [self youOthersText:@"you.header.accessibility" values:@{}];
+        if (spokenRoute.length) spoken = [NSString stringWithFormat:@"%@, %@", spoken, spokenRoute];
         result[@"header"] = @{
             @"title" : [s text:@"you.title"],
             @"subtitle" : [self youOthersText:@"you.header.subtitle" values:@{}],
-            @"route" : [self routeForKind:SZFriendsRouteKindNone method:SZFriendsRouteMethodNone],
+            @"route" : route,
             @"avatar" : [self ownAvatarForYou:person],
             @"details_available" : @NO,
-            @"accessibility_label" : [self youOthersText:@"you.header.accessibility" values:@{}]
+            @"accessibility_label" : spoken
         };
         result[@"request"] = [NSNull null];
         composer[@"placeholder"] = [s text:@"you.composer.placeholder"];

@@ -863,8 +863,8 @@ The new computer's side of joining a person's existing profile, with the helper 
     order and in the route's colour (the colours of § Fast transfers, Progress by route: the network green, direct
     Wi-Fi teal, Internet purple, Bluetooth amber, the relay blue; never grey or red, which say "not working"), on the
     right of a friend's row, of the You row and of a row of Your computers, then the found methods (§ Views, `nearby`)
-    not already shown, as before; in the conversation header they stand where the route's icon stood, before
-    `subtitle`. Without `carried`, views draw the route's one icon as before.
+    not already shown, as before; in the conversation header (a friend's and You's) they stand after `subtitle`, on
+    its right. Without `carried`, views draw the route's one icon, in the header also after `subtitle`.
   - `vpn`: `null`, or `{"ours": bool, "theirs": bool}` when an Internet or relay route in `carried` goes through this
     device's VPN (`ours`) or the other side's (`theirs`). Views draw a small filled shield at the lower right of that
     route's icon, knocked out of the icon so it reads over the globe, when either is true; the route's `label`, which
@@ -1278,7 +1278,8 @@ network", "Raph’s iPhone · Online, through the Friends relay"), and `accessib
 aloud. While none is connected the route is kind `offline`, the crossed-out icon, and its `label` says why: "No other
 computers yet" while the profile has only this computer, otherwise "Your other computers aren’t connected right now"
 (Your computers says when each last connected); `accessibility_label` ends with the same. Its conversation has header "You" with subtitle "On all
-your computers" and `details_available` false, no `request`, and a composer whose placeholder is "Message yourself" and
+your computers", the list row's `route` (drawn after the subtitle; its `accessibility_label` "You, on all your
+computers" ends with the route read aloud, as the row's does) and `details_available` false, no `request`, and a composer whose placeholder is "Message yourself" and
 whose `note` is null unless something here has not reached every computer yet: "What you send here reaches your other
 computers when ShenzhenPDF, Shenzhen Files or Shenzhen 3D is open on them." `send_message` and `send_files` to `you`
 work as to a friend. A message's `status` is `queued` "Waiting for your other computers" until every computer has it,

@@ -9,9 +9,9 @@
       "title": "You",
       "subtitle": "On all your computers",
       "route": {
-        "kind": "none",
+        "kind": "offline",
         "method": null,
-        "label": null
+        "label": "Your other computers aren’t connected right now"
       },
       "avatar": {
         "kind": "animal",
@@ -21,7 +21,7 @@
         "color": "#5a4a7a"
       },
       "details_available": false,
-      "accessibility_label": "You, on all your computers"
+      "accessibility_label": "You, on all your computers, your other computers aren’t connected right now"
     },
     "back": {
       "badge_count": 2,

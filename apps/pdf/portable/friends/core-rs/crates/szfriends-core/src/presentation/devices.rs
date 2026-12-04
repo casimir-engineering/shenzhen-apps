@@ -100,11 +100,11 @@ impl SnapshotBuilder {
         live.unwrap_or_else(|| self.route_for_kind(RouteKind::None, RouteMethod::None))
     }
 
-    /// The You row's route: the worst way any of the person's other computers is connected now (the route order, the
+    /// The You row's and the You conversation header's route: the worst way any of the person's other computers is connected now (the route order, the
     /// relay last), with every connected computer and its route in the tooltip, one per line, so a slow one is never
     /// hidden behind a fast one. While none is connected, the crossed-out icon of a route that is not up, saying
     /// whether there is no other computer yet or none is connected now. Also returns the same read aloud.
-    fn you_route(&self, facts: &DevicesFacts) -> (Value, Option<String>) {
+    pub(crate) fn you_route(&self, facts: &DevicesFacts) -> (Value, Option<String>) {
         let s = &self.strings;
         let mut worst = RouteMethod::None;
         let mut worst_route = Value::Null;
