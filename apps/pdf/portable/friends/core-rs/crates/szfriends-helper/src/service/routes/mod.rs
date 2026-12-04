@@ -89,6 +89,8 @@ pub(crate) struct RoutesArea {
     /// This device's status as last gathered, without the per-session hashes.
     local: Status,
     network: NetworkFacts,
+    /// What the platform (or the desktop's own tables) said last.
+    platform: crate::nearby::platform_status::PlatformStatus,
     background: bool,
     gathered_at: Option<Instant>,
     /// Bumped by every network change: tries before it count as made on other inputs.
@@ -115,6 +117,7 @@ impl Default for RoutesArea {
             pairs: HashMap::new(),
             local: Status::default(),
             network: NetworkFacts::default(),
+            platform: Default::default(),
             background: false,
             gathered_at: None,
             network_generation: 0,

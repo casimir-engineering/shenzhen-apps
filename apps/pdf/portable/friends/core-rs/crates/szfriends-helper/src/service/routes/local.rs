@@ -1,7 +1,8 @@
-//! This device's own STATUS (ADR 0027 § 1), read at most once a second and at once after a network change: what the
-//! phone's platform says (`nearby::platform_status`) or what a desktop can read (`nearby::netinfo`), the Bluetooth
-//! adapter's state, whether the Friends host is checked in, and the owner's direct Wi-Fi rule. What nobody can say
-//! stays out.
+//! This device's own STATUS (ADR 0027 § 1): what the phone's platform says (`nearby::platform_status`) or what a
+//! desktop can read (`nearby::netinfo`), read at most once a second and at once after a network change; and at every
+//! pass the Bluetooth adapter's state, whether the Friends host is checked in, and the owner's direct Wi-Fi rule. What
+//! nobody can say stays out, and a reach nobody can say is counted as there (the planner reads a missing flag as
+//! "no", so an unknown Internet or radio would block a route that works).
 
 use std::time::{Duration, Instant};
 
@@ -20,26 +21,27 @@ impl State {
     /// Reads this device's status when due; a change of any field is an input change for every pair.
     pub(super) fn gather_local_status(&mut self, now: Instant) {
         let routes = &self.routes;
-        if !routes.network_dirty && routes.gathered_at.is_some_and(|at| now.duration_since(at) < GATHER_EVERY) {
-            return;
+        if routes.network_dirty || routes.gathered_at.is_none_or(|at| now.duration_since(at) >= GATHER_EVERY) {
+            self.routes.gathered_at = Some(now);
+            self.routes.network_dirty = false;
+            self.routes.platform = crate::nearby::platform::installed()
+                .and_then(|platform| platform.route_status())
+                .or_else(crate::nearby::netinfo::read)
+                .unwrap_or_default();
         }
-        self.routes.gathered_at = Some(now);
-        self.routes.network_dirty = false;
-        let platform = crate::nearby::platform::installed()
-            .and_then(|platform| platform.route_status())
-            .or_else(crate::nearby::netinfo::read)
-            .unwrap_or_default();
+        let platform = self.routes.platform.clone();
         let checked_in = self.online.as_ref().is_some_and(|o| o.is_available());
         let set = |on: Option<bool>, bit: u32| if on == Some(true) { bit } else { 0 };
         let mut flags = set(platform.wifi, flag::WIFI)
             | set(platform.ethernet, flag::ETHERNET)
-            | set(platform.validated.map(|v| v || checked_in).or(Some(checked_in)), flag::INTERNET)
+            | set(platform.validated.map(|v| v || checked_in).or(Some(true)), flag::INTERNET)
             | set(platform.metered, flag::METERED)
             | set(platform.cellular, flag::CELLULAR)
             | set(platform.low_power, flag::LOW_POWER)
             | set(platform.background, flag::BACKGROUND)
             | set(platform.charging, flag::CHARGING);
-        if self.nearby.state_of(Method::Bluetooth) == AdapterState::Working {
+        let bluetooth = self.nearby.state_of(Method::Bluetooth);
+        if !matches!(bluetooth, AdapterState::RadioOff | AdapterState::Denied | AdapterState::Unavailable) {
             flags |= flag::BT_ON | flag::BT_ADV;
             // A phone in the background has its scans held: the other side dials.
             if !(PHONE && platform.background == Some(true)) {
