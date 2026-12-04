@@ -36,6 +36,13 @@ int szfg_count_differing(const SZFGPixels *pixels, int x, int y, int width, int 
                          int tolerance);
 void szfg_set_dark(gboolean dark);
 
+/* A route carrying data over the Internet and Bluetooth, the Internet through the other side's VPN (PROTOCOL.md
+ * Route, carried and VPN), with `label` as its words: for a probe that serves it in place of a fixture's. */
+JsonObject *szfg_route_carried_vpn(const char *label);
+/* Whether `icons` (szfriends_gtk_route_icons_new) shows that route: the globe wearing the shield in the Internet's
+ * colour, then the Bluetooth rune in Bluetooth's, nothing else, with `label` as the icons' tooltip. */
+gboolean szfg_route_icons_show_carried_vpn(GtkWidget *icons, const char *label);
+
 /* A link with the fake helper behind it, for probes whose dropdown sends intents. */
 SZFGHarness *szfg_probe_harness(const char *label);
 

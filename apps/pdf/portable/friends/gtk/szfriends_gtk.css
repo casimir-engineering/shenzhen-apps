@@ -44,6 +44,12 @@
   @define-color szfriends_offline_route #9a9aa3;
 }
 
+/* A route's icon and words by its kind (szfriends_gtk_route_class): the conversation header, a copying file, a row of
+ * Your computers. */
+.szfriends-route-local { color: @szfriends_local_route; }
+.szfriends-route-online { color: @szfriends_online_route; }
+.szfriends-route-offline, .szfriends-route-none { color: @szfriends_offline_route; }
+
 /* The icons of the routes carrying data now (szfriends_gtk_carried_glyphs), on rows and the conversation header. */
 .szfriends-carried-lan { color: @szfriends_route_lan; }
 .szfriends-carried-p2p_wifi { color: @szfriends_route_p2p_wifi; }

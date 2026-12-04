@@ -102,6 +102,45 @@ static void test_copying_without_route(SZFGHarness *harness) {
     szfg_conv_close(conv);
 }
 
+/* You's header with what carries data to the person's other computer (PROTOCOL.md § Devices, You; Route, carried
+ * and VPN): the icons on the right of "On all your computers", the globe with the VPN shield, then Bluetooth. */
+static gboolean you_carries(gpointer data) {
+    SZFGConv *conv = data;
+    GPtrArray *found = g_ptr_array_new();
+    collect_named(szfg_conv_content(conv), "szfriends.header-route-icons", found);
+    GtkWidget *icons = found->len ? g_ptr_array_index(found, 0) : NULL;
+    g_ptr_array_unref(found);
+    return szfg_route_icons_show_carried_vpn(icons,
+                                             "Raph’s Mac mini · Online, direct, through its VPN, and nearby over "
+                                             "Bluetooth");
+}
+
+static void test_you_carried(SZFGHarness *harness) {
+    char *data = szfg_conv_data_with_previews(harness, "devices-conversation-you.json", NULL);
+    JsonNode *root = data ? json_from_string(data, NULL) : NULL;
+    g_free(data);
+    JsonObject *header = root ? json_object_get_object_member(json_node_get_object(root), "header") : NULL;
+    if (header)
+        json_object_set_object_member(header, "route", szfg_route_carried_vpn("Raph’s Mac mini · Online, direct, "
+                                                                              "through its VPN, and nearby over "
+                                                                              "Bluetooth"));
+    data = root ? json_to_string(root, FALSE) : NULL;
+    EXPECT(data && szfriends_fake_helper_set_view_data(harness->fake, "conversation", data) == SZFRIENDS_OK,
+           "You served carried over the Internet and Bluetooth");
+    g_free(data);
+    if (root) json_node_unref(root);
+    for (int dark = 0; dark < 2; dark++) {
+        szfg_set_dark(dark);
+        SZFGConv *conv = szfg_conv_open(harness, "you");
+        EXPECT(szfg_pump_until(you_carries, conv, 3000),
+               "You: the header draws the globe with the VPN shield, then Bluetooth, after its words");
+        szfg_conv_layout(conv);
+        szfg_conv_render(conv, dark ? "devices-you-carried-dark" : "devices-you-carried-light");
+        szfg_conv_close(conv);
+    }
+    szfg_set_dark(FALSE);
+}
+
 static void test_files_on_other_computers(SZFGHarness *harness) {
     serve(harness, "devices-conversation-mei-files.json");
     SZFGConv *conv = szfg_conv_open(harness, "c_mei");
@@ -143,6 +182,7 @@ static void test_files_on_other_computers(SZFGHarness *harness) {
            "You: a file copies to every computer, a message says it is on all of them");
     szfg_conv_render(conv, "devices-you-light");
     szfg_conv_close(conv);
+    test_you_carried(harness);
 }
 
 void szfg_run_conversation_device_probes(void) {

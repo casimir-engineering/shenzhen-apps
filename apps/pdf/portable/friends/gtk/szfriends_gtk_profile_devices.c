@@ -3,6 +3,7 @@
  * row, Remove… on the others with the helper's confirmation, then how to add one. Hidden without `devices`. */
 
 #include "gtk/szfriends_gtk_devices.h"
+#include "gtk/szfriends_gtk_glyphs.h"
 
 #include <string.h>
 
@@ -162,11 +163,21 @@ GtkWidget *szfriends_gtk_profile_devices_new(SZFriendsGtkPage *page) {
     return box;
 }
 
-/* One computer: a dot by its state, the name (this computer's in bold) over its system and last connection, and
- * Remove… or Rename at the trailing edge. The name and the line under it wrap rather than truncate. */
+/* One computer: a dot by its state, the name (this computer's in bold) over its system and last connection, how it
+ * is connected now, and Remove… or Rename at the trailing edge. The name and the line under it wrap rather than
+ * truncate. */
 static GtkWidget *device_row(SZFriendsGtkProfileDevicesView *view, const SZFriendsGtkDeviceRow *row) {
     GtkWidget *line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(line), GTK_ACCESSIBLE_PROPERTY_LABEL, row->accessibility_label, -1);
+    /* On the row's right, as a friend's row draws it: one icon per route carrying data now, the Internet one with the
+     * VPN shield when it goes through one, the route's words as their tooltip and read after the row's own. */
+    GtkWidget *icons = szfriends_gtk_route_icons_new(13, 1);
+    gtk_widget_set_name(icons, "szfriends.profile.devices.route");
+    gboolean routed = szfriends_gtk_route_icons_set(icons, row->route);
+    const char *route_words = routed && row->route->label && *row->route->label ? row->route->label : NULL;
+    char *spoken = route_words ? g_strdup_printf("%s, %s", row->accessibility_label, route_words)
+                               : g_strdup(row->accessibility_label);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(line), GTK_ACCESSIBLE_PROPERTY_LABEL, spoken, -1);
+    g_free(spoken);
     GtkWidget *dot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(dot, "szfriends-device-dot");
     if (row->state == SZFRIENDS_GTK_DEVICE_CONNECTED) gtk_widget_add_css_class(dot, "connected");
@@ -184,14 +195,15 @@ static GtkWidget *device_row(SZFriendsGtkProfileDevicesView *view, const SZFrien
     gtk_box_append(GTK_BOX(text), detail);
     gtk_box_append(GTK_BOX(line), dot);
     gtk_box_append(GTK_BOX(line), text);
+    gtk_box_append(GTK_BOX(line), icons);
     if (row->remove) {
         GtkWidget *remove = szfriends_gtk_details_button_new(view->page, view->held, row->remove, NULL);
         if (remove) {
             gtk_widget_set_valign(remove, GTK_ALIGN_CENTER);
             gtk_widget_set_name(remove, "szfriends.profile.devices.remove");
-            char *spoken = g_strdup_printf("%s, %s", row->remove->label, row->name);
-            gtk_accessible_update_property(GTK_ACCESSIBLE(remove), GTK_ACCESSIBLE_PROPERTY_LABEL, spoken, -1);
-            g_free(spoken);
+            char *named = g_strdup_printf("%s, %s", row->remove->label, row->name);
+            gtk_accessible_update_property(GTK_ACCESSIBLE(remove), GTK_ACCESSIBLE_PROPERTY_LABEL, named, -1);
+            g_free(named);
             gtk_box_append(GTK_BOX(line), remove);
         }
     } else if (row->this_computer && row->rename) {

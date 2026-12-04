@@ -104,6 +104,57 @@ static void test_your_computers(SZFGHarness *harness) {
     szfg_rig_free(rig);
 }
 
+/* What carries data to Raph's Mac mini now, as the helper words it for one of the person's own computers. */
+#define SZFG_MINI_ROUTE "Online, direct, through its VPN, and nearby over Bluetooth"
+
+/* devices-profile.json with the Mac mini carried over the Internet through its VPN, and Bluetooth (Route, carried). */
+static void serve_profile_carried(SZFGHarness *harness) {
+    JsonObject *data = szfg_fixture_data("snapshots/devices-profile.json");
+    JsonArray *rows = json_object_get_array_member(json_object_get_object_member(data, "devices"), "rows");
+    for (guint i = 0; i < json_array_get_length(rows); i++) {
+        JsonObject *row = json_array_get_object_element(rows, i);
+        if (!g_strcmp0(json_object_get_string_member(row, "name"), "Raph’s Mac mini"))
+            json_object_set_object_member(row, "route", szfg_route_carried_vpn(SZFG_MINI_ROUTE));
+    }
+    JsonNode *node = json_node_init_object(json_node_alloc(), data);
+    char *text = json_to_string(node, FALSE);
+    EXPECT(szfriends_fake_helper_set_view_data(harness->fake, "profile", text) == SZFRIENDS_OK,
+           "Your computers served with the Mac mini carried over the Internet and Bluetooth");
+    g_free(text);
+    json_node_unref(node);
+    json_object_unref(data);
+}
+
+/* A computer connected now shows how on its row's right, as a friend's row does: one icon per route carrying data,
+ * the globe with the VPN shield, the route's words as the tooltip and read after the row's own; the others none. */
+static void test_computer_routes(SZFGHarness *harness) {
+    serve_profile_carried(harness);
+    SZFGRig *rig = szfg_rig_new(harness);
+    szfriends_gtk_dropdown_open_profile(rig->dropdown);
+    GtkWidget *page = szfg_rig_page(rig), *mini = NULL;
+    EXPECT(szfg_wait_label(page, "Your computers"), "Your computers is drawn");
+    const SZFriendsGtkProfileDevicesParts *parts =
+        szfriends_gtk_profile_devices_parts(szfg_find_named(page, "szfriends.profile.devices"));
+    guint shown = 0;
+    for (GtkWidget *line = parts ? gtk_widget_get_first_child(parts->rows) : NULL; line;
+         line = gtk_widget_get_next_sibling(line)) {
+        GtkWidget *icons = szfg_find_named(line, "szfriends.profile.devices.route");
+        if (icons && gtk_widget_get_visible(icons)) mini = icons, shown++;
+    }
+    EXPECT(shown == 1 && szfg_route_icons_show_carried_vpn(mini, SZFG_MINI_ROUTE),
+           "the Mac mini alone: the globe with the VPN shield, then Bluetooth, \"%s\" as their tooltip",
+           SZFG_MINI_ROUTE);
+    GtkWidget *before = mini ? gtk_widget_get_prev_sibling(mini) : NULL;
+    GtkWidget *after = mini ? gtk_widget_get_next_sibling(mini) : NULL;
+    EXPECT(before && gtk_widget_get_hexpand(before) && after &&
+               !g_strcmp0(gtk_widget_get_name(after), "szfriends.profile.devices.remove"),
+           "the icons stand on the row's right, after the name and before Remove…");
+    EXPECT(mini && label_is(gtk_widget_get_parent(mini),
+                            "Raph’s Mac mini, macOS 15.7, connected now, " SZFG_MINI_ROUTE),
+           "the row is read with how it is connected");
+    szfg_rig_free(rig);
+}
+
 static const SZFriendsGtkListParts *list_parts(SZFGRig *rig) {
     return szfriends_gtk_list_page_parts(szfriends_gtk_dropdown_get_top_page(rig->dropdown));
 }
@@ -394,7 +445,9 @@ static void test_renders(SZFGHarness *harness) {
         szfg_set_dark(dark);
         szfg_pump_for(50);
         for (gsize i = 0; i < G_N_ELEMENTS(views); i++) {
-            szfriends_fake_helper_set_view_fixture(harness->fake, views[i][0], views[i][1]);
+            /* Your computers with one of them carried over the Internet and Bluetooth, so the renders show it. */
+            if (!strcmp(views[i][0], "profile")) serve_profile_carried(harness);
+            else szfriends_fake_helper_set_view_fixture(harness->fake, views[i][0], views[i][1]);
             SZFGRig *rig = szfg_rig_new(harness);
             if (!strcmp(views[i][0], "profile")) szfriends_gtk_dropdown_open_profile(rig->dropdown);
             if (!strcmp(views[i][0], "join")) szfriends_gtk_dropdown_open_join(rig->dropdown);
@@ -436,6 +489,7 @@ void szfg_run_device_probes(void) {
     SZFGHarness *harness = szfg_details_harness("devices");
     szfg_outside_install();
     test_your_computers(harness);
+    test_computer_routes(harness);
     test_join_rows(harness);
     test_join_page(harness);
     test_join_after_reset(harness);

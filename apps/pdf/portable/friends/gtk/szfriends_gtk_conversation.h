@@ -204,8 +204,6 @@ GtkWidget *szfriends_gtk_split_bar_new(const SZFriendsGtkProgress *progress);
 GtkWidget *szfriends_gtk_route_bar_new(const SZFriendsGtkTransferSegment *segments, gsize n_segments);
 GtkWidget *szfriends_gtk_transfer_row_new(SZFriendsGtkConversation *conversation,
                                           const SZFriendsGtkConversationItem *item);
-/* The colour class of a route's icon and words, in the header and on a copying file (conversation_page.c). */
-const char *szfriends_gtk_route_class(SZFriendsGtkRouteKind kind);
 /* A history row's accessible label: the helper's, with a copying file's route words after it when it lacks them
  * (szfriends_gtk_conversation_history.c). Display-free; free with g_free(). */
 char *szfriends_gtk_item_spoken_label(const SZFriendsGtkConversationItem *item);

@@ -5,6 +5,7 @@
  * renderer is realized for the display, not for a surface. */
 
 #include "szfriends_gtk_probe.h"
+#include "gtk/szfriends_gtk_glyphs.h"
 
 const char *szfg_renders;
 const char *szfg_manifest;
@@ -109,4 +110,36 @@ SZFGHarness *szfg_probe_harness(const char *label) {
     SZFGHarness *harness = szfg_harness_new(label, TRUE);
     szfg_harness_ready(harness, 5000);
     return harness;
+}
+
+JsonObject *szfg_route_carried_vpn(const char *label) {
+    JsonObject *route = json_object_new(), *vpn = json_object_new();
+    json_object_set_string_member(route, "kind", "online");
+    json_object_set_string_member(route, "method", "internet");
+    json_object_set_string_member(route, "label", label);
+    JsonArray *carried = json_array_new();
+    json_array_add_string_element(carried, "internet");
+    json_array_add_string_element(carried, "bluetooth");
+    json_object_set_array_member(route, "carried", carried);
+    json_object_set_boolean_member(vpn, "ours", FALSE);
+    json_object_set_boolean_member(vpn, "theirs", TRUE);
+    json_object_set_object_member(route, "vpn", vpn);
+    return route;
+}
+
+gboolean szfg_route_icons_show_carried_vpn(GtkWidget *icons, const char *label) {
+    static const struct { SZFriendsGtkGlyphKind kind; const char *css_class; gboolean shield; } want[] = {
+        {SZFRIENDS_GTK_GLYPH_ROUTE_INTERNET, "szfriends-carried-internet", TRUE},
+        {SZFRIENDS_GTK_GLYPH_ROUTE_BLUETOOTH, "szfriends-carried-bluetooth", FALSE}};
+    if (!icons || !gtk_widget_get_visible(icons) || g_strcmp0(gtk_widget_get_tooltip_text(icons), label)) return FALSE;
+    guint shown = 0;
+    for (GtkWidget *glyph = gtk_widget_get_first_child(icons); glyph; glyph = gtk_widget_get_next_sibling(glyph)) {
+        if (!gtk_widget_get_visible(glyph)) continue;
+        if (shown >= G_N_ELEMENTS(want) || szfriends_gtk_glyph_get_kind(glyph) != want[shown].kind ||
+            !gtk_widget_has_css_class(glyph, want[shown].css_class) ||
+            szfriends_gtk_glyph_get_shield(glyph) != want[shown].shield)
+            return FALSE;
+        shown++;
+    }
+    return shown == G_N_ELEMENTS(want);
 }
