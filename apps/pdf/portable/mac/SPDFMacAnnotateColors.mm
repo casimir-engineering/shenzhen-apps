@@ -146,7 +146,7 @@ static char kSPDFAnnotateColorsViewKey;
         [custom addObject:swatch];
     }
     _custom = custom;
-    _edit = SPDFPaletteIconButton(@"paintpalette", @"Edit colors", self, @selector(editColors:));
+    _edit = SPDFPaletteIconButton(@"paintpalette", @"More colors…", self, @selector(editColors:));
     // Two rows: the 20 colours (10 a row), a gap, then the custom slots (5 a row).
     _grid = [[NSView alloc] initWithFrame:NSZeroRect];
     _grid.translatesAutoresizingMaskIntoConstraints = NO;
@@ -258,6 +258,24 @@ static char kSPDFAnnotateColorsViewKey;
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(colorPanelClosed:)
                                                    name:NSWindowWillCloseNotification object:panel];
     _panelOpen = YES;
+    // Shown where the click was: beside the palette, on this window's screen and Space (full screen too), in front.
+    // Left to itself the panel reopens where it was last, often a corner of another display, so nothing seemed to
+    // happen.
+    panel.collectionBehavior = (panel.collectionBehavior & ~NSWindowCollectionBehaviorCanJoinAllSpaces) |
+                               NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    NSWindow* window = self.window;
+    if (window && !(panel.visible && panel.screen == window.screen)) {
+        NSView* anchor = _edit.hidden ? self : _edit;
+        NSRect at = [window convertRectToScreen:[anchor convertRect:anchor.bounds toView:nil]];
+        NSRect area = (window.screen ?: NSScreen.mainScreen).visibleFrame, frame = panel.frame;
+        frame.origin.x = MAX(NSMinX(area), MIN(NSMaxX(at) - NSWidth(frame), NSMaxX(area) - NSWidth(frame)));
+        frame.origin.y = MAX(NSMinY(area), MIN(NSMinY(at) - 6 - NSHeight(frame), NSMaxY(area) - NSHeight(frame)));
+        [panel setFrame:frame display:NO];
+    }
+    if (!NSApp.active) {
+        if (@available(macOS 14.0, *)) [NSApp activate];
+        else [NSApp activateIgnoringOtherApps:YES];
+    }
     [panel orderFront:nil];
 }
 
@@ -314,7 +332,7 @@ NSMenu* SPDFAnnotateColorsMenu(SPDFMacFillController* controller) {
         [menu addItem:item];
     }
     [menu addItem:[NSMenuItem separatorItem]];
-    [menu addItem:SPDFAnnotateItem(@"Edit colors…", @"", 0, SPDFAnnotateCommandEditColors, controller, nil)];
+    [menu addItem:SPDFAnnotateItem(@"More colors…", @"", 0, SPDFAnnotateCommandEditColors, controller, nil)];
     [menu addItem:SPDFAnnotateItem(@"Swap Color 1 and Color 2", @"", 0, SPDFAnnotateCommandSwapColors, controller, nil)];
     return menu;
 }

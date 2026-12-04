@@ -244,7 +244,7 @@ with an arrowhead, the Fill & Sign arrow, ends draggable).
 Color 1 and Color 2 swatches (click to choose which one the palette sets; X swaps them; D resets to black/white).
 Palette: 20 colours in two rows as Paint (black, grey 50 %, dark red, red, orange, yellow, green, turquoise, indigo,
 purple / white, grey 25 %, brown, rose, gold, light yellow, lime, light turquoise, blue-grey, lavender), then 10
-custom slots. Left-click a swatch sets Color 1, right-click Color 2. **Edit colors** opens the macOS colour panel
+custom slots. Left-click a swatch sets Color 1, right-click Color 2. **More colors…** (the palette icon) opens the macOS colour panel
 (wheel, sliders, hex, eyedropper); the result goes into the next empty custom slot. Colours > Save Colors… / Get
 Colors… write and read a palette (`.json` and Paint/RIFF `.pal`). Every colour has alpha.
 

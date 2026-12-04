@@ -235,7 +235,7 @@ void SPDFAnnotateInstallMenuItems(NSMenu* fileMenu, NSMenu* editMenu, NSMenu* vi
     NSMenu* image = SPDFAnnotateImageMenu(nil, reader);
     [image addItem:[NSMenuItem separatorItem]];
     NSMenu* colors = [[NSMenu alloc] initWithTitle:@"Colors"];
-    [colors addItem:BAR(@"Edit colors…", @"", 0, SPDFAnnotateCommandEditColors, nil)];
+    [colors addItem:BAR(@"More colors…", @"", 0, SPDFAnnotateCommandEditColors, nil)];
     [colors addItem:BAR(@"Save Colors…", @"", 0, SPDFAnnotateCommandSaveColors, nil)];
     [colors addItem:BAR(@"Get Colors…", @"", 0, SPDFAnnotateCommandGetColors, nil)];
     [colors addItem:BAR(@"Swap Color 1 and Color 2 (X)", @"", 0, SPDFAnnotateCommandSwapColors, nil)];
