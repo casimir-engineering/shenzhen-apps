@@ -31,6 +31,18 @@ impl Link {
         flags: (bool, bool),
     ) -> std::io::Result<Self> {
         if netsim::gate(kind) != Gate::Open {
+            // Ended, not only dropped: the online attempt that opened a data channel hears of it and moves on (to the
+            // relay), as when a real path fails; a dropped channel would leave it waiting on a handshake for good.
+            match &stream {
+                LinkStream::Tcp(tcp) => {
+                    let _ = tcp.shutdown(std::net::Shutdown::Both);
+                }
+                #[cfg(feature = "online")]
+                LinkStream::Online(online) => online.writer.close(),
+                #[cfg(feature = "quic")]
+                LinkStream::Quic(quic) => quic.closer()(),
+                _ => {}
+            }
             return Err(std::io::Error::new(
                 std::io::ErrorKind::NetworkUnreachable,
                 format!("netsim: {} is blocked", kind.name()),
