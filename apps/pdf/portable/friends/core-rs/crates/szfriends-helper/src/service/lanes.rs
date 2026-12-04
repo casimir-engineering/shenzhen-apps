@@ -31,6 +31,9 @@ use crate::log;
 /// A route whose lane failed or closed is dialed again after this long; while the relay carries the group's first
 /// session, after [`RELAY_PROBE_SECONDS`] (ADR 0020).
 pub(crate) const REDIAL_SECONDS: f64 = 10.0;
+/// An own device's Bluetooth lane dial that failed within this long is tried again [`QUICK_REDIAL_SECONDS`] later.
+const QUICK_FAILURE_SECONDS: f64 = 3.0;
+const QUICK_REDIAL_SECONDS: f64 = 2.0;
 
 /// One group's scheduler (or the first session's alone), and the transfers it knows by key.
 pub struct Schedule {
@@ -75,6 +78,8 @@ pub struct Group {
     pub(crate) used_at: HashMap<u64, std::time::Instant>,
     /// A friend's group: the lanes this side dialed for a pull (`own_lanes.rs` closes them once unused).
     pub(crate) copy_lanes: std::collections::HashSet<u64>,
+    /// Own-device groups: the Bluetooth lane dial that failed at once was tried again soon, until one connects.
+    pub(crate) quick_redialed: bool,
 }
 
 #[derive(Default)]
@@ -166,7 +171,14 @@ impl State {
             lanes.admit_crossed_lanes();
         }
         let group =
-            Group { lanes, dialed: HashMap::new(), device, used_at: HashMap::new(), copy_lanes: Default::default() };
+            Group {
+                lanes,
+                dialed: HashMap::new(),
+                device,
+                used_at: HashMap::new(),
+                copy_lanes: Default::default(),
+                quick_redialed: false,
+            };
         self.sessions.groups.by_head.insert(id, group);
     }
 
@@ -315,6 +327,15 @@ impl State {
         if let Some(group) = self.sessions.groups.by_head.get_mut(&head) {
             group.lanes.lane_down(provisional);
             group.copy_lanes.remove(&provisional);
+            // A phone's Bluetooth connection to its Mac can fail at once while the radio connects to someone else
+            // (status 133 within 1.3 s, 2026-12-04); the next dial 10 s later came after the Mac's own, slower link
+            // (a Mac sets a 30 ms interval) had taken the lane. One failure that quick is tried again after 2 s.
+            let now = szfriends_core::store::unix_now();
+            let quick = group.dialed.get(&plan.route).is_some_and(|at| now - at < QUICK_FAILURE_SECONDS);
+            if plan.route == RouteMethod::Bluetooth && group.device.is_some() && quick && !group.quick_redialed {
+                group.quick_redialed = true;
+                group.dialed.insert(plan.route, now - REDIAL_SECONDS + QUICK_REDIAL_SECONDS);
+            }
         }
     }
 
@@ -324,6 +345,7 @@ impl State {
         self.sessions.groups.head_of.remove(&provisional);
         match self.sessions.groups.by_head.get_mut(&head) {
             Some(group) => {
+                group.quick_redialed = false;
                 group.lanes.rename(provisional, id);
                 if group.copy_lanes.remove(&provisional) {
                     group.copy_lanes.insert(id);
