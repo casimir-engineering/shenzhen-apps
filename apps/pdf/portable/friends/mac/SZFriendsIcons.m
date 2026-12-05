@@ -429,8 +429,27 @@ static NSArray<NSString *> *SZFRouteMethods(NSDictionary *route, NSString *key) 
     return glyphs;
 }
 
+// The route's `live_routes` (PROTOCOL.md § Shared objects, Route): the method of every entry, or of those `carrying`
+// alone, each once, on a live route; nil when the helper does not send them.
+static NSArray<NSString *> *_Nullable SZFLiveRouteMethods(NSDictionary *route, BOOL carryingOnly) {
+    NSArray *live = SZFArr(route, @"live_routes");
+    if (!live.count) return nil;
+    NSMutableArray<NSString *> *glyphs = [NSMutableArray array];
+    NSString *kind = SZFStr(route, @"kind");
+    if (![kind isEqualToString:@"local"] && ![kind isEqualToString:@"online"]) return glyphs;
+    for (id entry in live) {
+        NSString *method = SZFStr(entry, @"method");
+        if (!method || ![@[ @"lan", @"p2p_wifi", @"bluetooth", @"internet", @"relay" ] containsObject:method] ||
+            [glyphs containsObject:method])
+            continue;
+        if (carryingOnly && ![SZFStr(entry, @"state") isEqualToString:@"carrying"]) continue;
+        [glyphs addObject:method];
+    }
+    return glyphs;
+}
+
 NSArray<NSString *> *SZFriendsCarriedGlyphs(NSDictionary *route) {
-    return SZFRouteMethods(route, @"carried");
+    return SZFLiveRouteMethods(route, NO) ?: SZFRouteMethods(route, @"carried");
 }
 
 NSArray<NSString *> *SZFriendsMovingGlyphs(NSDictionary *route) {
@@ -438,7 +457,8 @@ NSArray<NSString *> *SZFriendsMovingGlyphs(NSDictionary *route) {
 }
 
 NSColor *SZFriendsRouteIconColor(SZFriendsAppearance *appearance, NSDictionary *route, NSString *glyph) {
-    if (glyph != nil && [SZFriendsMovingGlyphs(route) containsObject:glyph]) return SZFriendsTransferRouteColor(glyph);
+    NSArray<NSString *> *coloured = SZFLiveRouteMethods(route, YES) ?: SZFriendsMovingGlyphs(route);
+    if (glyph != nil && [coloured containsObject:glyph]) return SZFriendsTransferRouteColor(glyph);
     NSString *kind = SZFStr(route, @"kind");
     if ([kind isEqualToString:@"local"] || [kind isEqualToString:@"online"]) return appearance.secondaryTextColor;
     return appearance.offlineRouteColor;

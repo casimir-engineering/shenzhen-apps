@@ -247,6 +247,7 @@ impl State {
             carried: Vec::new(),
             vpn: None,
             moving: Default::default(),
+            live_routes: Vec::new(),
         };
         let mut others = Vec::new();
         for record in &records {
@@ -282,6 +283,7 @@ impl State {
                 // How it is seen nearby too, for the words of that route: discovery knows it as "dev-" and its key.
                 found_methods: self.found_methods_of(&format!("dev-{}", hex(&d.device_key))),
                 moving: Self::view_moving(&view.moving),
+                live_routes: Self::view_live(&view.live),
                 carried: view.carried.into_iter().map(super::nearby::view_route).collect(),
                 vpn: view.vpn,
             }

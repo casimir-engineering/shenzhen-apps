@@ -168,12 +168,19 @@ typedef struct { SZFriendsGtkPresence present; SZFriendsGtkAvatarKind kind; char
                  char *path; } SZFriendsGtkAvatar;
 /* A carried Internet or relay route through this side's VPN (`ours`) or the other side's (`theirs`), ADR 0027. */
 typedef struct { SZFriendsGtkPresence present; gboolean ours, theirs; } SZFriendsGtkRouteVpn;
+typedef enum { SZFRIENDS_GTK_LIVE_UNSET, SZFRIENDS_GTK_LIVE_CARRYING, SZFRIENDS_GTK_LIVE_IDLE } SZFriendsGtkLiveState;
+/* One route a link is up on now (PROTOCOL.md Route, live_routes): carrying file bytes or their acknowledgements in the
+ * last 2 s, or idle. */
+typedef struct { SZFriendsGtkPresence present; SZFriendsGtkRouteMethod method; SZFriendsGtkLiveState state; }
+    SZFriendsGtkLiveRoute;
 /* `carried`: the methods connected now, the session's first, then its lanes' (NULL when the helper says none);
  * `vpn`: NULL unless a carried Internet or relay route goes through a VPN; `moving`: the methods that moved file
  * bytes in the last moments (NULL while nothing moves), the only icons drawn in their colours, and `moving_label` what
  * moves in words ("Sending over Bluetooth"), the icons' tooltip then. All are drawn on the route's icons. */
 typedef struct { SZFriendsGtkPresence present; SZFriendsGtkRouteKind kind; SZFriendsGtkRouteMethod method;
                  char *label; char **carried; SZFriendsGtkRouteVpn *vpn; char **moving; char *moving_label;
+                 /* every route a link is up on now, in the route order; drawn instead of `carried` when present */
+                 SZFriendsGtkLiveRoute *live_routes; gsize n_live_routes;
 } SZFriendsGtkRoute;
 /* The one checkbox a question can carry, unticked at first: ticked, the intent also carries `field`: true. */
 typedef enum { SZFRIENDS_GTK_CONFIRM_FIELD_UNKNOWN, SZFRIENDS_GTK_CONFIRM_FIELD_DELETE_HISTORY } SZFriendsGtkConfirmField;

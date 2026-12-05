@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 
-use super::facts::{OnlineReach, PersonFacts, Relation, RouteKind, RouteMethod, RouteMoving, RouteVpn};
+use super::facts::{LiveRoute, OnlineReach, PersonFacts, Relation, RouteKind, RouteMethod, RouteMoving, RouteVpn};
 use super::shared::route_method_name;
 use super::SnapshotBuilder;
 
@@ -22,9 +22,26 @@ pub(crate) struct Carried<'a> {
     /// The routes that moved file bytes in the last moments (the helper's route meter): the only icons drawn in their
     /// colours, the rest grey.
     pub moving: &'a RouteMoving,
+    /// Every route up now (the session's, its lanes', those standing by with other devices), carrying or idle; empty
+    /// when the helper does not say.
+    pub live: &'a [LiveRoute],
 }
 
+/// The order route icons and words follow: the owner's route rank, whichever route carries the session, so a new
+/// session or a lane coming up never reorders the icons already drawn.
+const ROUTE_ORDER: [RouteMethod; 5] =
+    [RouteMethod::Lan, RouteMethod::PeerToPeerWifi, RouteMethod::Internet, RouteMethod::Bluetooth, RouteMethod::Relay];
+
 impl Carried<'_> {
+    /// The routes up beside the session's own `method`: every other live route when the helper lists them, else the
+    /// lanes carried beside the session.
+    fn others(&self, method: RouteMethod) -> Vec<RouteMethod> {
+        if self.live.is_empty() {
+            return self.methods.get(1..).unwrap_or_default().to_vec();
+        }
+        self.live.iter().map(|r| r.method).filter(|m| *m != method).collect()
+    }
+
     fn online_carried(&self) -> bool {
         self.methods.iter().any(|m| matches!(m, RouteMethod::Internet | RouteMethod::Relay))
     }
@@ -33,6 +50,18 @@ impl Carried<'_> {
     fn vpn_shown(&self) -> Option<RouteVpn> {
         self.vpn.filter(|v| (v.ours || v.theirs) && self.online_carried())
     }
+}
+
+/// PROTOCOL.md Route `live_routes`: each route once, in the route order, `carrying` or `idle`.
+pub(crate) fn live_routes_value(live: &[LiveRoute]) -> Value {
+    let routes: Vec<Value> = ROUTE_ORDER
+        .iter()
+        .filter_map(|method| {
+            let carrying = live.iter().filter(|r| r.method == *method).map(|r| r.carrying).reduce(|a, b| a || b)?;
+            Some(json!({"method": route_method_name(*method), "state": if carrying { "carrying" } else { "idle" }}))
+        })
+        .collect();
+    Value::Array(routes)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,7 +153,8 @@ impl SnapshotBuilder {
             (RouteMethod::PeerToPeerWifi, "route.way.p2p_wifi"),
             (RouteMethod::Bluetooth, "route.way.bluetooth"),
         ];
-        let lanes = carried.methods.get(1..).unwrap_or_default();
+        let others = carried.others(method);
+        let lanes = others.as_slice();
         let seen = |m: RouteMethod| found.contains(&m) || lanes.contains(&m) || (!online && method == m);
         let ways: Vec<String> = order.iter().filter(|(m, _)| seen(*m)).map(|(_, key)| s.text(key)).collect();
         if online {
@@ -149,6 +179,9 @@ impl SnapshotBuilder {
     /// VPN): nothing when no route carries data and nothing moves, so a helper that does not know leaves the route as
     /// it was. A route moving data is always among those drawn.
     pub(crate) fn add_carried(&self, route: &mut Value, carried: &Carried) {
+        if !carried.live.is_empty() {
+            route["live_routes"] = live_routes_value(carried.live);
+        }
         let moving: Vec<RouteMethod> =
             carried.moving.methods.iter().copied().filter(|m| *m != RouteMethod::None).collect();
         if carried.methods.is_empty() && moving.is_empty() {
@@ -228,7 +261,8 @@ impl SnapshotBuilder {
 
     /// A friend's carried routes, their name for the VPN words.
     fn carried_for_person<'a>(&self, person: &'a PersonFacts, first: &'a str) -> Carried<'a> {
-        Carried { methods: &person.carried, vpn: person.vpn, first: Some(first), moving: &person.moving }
+        let live = &person.live_routes;
+        Carried { methods: &person.carried, vpn: person.vpn, first: Some(first), moving: &person.moving, live }
     }
 
     pub(crate) fn route_label_for_person(&self, person: &PersonFacts) -> Option<String> {

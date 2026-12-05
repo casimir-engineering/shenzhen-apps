@@ -119,6 +119,27 @@ guint szfriends_gtk_carried_glyphs(const SZFriendsGtkRoute *route, SZFriendsGtkC
     *shield = -1;
     if (!route || (route->kind != SZFRIENDS_GTK_ROUTE_LOCAL && route->kind != SZFRIENDS_GTK_ROUTE_ONLINE)) return 0;
     gboolean vpn = route->vpn && (route->vpn->ours || route->vpn->theirs);
+    if (route->n_live_routes > 0) {
+        /* Every route a link is up on (`live_routes`), in the route order: in its colour while it carries, grey while
+         * it is up and idle. */
+        for (gsize k = 0; k < route->n_live_routes && count < SZFRIENDS_GTK_CARRIED_MAX; k++) {
+            const SZFriendsGtkLiveRoute *live = &route->live_routes[k];
+            if (live->method == SZFRIENDS_GTK_METHOD_UNSET) continue; /* a method this view has no icon for */
+            gsize i = (gsize)live->method - 1; /* SZFriendsGtkRouteMethod follows `methods`, after UNSET */
+            if (i >= G_N_ELEMENTS(methods)) continue;
+            gboolean again = FALSE;
+            for (guint j = 0; j < count; j++) again |= out[j].glyph == methods[i].glyph;
+            if (again) continue;
+            if (vpn && *shield < 0 &&
+                (methods[i].glyph == SZFRIENDS_GTK_GLYPH_ROUTE_INTERNET || methods[i].glyph == SZFRIENDS_GTK_GLYPH_ROUTE_RELAY))
+                *shield = (int)count;
+            out[count].glyph = methods[i].glyph;
+            out[count].css_class = live->state == SZFRIENDS_GTK_LIVE_CARRYING ? szfriends_gtk_carried_classes[i]
+                                                                              : "szfriends-carried-idle";
+            count++;
+        }
+        return count;
+    }
     for (char **m = route->carried; m && *m && count < SZFRIENDS_GTK_CARRIED_MAX; m++) {
         gsize i = 0;
         while (i < G_N_ELEMENTS(methods) && g_strcmp0(*m, methods[i].name)) i++;

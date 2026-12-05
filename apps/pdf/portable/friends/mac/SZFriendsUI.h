@@ -176,13 +176,13 @@ void SZFriendsDrawRouteIcon(NSString *_Nullable glyph, NSRect rect, NSColor *col
 void SZFriendsDrawRouteIconVPN(NSString *_Nullable glyph, NSRect rect, NSColor *color, BOOL shield);
 // A live route's `carried` (PROTOCOL.md § Shared objects, Route, carried and VPN): the methods connected now that
 // this view draws, in order, each once; empty without them or on a route that is not up (views then draw the route's
-// one icon as before).
+// one icon as before). With `live_routes`, its methods instead: every route a link is up on, in the route order.
 NSArray<NSString *> *SZFriendsCarriedGlyphs(NSDictionary *_Nullable route);
 // The route's `moving`: the methods that moved file bytes in the last moments. Only these icons are drawn in their
 // routes' colours (SZFriendsTransferRouteColor); every other route icon is grey, whatever it is connected by.
 NSArray<NSString *> *SZFriendsMovingGlyphs(NSDictionary *_Nullable route);
-// The colour of `glyph`'s icon on `route`: its route's colour while it moves data, the secondary text colour while it
-// is up and idle, the offline colour on a route that is not up.
+// The colour of `glyph`'s icon on `route`: its route's colour while it moves data (with `live_routes`, while its entry
+// is `carrying`), the secondary text colour while it is up and idle, the offline colour on a route that is not up.
 NSColor *SZFriendsRouteIconColor(SZFriendsAppearance *appearance, NSDictionary *_Nullable route,
                                  NSString *_Nullable glyph);
 // The route icons' tooltip and spoken words: what moves now ("Sending over Bluetooth") while something does, else the

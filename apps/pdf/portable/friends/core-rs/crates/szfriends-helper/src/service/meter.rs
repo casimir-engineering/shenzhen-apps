@@ -12,8 +12,13 @@ use szfriends_core::wire::{tag, Frame, FrameType, RouteMethod};
 use super::{hex, State};
 
 /// Counts a PART's or a CHUNK's file bytes for its transfer on `route`, and the session `session` as moving them
-/// (`sent`: going out); any other frame counts nothing.
+/// (`sent`: going out); a HAVE or PROGRESS (what the receiver acknowledged) only marks the session carrying; any other
+/// frame counts nothing.
 pub(crate) fn count(meter: &RefCell<RouteMeter>, frame: &Frame, route: RouteMethod, session: u64, sent: bool) {
+    if matches!(frame.frame_type, FrameType::Have | FrameType::Progress) {
+        meter.borrow_mut().session_acknowledged(session, route, monotonic_now().as_secs_f64());
+        return;
+    }
     if !matches!(frame.frame_type, FrameType::Part | FrameType::Chunk) {
         return;
     }

@@ -90,6 +90,15 @@ pub struct RouteMoving {
     pub receiving: bool,
 }
 
+/// One link up now with a person or device (PROTOCOL.md § Shared objects, Route, live_routes): the carrying session's,
+/// a lane beside it, or a session standing by with another of their devices; never a dial still running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveRoute {
+    pub method: RouteMethod,
+    /// File bytes or their acknowledgements crossed it in the last 2 s (`transfer::meter::CARRYING_SECONDS`).
+    pub carrying: bool,
+}
+
 /// `SZFriendsAdapterState`: one discovery method's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AdapterState {
@@ -214,6 +223,9 @@ pub struct PersonFacts {
     pub vpn: Option<RouteVpn>,
     /// The routes moving file bytes with them now; empty while nothing moves.
     pub moving: RouteMoving,
+    /// Every route up now with them, each once, in the route order, carrying or idle; empty when none is or the
+    /// helper does not say.
+    pub live_routes: Vec<LiveRoute>,
 }
 
 impl Default for PersonFacts {
@@ -252,6 +264,7 @@ impl Default for PersonFacts {
             carried: Vec::new(),
             vpn: None,
             moving: RouteMoving::default(),
+            live_routes: Vec::new(),
         }
     }
 }

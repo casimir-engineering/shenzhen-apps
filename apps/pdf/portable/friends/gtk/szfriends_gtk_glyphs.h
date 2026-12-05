@@ -44,7 +44,8 @@ guint szfriends_gtk_found_glyphs(const SZFriendsGtkFound *found, SZFriendsGtkGly
 /* PROTOCOL.md route `carried` (ADR 0027): the glyph of each method connected now, the session's first, each once,
  * those this view draws (up to five), and the CSS class drawing it: in that route's colour ("szfriends-carried-lan",
  * the transfer palette) only while it moves data (`moving`), grey ("szfriends-carried-idle") otherwise. Only for a
- * live route (local, online); none otherwise or without `carried`. `shield` is the index of the icon that wears the VPN shield (the first Internet or relay one while `vpn`
+ * live route (local, online); none otherwise or without `carried`. With `live_routes`, those instead: every route a
+ * link is up on, in the route order, in its colour while `carrying`, grey while `idle`. `shield` is the index of the icon that wears the VPN shield (the first Internet or relay one while `vpn`
  * says ours or theirs), -1 for none. Returns how many. */
 #define SZFRIENDS_GTK_CARRIED_MAX 5
 typedef struct {
