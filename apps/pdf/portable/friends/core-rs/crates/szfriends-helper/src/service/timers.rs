@@ -38,6 +38,40 @@ impl State {
         wait
     }
 
+    /// Which of [`next_wakeup`](Self::next_wakeup)'s times are already past: what the loop's floor names when it holds.
+    pub fn past_due(&self) -> String {
+        let (now, instant, unix) = (monotonic_now(), Instant::now(), unix_now());
+        let mut due = Vec::new();
+        for (id, s) in &self.sessions.map {
+            if s.channel.poll_timeout().is_some_and(|at| at <= now) {
+                due.push(format!("session #{id} timer"));
+            }
+            if s.flush_due.is_some_and(|at| at <= instant) {
+                due.push(format!("session #{id} flush"));
+            }
+        }
+        if self.pull_due().is_some_and(|at| at <= now) {
+            due.push("pull".to_owned());
+        }
+        if self.store.block_flush_due().is_some_and(|at| at <= instant) {
+            due.push("block flush".to_owned());
+        }
+        if self.finishing_due().is_some_and(|at| at <= instant) {
+            due.push("finishing".to_owned());
+        }
+        let devices = [self.devices.capture_at, self.devices.code_deadline.map(|(_, at)| at), self.devices.refresh_at];
+        if devices.into_iter().flatten().any(|at| at <= unix) {
+            due.push("own devices".to_owned());
+        }
+        if self.nearby_wakeup().is_some_and(|at| at <= unix) {
+            due.push("nearby".to_owned());
+        }
+        if self.routes_wakeup().is_some_and(|wait| wait.is_zero()) {
+            due.push("routes".to_owned());
+        }
+        if due.is_empty() { "nothing now".to_owned() } else { due.join(", ") }
+    }
+
     /// How often the loop's periodic work runs now: four times a second while anything moves or is being reached (a
     /// copy, a dial, a handshake, an online try, a pull, a boost, a liveness probe), else once a second. What it looks
     /// at while idle either has a time of its own in [`next_wakeup`](Self::next_wakeup) or can wait that second.

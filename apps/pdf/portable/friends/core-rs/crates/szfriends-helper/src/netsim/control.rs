@@ -28,6 +28,74 @@ static NETWORK_CHANGED: Mutex<Option<Hook>> = Mutex::new(None);
 /// The platform's real cellular network (Android test builds: the plugin's `netsimCellular`).
 static CELLULAR: Mutex<Option<Cellular>> = Mutex::new(None);
 static LISTENING: OnceLock<u16> = OnceLock::new();
+/// What hands the service one synthetic Bluetooth sighting, always the same (`repeat-sighting`).
+static SIGHTING: Mutex<Option<Hook>> = Mutex::new(None);
+/// While set, the STATUS this helper sends flips its "sees you on Bluetooth" bit (`flap-status`).
+static STATUS_FLAP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Each running `repeat-sighting` or `flap-status` thread checks its generation and ends once a later command
+/// replaced it.
+static REPEAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static FLAP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The service's hook for `repeat-sighting`.
+pub fn set_sighting(hook: Hook) {
+    *SIGHTING.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
+}
+
+/// The sighting `repeat-sighting` repeats: a Bluetooth device nobody here knows, seen again and again as it was.
+pub fn synthetic_sighting() -> szfriends_core::nearby::Sighting {
+    szfriends_core::nearby::Sighting {
+        method: szfriends_core::nearby::Method::Bluetooth,
+        route: szfriends_core::wire::RouteMethod::Bluetooth,
+        endpoint: "netsim-repeat".into(),
+        presence_tag: Some([0x5a; szfriends_crypto::presence::TAG_LEN]),
+        callback_tags: Vec::new(),
+        public: false,
+        seen_at: szfriends_core::store::unix_now(),
+    }
+}
+
+pub fn status_flap() -> bool {
+    STATUS_FLAP.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn sight() {
+    if let Some(hook) = SIGHTING.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        hook();
+    }
+}
+
+/// `repeat-sighting <ms>|off`: the same sighting every `every`, as a Bluetooth advertisement repeats.
+pub(super) fn repeat_sighting(every: Option<std::time::Duration>) {
+    use std::sync::atomic::Ordering;
+    let generation = REPEAT.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(every) = every else { return };
+    let _ = std::thread::Builder::new().name("szfriends-netsim-sighting".into()).spawn(move || {
+        while REPEAT.load(Ordering::SeqCst) == generation {
+            sight();
+            std::thread::sleep(every);
+        }
+    });
+}
+
+/// `flap-status <period> <hold>|off`: every `period`, the bit is set for `hold` and cleared again; the service is
+/// woken at each change (by the repeated sighting, which costs it nothing).
+pub(super) fn flap_status(times: Option<(std::time::Duration, std::time::Duration)>) {
+    use std::sync::atomic::Ordering;
+    let generation = FLAP.fetch_add(1, Ordering::SeqCst) + 1;
+    STATUS_FLAP.store(false, Ordering::SeqCst);
+    let Some((period, hold)) = times else { return };
+    let _ = std::thread::Builder::new().name("szfriends-netsim-flap".into()).spawn(move || {
+        while FLAP.load(Ordering::SeqCst) == generation {
+            STATUS_FLAP.store(true, Ordering::SeqCst);
+            sight();
+            std::thread::sleep(hold);
+            STATUS_FLAP.store(false, Ordering::SeqCst);
+            sight();
+            std::thread::sleep(period.saturating_sub(hold));
+        }
+    });
+}
 
 /// The plugin's hook for `cellular on|off`: binds this process to the phone's cellular network, or unbinds it.
 pub fn set_cellular(handler: Cellular) {

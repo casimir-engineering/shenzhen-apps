@@ -226,6 +226,11 @@ impl Service {
                 let _ = input.send(Input::System(SystemEvent::NetworkChanged));
             };
             crate::netsim::control::start(state_dir, Box::new(changed));
+            let input = service.input.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            crate::netsim::control::set_sighting(Box::new(move || {
+                let sighting = crate::netsim::control::synthetic_sighting();
+                let _ = input.send(Input::Nearby(crate::nearby::Event::Sighted(sighting)));
+            }));
         }
         Ok(service)
     }
@@ -442,6 +447,13 @@ pub(crate) struct State {
 
 /// How often the views are brought up to date at most (`State::views_at`).
 const VIEWS_EVERY: Duration = Duration::from_millis(100);
+/// The loop's shortest wait after a pass that received nothing: a time left in the past by mistake costs at most 200
+/// passes a second, never a core (`run`).
+const FLOOR: Duration = Duration::from_millis(5);
+/// How often holding the loop at `FLOOR` is logged at most, and after how many passes in a row (one alone is a time
+/// met exactly as the pass ran, cleared by the next).
+const FLOOR_LOG_EVERY: Duration = Duration::from_secs(60);
+const FLOOR_LOG_AFTER: u32 = 10;
 
 fn run(mut state: State, inbox: Receiver<Input>) {
     #[cfg(feature = "online")]
@@ -450,6 +462,10 @@ fn run(mut state: State, inbox: Receiver<Input>) {
     state.start_nearby();
     let mut later = std::collections::VecDeque::new();
     let mut ticked = std::time::Instant::now();
+    // The last pass received nothing (its wait ran out): due again at once means a time nothing clears.
+    let mut woke_by_time = false;
+    let (mut floored, mut floor_logged): (u32, Option<std::time::Instant>) = (0, None);
+    let mut in_a_row = 0u32;
     loop {
         // The next deadline any timer has, or the periodic work's next turn (four times a second while anything moves,
         // once a second while idle: `State::tick_every`).
@@ -459,10 +475,28 @@ fn run(mut state: State, inbox: Receiver<Input>) {
             let since = state.views_at.map_or(VIEWS_EVERY, |at| at.elapsed());
             wait = wait.min(VIEWS_EVERY.saturating_sub(since));
         }
+        if woke_by_time && later.is_empty() && wait.is_zero() {
+            wait = FLOOR;
+            floored += 1;
+            in_a_row += 1;
+            if in_a_row >= FLOOR_LOG_AFTER && floor_logged.is_none_or(|at| at.elapsed() >= FLOOR_LOG_EVERY) {
+                crate::log!(
+                    "service loop: due again at once with nothing received, {in_a_row} passes in a row ({floored} \
+                     since last said); waiting {} ms each time; past due: {}",
+                    FLOOR.as_millis(),
+                    state.past_due()
+                );
+                floor_logged = Some(std::time::Instant::now());
+                floored = 0;
+            }
+        } else {
+            in_a_row = 0;
+        }
         let next = match later.pop_front() {
             Some(input) => Ok(input),
             None => inbox.recv_timeout(wait),
         };
+        woke_by_time = matches!(next, Err(RecvTimeoutError::Timeout));
         match next {
             Ok(input) => {
                 let link = matches!(input, Input::Link(_));

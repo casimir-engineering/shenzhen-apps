@@ -151,6 +151,11 @@ impl State {
                 status.flags |= flag::BT_SEES_YOU;
             }
         }
+        // A test build's flapping fact (`flap-status`): changed and changed back within the coalescing wait.
+        #[cfg(feature = "netsim")]
+        if crate::netsim::control::status_flap() {
+            status.flags ^= flag::BT_SEES_YOU;
+        }
         let sending = !session.senders.is_empty() || !session.block_senders.is_empty();
         // Each route's round trip as the sending scheduler measured it on its lanes (the shortest; 0 when no lane on
         // that route has measured itself yet, or nothing is sent from here by blocks).

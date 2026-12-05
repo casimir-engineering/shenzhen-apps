@@ -179,6 +179,25 @@ pub fn run(line: &str) -> Result<(String, Effect), String> {
                 Effect { network_changed: true },
             ))
         }
+        "repeat-sighting" => {
+            let every = match rest {
+                ["off"] => None,
+                [time] => Some(parse_time(time)?),
+                _ => return Err("repeat-sighting <time>|off".into()),
+            };
+            super::control::repeat_sighting(every);
+            Ok((every.map_or("repeated sighting off".into(), |t| format!("one Bluetooth sighting every {t:?}")), none))
+        }
+        "flap-status" => {
+            let times = match rest {
+                ["off"] => None,
+                [period, hold] => Some((parse_time(period)?, parse_time(hold)?)),
+                _ => return Err("flap-status <period> <hold>|off".into()),
+            };
+            super::control::flap_status(times);
+            let said = times.map_or("status flap off".into(), |(p, h)| format!("status bit flipped for {h:?} every {p:?}"));
+            Ok((said, none))
+        }
         "rejoin-wifi" => {
             update(|c| c.wifi_left = false);
             Ok(("rejoined the Wi-Fi network; network change sent".into(), Effect { network_changed: true }))
