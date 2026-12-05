@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Map, Value};
 
-use super::facts::{IdentityState, ItemFacts, ItemKind, PersonFacts, ProfileFacts, Relation, UpdateNeed};
+use super::facts::{IdentityState, ItemFacts, PersonFacts, ProfileFacts, Relation, UpdateNeed};
 use super::mention_view::MentionDirectory;
 use super::text::{non_empty_trimmed, trim};
 use super::SnapshotBuilder;
@@ -26,7 +26,7 @@ impl SnapshotBuilder {
         })
     }
 
-    fn waiting_subtitle(&self, person: &PersonFacts, item: Option<&ItemFacts>) -> (String, &'static str) {
+    fn waiting_subtitle(&self, person: &PersonFacts) -> (String, &'static str) {
         let s = &self.strings;
         if person.relation == Relation::IncomingRequest {
             if let Some(id) = person.unconfirmed_answer_id.as_deref().filter(|id| !id.is_empty()) {
@@ -38,13 +38,9 @@ impl SnapshotBuilder {
             let first = self.first_name_for_person(person);
             return (s.text_with("list.subtitle.key_change", &[("first", &first)]), "key_change");
         }
-        let one_file = item.filter(|item| {
-            person.offers_waiting == 1
-                && item.kind == ItemKind::Transfer
-                && !item.outgoing
-                && item.file_name.as_deref().is_some_and(|n| !n.is_empty())
-        });
-        if let Some(name) = one_file.and_then(|item| item.file_name.as_deref()) {
+        // The waiting offer's own file, not the newest item: an older offer may still wait under newer ones.
+        let one_file = person.waiting_offer_name.as_deref().filter(|n| person.offers_waiting == 1 && !n.is_empty());
+        if let Some(name) = one_file {
             return (s.text_with("list.subtitle.offer", &[("file", name)]), "offer");
         }
         (s.text_count("list.subtitle.offers", person.offers_waiting, &[]), "offer")
@@ -75,7 +71,7 @@ impl SnapshotBuilder {
         let mut explains_route = false;
         let mut waiting_kind = "";
         let (subtitle, spoken) = if waits {
-            let (subtitle, kind) = self.waiting_subtitle(person, item);
+            let (subtitle, kind) = self.waiting_subtitle(person);
             waiting_kind = kind;
             let spoken = s.spoken_fragment(&subtitle);
             (subtitle, spoken)

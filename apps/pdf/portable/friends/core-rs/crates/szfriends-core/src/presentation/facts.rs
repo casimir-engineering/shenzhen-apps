@@ -185,6 +185,8 @@ pub struct PersonFacts {
     pub unread_count: i64,
     /// Incoming offers waiting for this person's answer.
     pub offers_waiting: i64,
+    /// The file of the newest offer waiting for this person's answer: what the list row names when one waits.
+    pub waiting_offer_name: Option<String>,
     pub last_interaction_at: f64,
     /// The conversation's newest item of any kind (an event too): whether it has history at all.
     pub last_preview_item_id: Option<String>,
@@ -233,6 +235,7 @@ impl Default for PersonFacts {
             key_change_pending: false,
             unread_count: 0,
             offers_waiting: 0,
+            waiting_offer_name: None,
             last_interaction_at: 0.0,
             last_preview_item_id: None,
             last_message_item_id: None,

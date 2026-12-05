@@ -206,6 +206,7 @@ pub fn through_store(people: &HashMap<String, PersonFacts>) -> HashMap<String, P
             friends_id_confirmed: scripted.friends_id_confirmed,
             key_change_pending: scripted.key_change_pending,
             offers_waiting: scripted.offers_waiting,
+            waiting_offer_name: scripted.waiting_offer_name.clone(),
             last_preview_item_id: scripted.last_preview_item_id.clone(),
             last_message_item_id: scripted.last_message_item_id.clone(),
             last_message_files: scripted.last_message_files,

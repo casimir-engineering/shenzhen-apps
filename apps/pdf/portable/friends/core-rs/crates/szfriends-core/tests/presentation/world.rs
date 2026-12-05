@@ -161,6 +161,7 @@ pub fn people() -> HashMap<String, PersonFacts> {
     );
     kenji.identity_key = Some(key(KEY_KENJI));
     kenji.offers_waiting = 1;
+    kenji.waiting_offer_name = Some("Site photos.pdf".into());
     let mut daniel = person(
         "c_daniel",
         Some("Daniel Ortiz"),

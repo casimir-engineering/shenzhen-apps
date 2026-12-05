@@ -97,6 +97,16 @@ impl State {
                 |r| r.get(0),
             )
             .unwrap_or(0);
+        if facts.offers_waiting > 0 {
+            facts.waiting_offer_name = conn
+                .query_row(
+                    "SELECT file_name FROM transfers WHERE conversation_id = ?1 AND outgoing = 0 AND state = ?2 \
+                     ORDER BY created_at DESC LIMIT 1",
+                    params![person.conversation_id, TransferState::WaitingForYou as i64],
+                    |r| r.get(0),
+                )
+                .ok();
+        }
         facts.last_preview_item_id = conn
             .query_row(
                 "SELECT item_id FROM messages WHERE conversation_id = ?1 ORDER BY sent_at DESC, seq DESC LIMIT 1",
