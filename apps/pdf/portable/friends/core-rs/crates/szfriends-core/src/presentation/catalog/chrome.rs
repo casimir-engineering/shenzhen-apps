@@ -55,7 +55,7 @@ pub(super) const CORE: &[(&str, &str)] = &[
     // Send card in ShenzhenPDF's AI chat), which fill {first} with the friend's name. {apps} is filled here.
     ("static.queued_note", "Messages and files send when {first} is nearby with {apps} open."),
     // The same, from a helper that reaches friends online as well (helper capability `online`).
-    ("static.queued_note.online", "Messages and files send when {first} is online or nearby with {apps} open."),
+    ("static.queued_note.online", "Messages and files send when {first} is online or nearby."),
     // The control under a long message the views show as plain text, cut short so the conversation stays quick
     // to open; pressing it shows the rest of that message.
     ("static.show_all", "Show all"),

@@ -191,7 +191,8 @@ impl SnapshotBuilder {
         let mut composer = Map::new();
         composer.insert("visible".into(), json!(!request));
         composer.insert("enabled".into(), json!(enabled));
-        composer.insert("placeholder".into(), json!(s.text_with("composer.placeholder", &values)));
+        let named = self.name_as_set(person);
+        composer.insert("placeholder".into(), json!(s.text_with("composer.placeholder", &[("first", named.as_str())])));
         composer.insert("hint".into(), Value::Array(if request { Vec::new() } else { self.composer_hint() }));
         composer.insert("send_label".into(), json!(s.text("composer.send")));
         composer.insert("note".into(), json!(note));

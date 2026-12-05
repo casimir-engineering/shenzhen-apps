@@ -349,12 +349,13 @@ impl SnapshotBuilder {
     pub(crate) fn composer_reach_note(&self, person: &PersonFacts) -> Option<String> {
         let s = &self.strings;
         let first = self.first_name_for_person(person);
+        let named = self.name_as_set(person);
         match self.shown_route(person) {
             ShownRoute::Local | ShownRoute::Online | ShownRoute::Connecting => None,
             ShownRoute::Unreachable => Some(s.text_with("composer.note.unreachable", &[("first", &first)])),
             ShownRoute::None | ShownRoute::Offline => {
                 let key = if s.reaches_online() { "static.queued_note.online" } else { "static.queued_note" };
-                Some(s.text_with(key, &[("first", &first), ("apps", &s.text("apps.with_friends"))]))
+                Some(s.text_with(key, &[("first", &named), ("apps", &s.text("apps.with_friends"))]))
             }
         }
     }

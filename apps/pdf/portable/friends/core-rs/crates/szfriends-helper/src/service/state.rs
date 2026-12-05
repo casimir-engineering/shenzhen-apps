@@ -31,6 +31,8 @@ impl State {
         // Links are made for the Friends host's pages, so only a helper that checks in offers them.
         if online.is_some() {
             capabilities.push("links".to_owned());
+            // It reaches friends over the Internet: its words say "online" where they would say only "nearby".
+            capabilities.push("online".to_owned());
         }
         let fast_transfers =
             fast_setting && !(test_home && std::env::var_os(ENV_TEST_FAST_TRANSFERS).is_some_and(|v| v == "0"));

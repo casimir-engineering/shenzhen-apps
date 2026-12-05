@@ -60,6 +60,11 @@ impl SnapshotBuilder {
         self.strings.first_name(person.name.as_deref(), person.friends_id.as_deref())
     }
 
+    /// The friend as the header names them ("boox air4c", not "boox"): the composer's placeholder and note.
+    pub(crate) fn name_as_set(&self, person: &PersonFacts) -> String {
+        self.title_for_person(person)
+    }
+
     /// PROTOCOL.md type.avatar: only the keys defined for the kind, initials, and an animal's manifest color or a
     /// stable color for the person.
     pub(crate) fn avatar_for_picture(&self, picture: &Picture, seed: &str, display_name: &str) -> Value {
