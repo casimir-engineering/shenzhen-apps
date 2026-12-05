@@ -197,11 +197,26 @@ pub fn run(line: &str) -> Result<(String, Effect), String> {
             update(|c| c.cellular = on);
             Ok((format!("{answer}; network change sent"), Effect { network_changed: true }))
         }
+        "vpn-lan" | "lan-elsewhere" => {
+            let on = match rest {
+                ["on"] => true,
+                ["off"] => false,
+                _ => return Err(format!("{verb} on|off")),
+            };
+            update(|c| match verb {
+                "vpn-lan" => c.vpn_lan = on,
+                _ => c.lan_elsewhere = on,
+            });
+            Ok((
+                format!("{verb} {}; network change sent", if on { "on" } else { "off" }),
+                Effect { network_changed: true },
+            ))
+        }
         "status" => Ok((status(), none)),
         "restore" => {
             let (wifi, cellular) = {
                 let c = super::conditions();
-                (c.wifi_dropped || c.wifi_left, c.cellular)
+                (c.wifi_dropped || c.wifi_left || c.vpn_lan || c.lan_elsewhere, c.cellular)
             };
             if cellular {
                 super::control::cellular(false)?;
@@ -212,6 +227,8 @@ pub fn run(line: &str) -> Result<(String, Effect), String> {
                 c.wifi_dropped = false;
                 c.wifi_left = false;
                 c.cellular = false;
+                c.vpn_lan = false;
+                c.lan_elsewhere = false;
             });
             let changed = wifi || cellular;
             let said = if changed { "; network change sent" } else { "" };
@@ -219,8 +236,8 @@ pub fn run(line: &str) -> Result<(String, Effect), String> {
         }
         "help" => Ok((
             "rate|delay|loss <kind|all> [up|down|both] <value|off>, delay … [jitter <time>], block <kind> \
-             [close <time>], unblock <kind>, drop-wifi, restore-wifi, leave-wifi, rejoin-wifi, cellular on|off, status, \
-             restore"
+             [close <time>], unblock <kind>, drop-wifi, restore-wifi, leave-wifi, rejoin-wifi, cellular on|off, \
+             vpn-lan on|off, lan-elsewhere on|off, status, restore"
                 .into(),
             none,
         )),

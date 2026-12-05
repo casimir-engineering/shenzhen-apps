@@ -135,6 +135,11 @@ pub(crate) struct Conditions {
     /// owner's direct Wi-Fi rule reads this device as off Wi-Fi.
     pub wifi_left: bool,
     pub cellular: bool,
+    /// The local STATUS says a VPN keeps this app off the LAN (`vpn-lan`), as a phone's platform says of a VPN that
+    /// takes the LAN into its tunnel.
+    pub vpn_lan: bool,
+    /// The local STATUS names another LAN than this device's (`lan-elsewhere`): every peer address reads as off it.
+    pub lan_elsewhere: bool,
     /// Counts every block, so a block's close timer knows it is still the same block.
     pub blocks: u64,
 }
@@ -145,6 +150,8 @@ pub(crate) static CONDITIONS: RwLock<Conditions> = RwLock::new(Conditions {
     wifi_dropped: false,
     wifi_left: false,
     cellular: false,
+    vpn_lan: false,
+    lan_elsewhere: false,
     blocks: 0,
 });
 
@@ -175,6 +182,12 @@ pub(crate) fn update(change: impl FnOnce(&mut Conditions)) {
         || conditions.blocked.iter().any(Option::is_some)
         || conditions.shapes.iter().flatten().any(|s| !s.is_clear());
     ACTIVE.store(active, Ordering::SeqCst);
+}
+
+/// Whether `lan-elsewhere` is on: every peer address, loopback included, reads as off this side's LAN
+/// (`service/routes/local.rs`), as on two devices whose LAN does not reach each other.
+pub fn lan_elsewhere() -> bool {
+    conditions().lan_elsewhere
 }
 
 pub fn active() -> bool {
@@ -349,10 +362,20 @@ pub fn dial(address: SocketAddr) -> std::io::Result<()> {
 /// What the local STATUS reads while Wi-Fi is dropped: no Wi-Fi, no network facts unless a cable still carries
 /// them, and no validated Internet unless a cable or cellular does.
 pub fn mask_status(mut status: PlatformStatus) -> PlatformStatus {
-    let off_wifi = {
+    let (off_wifi, vpn_lan, lan_elsewhere) = {
         let c = conditions();
-        c.wifi_dropped || c.wifi_left
+        (c.wifi_dropped || c.wifi_left, c.vpn_lan, c.lan_elsewhere)
     };
+    if vpn_lan {
+        use szfriends_core::wire::status::{vpn_flag, Vpn, VpnKind};
+        let vpn = status.vpn.unwrap_or(Vpn { kind: VpnKind::Full, flags: 0 });
+        let kind = if vpn.kind == VpnKind::None { VpnKind::Full } else { vpn.kind };
+        status.vpn = Some(Vpn { kind, flags: (vpn.flags | vpn_flag::LAN_BLOCKED) & !vpn_flag::EXCLUDED });
+    }
+    if lan_elsewhere {
+        status.network.lan4 = Some(([10, 213, 77, 0], 24, [10, 213, 77, 1]));
+        status.network.lan6 = None;
+    }
     if !off_wifi {
         return status;
     }

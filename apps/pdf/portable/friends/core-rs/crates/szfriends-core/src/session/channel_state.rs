@@ -27,13 +27,25 @@ impl SecureChannel {
 
     /// An online session whose connection moved between the relay and a direct Internet path (iroh moves it by
     /// itself, on both sides): its route follows, so the race and the planner weigh where its data goes now. Other
-    /// routes never change. Whether it changed.
+    /// routes never change here. Whether it changed.
     pub fn follow_online_path(&mut self, direct: bool) -> bool {
         let to = if direct { RouteMethod::Internet } else { RouteMethod::Relay };
         let online = matches!(self.initiator_route, RouteMethod::Internet | RouteMethod::Relay);
         let moved = online && self.initiator_route != to;
         if moved {
             self.initiator_route = to;
+        }
+        moved
+    }
+
+    /// A session dialed over the LAN whose connection runs on a path off the LAN (an iroh dial reaches the peer's
+    /// public address when a VPN takes the LAN into its tunnel): it is an Internet session from then on, and
+    /// [`Self::follow_online_path`] moves it with its path after that. Nothing moves a session onto the LAN: the LAN
+    /// is a route a dial takes. Whether it changed.
+    pub fn leave_lan_for_internet(&mut self) -> bool {
+        let moved = self.initiator_route == RouteMethod::Lan;
+        if moved {
+            self.initiator_route = RouteMethod::Internet;
         }
         moved
     }

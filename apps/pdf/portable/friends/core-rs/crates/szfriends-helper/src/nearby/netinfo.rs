@@ -28,8 +28,16 @@ pub fn read() -> Option<PlatformStatus> {
         let _ = is_tunnel;
         // A test build's dropped Wi-Fi is the one fact a desktop that reads none says: no Wi-Fi, no Internet.
         #[cfg(feature = "netsim")]
-        if crate::netsim::conditions().wifi_dropped {
-            return Some(PlatformStatus { wifi: Some(false), validated: Some(false), ..PlatformStatus::default() });
+        {
+            let c = crate::netsim::conditions();
+            if c.wifi_dropped {
+                return Some(PlatformStatus { wifi: Some(false), validated: Some(false), ..PlatformStatus::default() });
+            }
+            // So are a VPN that keeps the app off the LAN, and a LAN elsewhere (`vpn-lan`, `lan-elsewhere`).
+            if c.vpn_lan || c.lan_elsewhere {
+                drop(c);
+                return Some(crate::netsim::mask_status(PlatformStatus::default()));
+            }
         }
         None
     }

@@ -23,6 +23,8 @@
 #                                                      Wi-Fi allowed (the owner's rule reads it as off Wi-Fi)
 #   rejoin-wifi
 #   cellular on|off                                    Android: bind the app to the phone's real cellular network
+#   vpn-lan on|off                                     the local STATUS says a VPN keeps the app off the LAN
+#   lan-elsewhere on|off                               the local STATUS names another LAN (peers' addresses are off it)
 #   status                                             conditions, live links, bytes carried per kind
 #   restore                                            everything back as it was
 #
