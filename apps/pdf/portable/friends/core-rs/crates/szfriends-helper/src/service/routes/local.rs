@@ -165,6 +165,27 @@ impl State {
         }
     }
 
+    /// Each online iroh session's route follows the path its connection takes now: Internet once iroh moved it off
+    /// the relay onto a direct path, Relay when it fell back. Without this a direct path stayed "Relay", and a
+    /// Bluetooth dial counted as faster replaced it.
+    #[cfg(feature = "quic")]
+    pub(super) fn follow_online_paths(&mut self) {
+        let mut moved = false;
+        for (id, session) in self.sessions.map.iter_mut() {
+            let Some(path) = session.meta.iroh_path.as_ref() else { continue };
+            if !session.channel.is_established() || session.channel.is_closed() {
+                continue;
+            }
+            if session.channel.follow_online_path((path.0)().is_some()) {
+                crate::log!("session #{id}: now on {:?} (its connection moved)", session.channel.initiator_route());
+                moved = true;
+            }
+        }
+        if moved {
+            self.changed();
+        }
+    }
+
     /// The VPN as STATUS says it, and what iroh does about it (ADR 0027 rule 6): its relay connection and UDP sockets
     /// go around it on the physical interface where the platform says this app may bind it, until that failed twice
     /// since the planner's inputs changed. A VPN nothing here can go around is not bypassable.

@@ -25,6 +25,19 @@ impl SecureChannel {
         self.initiator_route
     }
 
+    /// An online session whose connection moved between the relay and a direct Internet path (iroh moves it by
+    /// itself, on both sides): its route follows, so the race and the planner weigh where its data goes now. Other
+    /// routes never change. Whether it changed.
+    pub fn follow_online_path(&mut self, direct: bool) -> bool {
+        let to = if direct { RouteMethod::Internet } else { RouteMethod::Relay };
+        let online = matches!(self.initiator_route, RouteMethod::Internet | RouteMethod::Relay);
+        let moved = online && self.initiator_route != to;
+        if moved {
+            self.initiator_route = to;
+        }
+        moved
+    }
+
     /// Ed25519 identity key from the peer's certificate; `None` for NN.
     pub fn remote_identity(&self) -> Option<&[u8; 32]> {
         self.remote_identity.as_ref()
