@@ -1128,7 +1128,12 @@ ID travel between Macs that are nearby and, once the helper reaches friends onli
 (`SZFriendsOnlineDriver.h`, Add by ID online: Noise NN carries REQUEST_BY_ID and RECEIVED, and no peer connection
 exists until the holder's IK callback, which presents the request's token; a request from a mention or a friend link
 admits only the key it carries, so that key's acceptance makes a friend at once, with no host attestation needed, while
-any other Add by ID's acceptance without one becomes a request the person accepts). Reset revokes the standing invite
+any other Add by ID's acceptance without one becomes a request the person accepts). A request from a computer other
+than its profile's first also carries that profile's chain (session field 33, CHAIN, when it fits the host's
+4,096-byte setup payload): every computer of a profile listens online under the profile's first key, so the holder,
+once the chain authorizes the computer that signed with the static key the request presents, files the person under the
+chain's root and calls that computer back there; without it the callback went to a key nobody listens under. Older
+helpers ignore the field. Reset revokes the standing invite
 and makes a new one; one-time invites (30 days, used once) exist in the store, with no intent yet.
 
 **The pages** (the host-pages area: `server/friends/src/pages/`, served by the Friends host at `/f` and `/d`). `/f`

@@ -9,6 +9,7 @@
 //! becomes a request the person accepts; one showing another key's attestation is refused. Our own answers show ours
 //! (`service/online_attestation.rs`). The key policy, which sees no attestation, gives the last slot to nobody.
 
+use szfriends_core::identity::chain::DeviceChain;
 use szfriends_core::identity::request_by_id;
 use szfriends_core::nearby::callbacks::{callback_day, callback_secret_for_day, PendingCallback};
 use szfriends_core::nearby::limits::{
@@ -16,7 +17,7 @@ use szfriends_core::nearby::limits::{
 };
 use szfriends_core::presentation::facts::event::{ADDED_THROUGH_OUR_LINK, ADDED_THROUGH_THEIR_LINK};
 use szfriends_core::store::requests::event;
-use szfriends_core::store::{unix_now, Person, Relation};
+use szfriends_core::store::{devices, unix_now, Person, Relation};
 use szfriends_core::wire::{tag, CloseReason, Frame, FrameType};
 
 use crate::service::State;
@@ -121,15 +122,26 @@ impl State {
         if self.nearby.by_id_senders.get(&key).is_some_and(|last| now - last < BY_ID_SENDER_INTERVAL_SECONDS) {
             return;
         }
-        let existing = self.store.person_with_identity_key(&key).ok().flatten();
+        // From a computer other than its profile's first: the person is the chain's root, as when a chain comes first
+        // nearby (inbound.rs), and the callback goes where every computer of theirs listens online.
+        let chain = frame.get(tag::CHAIN).and_then(|data| request_chain(data, &key, frame.get(tag::STATIC_KEY)));
+        let person_key = chain.as_ref().map_or(key, |c| *c.root_key());
+        let existing = match self.store.person_with_identity_key(&person_key).ok().flatten() {
+            None if chain.is_some() => self.store.person_with_identity_key(&key).ok().flatten(),
+            found => found,
+        };
         if existing.as_ref().is_some_and(|p| p.relation == Relation::Blocked) {
             return; // blocked senders are dropped after the same reply
         }
         self.nearby.by_id_senders.insert(key, now);
         let token = frame.get(tag::TOKEN).and_then(|t| <[u8; 16]>::try_from(t).ok());
         let callback = frame.get(tag::CALLBACK_SECRET).and_then(|s| <[u8; 32]>::try_from(s).ok());
+        // The person's static key: their first computer's, which the chain gives, or the one the request presents.
+        let static_key = match &chain {
+            Some(chain) => chain.device(&person_key).map(|d| d.static_key),
+            None => frame.get(tag::STATIC_KEY).and_then(|s| <[u8; 32]>::try_from(s).ok()),
+        };
         if let Some(friend) = existing.clone().filter(|p| p.relation == Relation::Friend) {
-            let static_key = frame.get(tag::STATIC_KEY).and_then(|s| <[u8; 32]>::try_from(s).ok());
             self.answer_friend_asking_by_id(friend, token, callback, static_key);
             return;
         }
@@ -148,8 +160,7 @@ impl State {
         let invited = !mutual && self.request_uses_live_invite(frame, h);
         let asked_before = existing.as_ref().is_some_and(|p| p.relation == Relation::IncomingRequest);
         let mut person = existing.unwrap_or_else(|| Person::new(Relation::IncomingRequest));
-        person.identity_key = Some(key);
-        let static_key = frame.get(tag::STATIC_KEY).and_then(|s| <[u8; 32]>::try_from(s).ok());
+        person.identity_key = Some(person_key);
         match person.static_key {
             Some(known) if Some(known) != static_key => {
                 // Another static key certified by the same identity: kept for review, never swapped in.
@@ -169,6 +180,9 @@ impl State {
         if let Err(error) = self.store.save_person(&person) {
             crate::log!("could not store a request by ID: {error}");
             return;
+        }
+        if let Some(chain) = &chain {
+            let _ = devices::merge_friend_chain(self.store.connection(), chain.encoded(), &person_key);
         }
         if mutual || invited {
             // We had asked them too, or invited them: two requests are two acceptances, and a link is our request.
@@ -271,4 +285,13 @@ impl State {
         session.meta.answer_attested = bound || attested;
         Some(conversation)
     }
+}
+
+/// The chain an Add by ID request carries, when it authorizes the computer that signed the request with the static key
+/// that request presents, and that computer is not the profile's first (its own key is the person then).
+fn request_chain(data: &[u8], device: &[u8; 32], presented: Option<&[u8]>) -> Option<DeviceChain> {
+    let chain = DeviceChain::decode(data, None).ok()?;
+    let named = chain.device(device)?;
+    let fits = chain.authorizes(device) && chain.root_key() != device && Some(&named.static_key[..]) == presented;
+    fits.then_some(chain)
 }

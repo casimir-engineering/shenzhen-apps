@@ -388,16 +388,31 @@ impl State {
         let Ok(identity) = Identity::from_secret_item(&self.identity.secret_item()) else { return };
         let (target, token) = (request.target_friends_id.clone(), *token);
         let invite = self.store.invite_token_for_id_request(&request.conversation_id);
+        let chain = self.chain_for_request_by_id();
         let frame = Box::new(move |h: &[u8]| {
             let mut frame = szfriends_identity::request_by_id::make_frame(&identity, &target, &token, &secret, h)?;
             // From a friend link: its invite, bound to this session (friend_links.rs).
             if let Some(proof) = invite.and_then(|invite| szfriends_core::crypto::invite::invite_proof(&invite, h)) {
                 frame = frame.with(szfriends_core::wire::tag::INVITE_PROOF, proof.to_vec());
             }
+            if let Some(chain) = chain {
+                frame = frame.with(szfriends_core::wire::tag::CHAIN, chain);
+            }
             frame.encode().ok()
         });
         let number = u64::from_be_bytes(token[..8].try_into().expect("8 bytes"));
         online.online.request_by_id(number, &request.target_friends_id, frame);
+    }
+
+    /// On a computer other than its profile's first, the chain an Add by ID request carries: every computer of a
+    /// profile listens online under the profile's first key, so the holder needs the chain to call this one back.
+    /// None on a first computer, or when the chain would not fit the host's setup payload beside the request.
+    fn chain_for_request_by_id(&self) -> Option<Vec<u8>> {
+        /// The host forwards setup payloads of up to 4,096 bytes; the request and the session's overhead take the rest.
+        const CHAIN_IN_REQUEST_MAX: usize = 3_200;
+        let me = self.identity.public_key();
+        let (root, chain) = membership(&self.store, &me)?;
+        chain.filter(|c| root != me && c.len() <= CHAIN_IN_REQUEST_MAX)
     }
 
     /// What the online thread reported.

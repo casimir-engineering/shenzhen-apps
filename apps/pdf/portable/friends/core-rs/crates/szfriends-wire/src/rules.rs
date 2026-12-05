@@ -77,6 +77,8 @@ const REQUEST_BY_ID: &[FieldRule] = &[
     rule(tag::STATIC_KEY, 32, 32, REQUIRED),
     rule(tag::SIGNATURE, 64, 64, REQUIRED),
     rule(tag::INVITE_PROOF, 32, 32, 0),
+    // From a computer other than its profile's first: its chain, so the holder calls back where it listens online.
+    rule(tag::CHAIN, 3, FRAME_CHAIN_MAX, 0),
 ];
 const CODE_COMMIT: &[FieldRule] = &[rule(tag::COMMITMENT, 32, 32, REQUIRED)];
 const CODE_NONCE: &[FieldRule] = &[rule(tag::NONCE, 32, 32, REQUIRED)];
