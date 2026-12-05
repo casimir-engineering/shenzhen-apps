@@ -73,17 +73,22 @@ impl State {
         self.lane_health_tick();
         let now = Instant::now();
         let retry = self.pulls.next_try().is_some_and(|at| at <= now);
-        if self.pulls.current.is_some() || retry || self.gates.pulls.due(self.idle_inputs(), PULLS_AGAIN, now) {
+        let parts = self.idle_parts();
+        self.idle.tick(parts, now);
+        let pulls = self.pulls.current.is_some() || retry || self.gates.pulls.due(self.idle_inputs(), PULLS_AGAIN, now);
+        if pulls {
             self.reconsider_pulls();
             self.gates.pulls.ran(self.idle_inputs(), now);
         }
         self.serving_tick();
         self.join_tick(unix_now());
         self.sync_tick(unix_now());
-        if self.gates.reach_online.due(self.idle_inputs(), REACH_ONLINE_AGAIN, now) {
+        let online = self.gates.reach_online.due(self.idle_inputs(), REACH_ONLINE_AGAIN, now);
+        if online {
             self.reach_online();
             self.gates.reach_online.ran(self.idle_inputs(), now);
         }
+        self.idle.ran(pulls, online);
         #[cfg(feature = "online")]
         self.sweep_links();
         #[cfg(feature = "online")]
@@ -103,7 +108,18 @@ impl State {
     fn idle_inputs(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.store.version().hash(&mut hasher);
+        self.idle_parts().hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// `idle_inputs`' parts, each hashed alone (`idle_report::INPUTS` names them).
+    fn idle_parts(&self) -> [u64; 5] {
+        use std::hash::{Hash, Hasher};
+        let one = |value: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            value(&mut hasher);
+            hasher.finish()
+        };
         let mut sessions: Vec<_> = self
             .sessions
             .map
@@ -115,11 +131,13 @@ impl State {
             })
             .collect();
         sessions.sort_unstable();
-        sessions.hash(&mut hasher);
-        self.online.as_ref().map(|o| o.is_available()).hash(&mut hasher);
-        self.nearby.merger.generation().hash(&mut hasher);
-        self.mobile_data_off().hash(&mut hasher);
-        hasher.finish()
+        [
+            one(&|h| self.store.version().hash(h)),
+            one(&|h| sessions.hash(h)),
+            one(&|h| self.online.as_ref().map(|o| o.is_available()).hash(h)),
+            one(&|h| self.nearby.merger.generation().hash(h)),
+            one(&|h| self.mobile_data_off().hash(h)),
+        ]
     }
 }
 

@@ -189,6 +189,7 @@ impl State {
         if self.clients.is_empty() {
             return;
         }
+        self.idle.views();
         let world = self.world();
         let all: Vec<(u64, String)> = self
             .clients

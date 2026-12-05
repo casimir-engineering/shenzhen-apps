@@ -33,6 +33,7 @@ mod devices;
 mod direct_wifi;
 mod facts;
 mod friend_links;
+mod idle_report;
 mod intents;
 mod lanes;
 mod link;
@@ -433,6 +434,8 @@ pub(crate) struct State {
     pub waiting_shown: Vec<String>,
     /// Periodic work that runs again only once its inputs changed (`timers.rs`).
     pub(crate) gates: timers::Gates,
+    /// What the periodic work did, logged once a minute (`idle_report.rs`).
+    pub(crate) idle: idle_report::IdleReport,
     /// Answered once the thread has closed the store (shutdown).
     stopped: Option<Sender<()>>,
 }

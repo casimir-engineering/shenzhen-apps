@@ -118,12 +118,15 @@ impl State {
             carrying_shown: Vec::new(),
             waiting_shown: Vec::new(),
             gates: Default::default(),
+            idle: Default::default(),
             stopped: None,
         }
     }
 
     /// Marks the views for an update after the current input.
+    #[track_caller]
     pub fn changed(&mut self) {
+        self.idle.dirty(std::panic::Location::caller());
         self.dirty = true;
     }
 
