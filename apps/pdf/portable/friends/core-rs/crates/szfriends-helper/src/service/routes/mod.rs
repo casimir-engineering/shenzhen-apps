@@ -40,6 +40,9 @@ pub(crate) struct Track {
     trying: bool,
     /// The relay carried the pair when this try started: an Internet try then is a try to go direct.
     relayed_at_start: bool,
+    /// The try really ran: the online driver or the nearby service said so. A try asked for that nothing took up (this
+    /// side answers the online attempt and the other side tries; a dial already under way) ends with its pending time.
+    ran: bool,
     ended_ms: Option<i64>,
     failures: u32,
     /// The inputs' fingerprint when the last try ended: another one now means they changed.
@@ -351,6 +354,13 @@ impl State {
             pair.next_eval = next;
         }
         self.act_on_plan(key, &context, &plan, work, now);
+        // A try asked for now that nothing takes up ends when its pending time does, not at the next beat (10 s idle).
+        if let Some(pair) = self.routes.pairs.get_mut(key) {
+            let pending = pair.tracks.values().filter(|t| !t.ran).filter_map(|t| t.pending_until).min();
+            if let Some(until) = pending.filter(|until| *until < pair.next_eval) {
+                pair.next_eval = until.max(now + Duration::from_millis(100));
+            }
+        }
         self.say_plan(key, &plan);
         if let Some(pair) = self.routes.pairs.get_mut(key) {
             pair.plan = Some(plan);

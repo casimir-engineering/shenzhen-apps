@@ -215,6 +215,7 @@ impl State {
             if trying && !track.trying {
                 track.relayed_at_start = input.live.route == Some(RouteMethod::Relay);
             }
+            track.ran |= real;
             if track.trying && !trying {
                 track.ended_ms = Some(now_ms);
                 // Worked when the route carries now: the session's, or a lane's or member's of its group.
@@ -225,8 +226,10 @@ impl State {
                 // when the try started and still does (one not reached at all may be off; one on the LAN may not do
                 // the Internet route at all; a try that ended as the relay connected gave the direct path no time),
                 // and no other device's direct path works around the VPN right now.
+                // A try nothing took up (this side answers and the other side tries) says nothing about the path.
                 let relayed = track.relayed_at_start && input.live.route == Some(RouteMethod::Relay);
-                if route == RouteMethod::Internet && (!failed || (relayed && !direct_now)) {
+                let ran = std::mem::take(&mut track.ran);
+                if route == RouteMethod::Internet && (!failed || (ran && relayed && !direct_now)) {
                     crate::nearby::around::note_around_try(!failed);
                 }
                 if route == RouteMethod::Bluetooth {

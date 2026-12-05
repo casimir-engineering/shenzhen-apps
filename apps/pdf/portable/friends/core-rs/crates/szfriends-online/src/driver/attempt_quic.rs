@@ -48,7 +48,13 @@ pub(super) struct QuicState {
     /// A data channel of this kind (direct, relay) failed while the connection was pending: the order hears of it
     /// only if the connection fails too.
     deferred: [bool; 2],
+    /// When this side last said where it is now (an update): one from the friend is answered with ours unless ours
+    /// went this recently, so two updates never bounce.
+    update_sent_at: Option<f64>,
 }
+
+/// An update from the friend is answered with ours only when ours is older than this.
+const UPDATE_ANSWER_AFTER: f64 = 2.0;
 
 struct IrohConnection {
     id: u64,
@@ -252,7 +258,7 @@ impl Attempt {
         let relay = item.text(tag::RELAY).map(str::to_owned);
         let peer = PeerAddr { id, direct, relay };
         if flags & quic_flags::UPDATE != 0 {
-            return self.quic_update(peer);
+            return self.quic_update(ctx, peer);
         }
         if self.quic.connection.as_ref().is_some_and(|c| c.carries.is_some()) {
             return;
@@ -287,12 +293,60 @@ impl Attempt {
     }
 
     /// The friend moved: a dial toward where it is now opens the way there, and iroh's paths learn the addresses.
-    fn quic_update(&mut self, peer: PeerAddr) {
+    /// While the relay carries, where the friend is now is kept for the next direct try, and this side answers with
+    /// where it is (unless it just said), so both punch toward the other's current addresses.
+    fn quic_update(&mut self, ctx: &mut Ctx<'_>, peer: PeerAddr) {
         if !self.quic_carries() {
             return;
         }
         szfriends_iroh::punch(&peer, PUNCH_WITHIN);
-        log_line(&format!("online: attempt {} punches toward its friend's new addresses", self.id));
+        let known = self.quic.connection.as_ref().and_then(|c| c.remote.as_ref()).map(|r| &r.direct);
+        if known != Some(&peer.direct) {
+            log_line(&format!(
+                "online: attempt {} punches toward its friend's new addresses ({})",
+                self.id,
+                peer.direct.len()
+            ));
+        }
+        let on_relay = self.quic_carries_on_relay();
+        if let Some(connection) = self.quic.connection.as_mut() {
+            if !peer.direct.is_empty() || connection.remote.is_none() {
+                connection.remote = Some(peer);
+            }
+        }
+        let answered_lately = self.quic.update_sent_at.is_some_and(|at| ctx.context.now() - at < UPDATE_ANSWER_AFTER);
+        if on_relay && !answered_lately {
+            self.quic_send_update(ctx);
+        }
+    }
+
+    fn quic_carries_on_relay(&self) -> bool {
+        self.quic.connection.as_ref().and_then(|c| c.carries).is_some_and(|(kind, _)| kind == Kind::Relay)
+    }
+
+    /// A direct try while iroh carries on the relay (the order's retry, the route planner's try): where this side is
+    /// now goes to the friend, who punches toward it and answers with where it is; a dial toward where the friend was
+    /// last opens the way from here. False when iroh does not carry on the relay.
+    pub(super) fn quic_try_direct(&mut self, ctx: &mut Ctx<'_>) -> bool {
+        if !self.quic_carries_on_relay() {
+            return false;
+        }
+        if let Some(remote) = self.quic.connection.as_ref().and_then(|c| c.remote.clone()) {
+            if !remote.direct.is_empty() {
+                szfriends_iroh::punch(&remote, PUNCH_WITHIN);
+            }
+        }
+        self.quic_send_update(ctx);
+        true
+    }
+
+    fn quic_send_update(&mut self, ctx: &mut Ctx<'_>) {
+        let Some(id) = szfriends_iroh::local_id() else { return };
+        let endpoints = self.quic_local_addresses(ctx);
+        let relay = szfriends_iroh::relay();
+        let flags = quic_flags::UPDATE | if ctx.context.quic.phone { quic_flags::PHONE } else { 0 };
+        self.quic.update_sent_at = Some(ctx.context.now());
+        self.send_items(vec![Item::iroh(&id, &endpoints, relay.as_deref(), flags)]);
     }
 
     /// Dial or serve, once both sides know where the other is.
@@ -521,10 +575,6 @@ impl Attempt {
             return;
         }
         szfriends_iroh::network_changed();
-        let Some(id) = szfriends_iroh::local_id() else { return };
-        let endpoints = self.quic_local_addresses(ctx);
-        let relay = szfriends_iroh::relay();
-        let flags = quic_flags::UPDATE | if ctx.context.quic.phone { quic_flags::PHONE } else { 0 };
-        self.send_items(vec![Item::iroh(&id, &endpoints, relay.as_deref(), flags)]);
+        self.quic_send_update(ctx);
     }
 }

@@ -51,9 +51,12 @@ direct once more first and opens the relay only when that try fails.
 **2. Started on the relay: every new route at once.** While the relay carries a session, direct routes keep being
 tried, each at most a second apart:
 
-- online: a new direct connection a second (±20 %) after each try ends, never backing off
-  (`RELAYED_RETRY_GAP`, `SZFriendsOnlineRelayedRetryGap`); a try is its signalling and plain checks (at most 5 s
-  once both descriptions are in);
+- online: a new direct connection a second (±20 %) after each try ends, doubling with each try in a row that failed
+  up to 30 s, and back to a second after a network change or once direct carried (`RELAYED_RETRY_GAP`,
+  `RELAYED_RETRY_MOST`; 2026-12-05: a direct path that never works is not tried every few seconds for hours); a retry
+  is its signalling (at most 4 s) and plain checks (at most 3 s once both descriptions are in). While iroh carries on
+  its relay, a try sends where this side is now and dials toward where the friend last was; the friend dials back and
+  answers with where it is;
 - nearby: once a second the person's dial backoffs end, Bluetooth scans afresh and every candidate is looked at again
   (`RELAY_PROBE_SECONDS`, `SZFriendsRelayProbeInterval`); the network's browse reports a device that joins at once;
 - lanes: Bluetooth and direct Wi-Fi are asked for every second (`REQUEST_WHILE_RELAYED`), and dialed again a second

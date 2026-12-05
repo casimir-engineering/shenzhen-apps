@@ -29,10 +29,18 @@ pub const HARD_NAT_BUDGET: f64 = 12.0;
 /// the peer-to-peer route by itself. The Mac helper's FRIENDS_TEST_BUILD_FLAGS does the same.
 pub const TEST_INTERNET_ONLY: bool = option_env!("SZFRIENDS_TEST_INTERNET_ONLY").is_some();
 pub const RETRY_JITTER: f64 = 0.2;
-pub const RETRY_SIGNALLING_LIMIT: f64 = 10.0;
+/// A retry beside a carrying route (the relay, or a nearby route in Standby): how long its signalling may take, then
+/// how long its plain checks run. Short: the first attempt already gathered and measured, so a retry that cannot
+/// connect within these fails fast and the next starts after the planner's gap (1 s, longer only after repeated
+/// failures). A retry that finds a newly mapping side still gets the hard-NAT budget.
+pub const RETRY_SIGNALLING_LIMIT: f64 = 4.0;
+pub const RETRY_CHECKS_BUDGET: f64 = 3.0;
 /// While the relay carries the stream, the next direct try starts this long (±20%) after the last one ended: the relay
-/// is the last resort, so a direct path that becomes possible takes over within about one try (ADR 0020).
+/// is the last resort, so a direct path that becomes possible takes over within about one try (ADR 0020). Each try in a
+/// row that failed doubles it, up to RELAYED_RETRY_MOST: a direct path that never works is not tried every few
+/// seconds for as long as the relay carries. Going direct or another network starts again at the shortest.
 pub const RELAYED_RETRY_GAP: f64 = 1.0;
+pub const RELAYED_RETRY_MOST: f64 = 30.0;
 
 fn better(a: RouteMethod, b: RouteMethod) -> bool {
     rank(a as u8) < rank(b as u8)
@@ -133,6 +141,8 @@ pub struct Order {
     retry_hard_nat_due: bool,
     retry_deadline: f64,
     retry_at: f64,
+    /// Direct tries in a row that failed while the relay carried (the gap to the next one doubles with each).
+    relayed_failed: u32,
     /// The route carrying the session outside this attempt went while in Standby: direct is tried once more, and only
     /// when that try fails does the relay open (ADR 0020: the relay only once every other route failed).
     relay_after_retry: bool,
@@ -158,6 +168,7 @@ impl Order {
             retry_hard_nat_due: false,
             retry_deadline: f64::INFINITY,
             retry_at: f64::INFINITY,
+            relayed_failed: 0,
             relay_after_retry: false,
             first_descriptions_at: None,
             log: LogEntry {
@@ -408,6 +419,7 @@ impl Order {
         if self.ended() || self.phase == Phase::Direct {
             return 0;
         }
+        self.relayed_failed = 0;
         if self.role != Role::Offerer {
             return action::SIGNAL_NETWORK_CHANGE;
         }

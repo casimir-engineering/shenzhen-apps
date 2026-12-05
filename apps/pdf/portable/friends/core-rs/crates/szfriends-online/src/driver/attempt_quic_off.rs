@@ -21,6 +21,10 @@ impl Attempt {
 
     pub(super) fn quic_open_direct(&mut self, _ctx: &mut Ctx<'_>) {}
 
+    pub(super) fn quic_try_direct(&mut self, _ctx: &mut Ctx<'_>) -> bool {
+        false
+    }
+
     pub(super) fn quic_close(&mut self, _kind: Kind) {}
 
     pub(super) fn quic_close_all(&mut self) {}

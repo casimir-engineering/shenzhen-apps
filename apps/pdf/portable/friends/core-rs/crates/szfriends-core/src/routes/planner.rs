@@ -30,16 +30,21 @@ impl Work {
         }
     }
 
-    /// How long after a route's last try ended it is tried again; `None` when only a change of its inputs starts one.
-    pub fn retry_gap_ms(self, route: RouteMethod) -> Option<i64> {
-        let direct_wifi = route == RouteMethod::PeerToPeerWifi;
-        match self {
-            Self::Moving if direct_wifi => Some(30_000),
-            Self::Moving => Some(1000),
-            Self::Open if direct_wifi => Some(30_000),
-            Self::Open => Some(5000),
-            Self::Idle => None,
+    /// How long after a route's last try ended it is tried again, after `failures` tries in a row that failed: 1 s
+    /// after one, doubling with each further failure up to the work's most (moving 1 s, open 5 s, idle 60 s); direct
+    /// Wi-Fi 30 s whatever the work. An upgrade starts as soon as its inputs say it can work, and only a route that
+    /// keeps failing is tried less often.
+    pub fn retry_gap_ms(self, route: RouteMethod, failures: u32) -> i64 {
+        if route == RouteMethod::PeerToPeerWifi {
+            return 30_000;
         }
+        let most = match self {
+            Self::Moving => 1000,
+            Self::Open => 5000,
+            Self::Idle => 60_000,
+        };
+        let doublings = failures.saturating_sub(1).min(16);
+        (1000_i64 << doublings).min(most)
     }
 }
 
@@ -280,6 +285,8 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
     let live_route = input.live.route.filter(|r| *r != RouteMethod::None);
     let carries = |route: RouteMethod| live_route == Some(route) || input.live.lanes.iter().any(|(r, _)| *r == route);
     let mut try_now = Vec::new();
+    // When the next of the routes not tried now falls due: the plan is evaluated again then.
+    let mut retry_at: Option<i64> = None;
     for &route in feasible.iter().filter(|r| **r != RouteMethod::Relay) {
         if carries(route) || (route == RouteMethod::Bluetooth && live_route.is_some()) {
             continue;
@@ -287,14 +294,17 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
         let due = match input.tries_of(route) {
             None => true,
             Some(t) if t.trying => false,
-            Some(t) => {
-                t.changed
-                    || match (input.work.retry_gap_ms(route), t.ended_ms) {
-                        (Some(gap), Some(ended)) => input.now_ms - ended >= gap,
-                        (Some(_), None) => true,
-                        (None, _) => false,
+            Some(t) => match t.ended_ms {
+                _ if t.changed => true,
+                Some(ended) => {
+                    let at = ended + input.work.retry_gap_ms(route, t.failures);
+                    if at > input.now_ms {
+                        retry_at = Some(retry_at.map_or(at, |r: i64| r.min(at)));
                     }
-            }
+                    at <= input.now_ms
+                }
+                None => true,
+            },
         };
         if due {
             try_now.push(route);
@@ -377,8 +387,9 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
         RouteVpn { ours, theirs }
     });
 
+    let period = input.work.period_ms();
     Plan {
-        next_eval_ms: input.work.period_ms(),
+        next_eval_ms: retry_at.map_or(period, |at| (at - input.now_ms).clamp(100, period)),
         same_network: same,
         blocked,
         try_now,

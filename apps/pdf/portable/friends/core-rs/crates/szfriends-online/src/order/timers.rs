@@ -2,8 +2,8 @@
 
 use szfriends_wire::route::{rank, RouteMethod};
 
-use super::{action, hard_nat_worth_trying, EndReason, Order, Phase, HARD_NAT_BUDGET, PLAIN_CHECKS_BUDGET};
-use super::{RELAYED_RETRY_GAP, RETRY_JITTER, RETRY_SIGNALLING_LIMIT};
+use super::{action, hard_nat_worth_trying, EndReason, Order, Phase, HARD_NAT_BUDGET};
+use super::{RELAYED_RETRY_GAP, RELAYED_RETRY_MOST, RETRY_CHECKS_BUDGET, RETRY_JITTER, RETRY_SIGNALLING_LIMIT};
 use crate::transport::{Kind, Role, Technique};
 
 impl Order {
@@ -92,6 +92,7 @@ impl Order {
         }
         self.carrier = Some(kind);
         self.relay_after_retry = false;
+        self.relayed_failed = 0;
         self.phase = Phase::Direct;
         self.phase_deadline = f64::INFINITY;
         self.retry_at = f64::INFINITY;
@@ -126,23 +127,26 @@ impl Order {
             return actions | self.budget_spent(now, random);
         }
         if self.phase == Phase::Relayed {
+            self.relayed_failed = self.relayed_failed.saturating_add(1);
             self.schedule_relayed_retry(now, random);
         }
         actions
     }
 
-    /// The relay carries the stream: the next direct try a short gap after the last (ADR 0020).
+    /// The relay carries the stream: the next direct try a short gap after the last (ADR 0020), longer after tries in a
+    /// row that failed.
     pub(super) fn schedule_relayed_retry(&mut self, now: f64, random: f64) {
         if self.role != Role::Offerer {
             self.retry_at = f64::INFINITY;
             return;
         }
         let r = random.clamp(0.0, 1.0);
-        self.retry_at = now + RELAYED_RETRY_GAP * (1.0 + RETRY_JITTER * (2.0 * r - 1.0));
+        let gap = (RELAYED_RETRY_GAP * f64::from(1u32 << self.relayed_failed.saturating_sub(1).min(5))).min(RELAYED_RETRY_MOST);
+        self.retry_at = now + gap * (1.0 + RETRY_JITTER * (2.0 * r - 1.0));
     }
 
     pub(super) fn retry_descriptions_applied(&mut self, now: f64) {
-        self.retry_deadline = now + PLAIN_CHECKS_BUDGET;
+        self.retry_deadline = now + RETRY_CHECKS_BUDGET;
         let pair = (self.local_nat, self.remote_nat);
         let changed = Some(pair) != self.hard_nat_pair;
         self.retry_hard_nat_due =

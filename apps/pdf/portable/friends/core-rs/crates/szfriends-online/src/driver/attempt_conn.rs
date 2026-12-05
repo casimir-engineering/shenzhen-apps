@@ -288,10 +288,15 @@ impl Attempt {
             self.close_slot(self.relay);
             self.quic_close(Kind::Relay);
         }
-        // While iroh carries, it moves between paths itself: the order's data channels would add nothing.
-        if !self.ended && actions & action::OPEN_DIRECT != 0 && !self.quic_carries() {
-            self.open_for_order(ctx, Kind::Direct);
-            self.quic_open_direct(ctx);
+        // While iroh carries, it moves between paths itself: the order's data channels would add nothing. On the relay,
+        // a try tells the friend where this side is now and punches toward where it was (quic_try_direct).
+        if !self.ended && actions & action::OPEN_DIRECT != 0 {
+            if !self.quic_carries() {
+                self.open_for_order(ctx, Kind::Direct);
+                self.quic_open_direct(ctx);
+            } else {
+                self.quic_try_direct(ctx);
+            }
         }
         if !self.ended && actions & action::OPEN_RELAY != 0 && !self.quic_carries() {
             self.relay_since = ctx.context.now();
@@ -423,6 +428,10 @@ impl Attempt {
             return;
         }
         let actions = self.order.try_direct_now(ctx.context.now());
+        // The answerer's order tries nothing itself; on iroh's relay it can still say where it is now.
+        if actions == 0 && self.role == Role::Answerer {
+            self.quic_try_direct(ctx);
+        }
         self.perform(ctx, actions);
         self.flush(ctx);
     }

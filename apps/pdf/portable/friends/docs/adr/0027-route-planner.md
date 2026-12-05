@@ -145,9 +145,11 @@ failures since the inputs last changed), whether the Friends host is reachable, 
    or as the relay's standby rule says. The old "same Wi-Fi stays put" rule went with the replacement it guarded.
 3. **Open every route.** Every feasible route that carries nothing yet (neither the session's nor a lane's or
    member's) is tried when it is not being tried and either its inputs changed since its last try (a new STATUS,
-   sighting or network) or its retry gap passed since the last try ended. Retry gaps while there is work: 1 s for
-   LAN, Internet and Bluetooth, 30 s for direct Wi-Fi (it moves the radio); in a conversation that is only open, 5 s;
-   idle, none (only input changes start tries). The per-person and per-endpoint dial backoffs, the online Standby
+   sighting or network) or its retry gap passed since the last try ended. Retry gaps: 30 s for direct Wi-Fi (it moves
+   the radio); for LAN, Internet and Bluetooth 1 s after one failed try, doubling with each further failure up to 1 s
+   while work moves, 5 s in a conversation that is only open, 60 s idle (2026-12-05: idle had none, so an own device
+   that came up on the relay waited for the next input change or beat before its upgrade; the target is direct within
+   about 2 s of the relay). The plan is evaluated again when the next retry falls due. The per-person and per-endpoint dial backoffs, the online Standby
    retries and the online driver's backoff end for a route the plan tries. Beside a live session a nearby route opens
    as a lane of its group, and a session of its own that comes up beside it (the Internet's, a crossed dial) joins the
    group as a member (ADR 0018 § 6, capability bit 11); the scheduler stripes blocks over all of them by rate.

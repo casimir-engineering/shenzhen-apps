@@ -38,7 +38,7 @@ fn a_better_route_supersedes_and_another_route_keeps_the_relay_closed() {
 /// ADR 0020: while the relay carries the stream, direct is tried again a short gap after each try ends, forever, never
 /// backing off; a direct path that becomes possible is found within one try and the relay closes at once.
 #[test]
-fn while_relayed_direct_is_retried_every_second() {
+fn while_relayed_direct_keeps_being_retried() {
     let mut order = Order::new(Role::Offerer, Purpose::Friend);
     order.descriptions_applied(NatClass::PerDestination, NatClass::PerDestination, 0.0);
     assert_eq!(order.fire_due_timers(5.0, R), action::OPEN_RELAY);
@@ -48,11 +48,11 @@ fn while_relayed_direct_is_retried_every_second() {
     let mut now = 5.5;
     for jitter in [0.0, 1.0, 0.5, 0.0, 1.0].iter().cycle().take(200) {
         let due = order.next_deadline();
-        assert!(due - now <= RELAYED_RETRY_GAP * (1.0 + RETRY_JITTER) + 1e-9, "the next try {} s away", due - now);
+        assert!(due - now <= RELAYED_RETRY_MOST * (1.0 + RETRY_JITTER) + 1e-9, "the next try {} s away", due - now);
         assert_ne!(order.fire_due_timers(due, *jitter) & action::OPEN_DIRECT, 0);
         // The try finds nothing: its descriptions, then its plain checks, then it ends.
         order.descriptions_applied(NatClass::PerDestination, NatClass::PerDestination, due + 0.2);
-        now = due + 0.2 + PLAIN_CHECKS_BUDGET;
+        now = due + 0.2 + RETRY_CHECKS_BUDGET;
         assert_eq!(order.fire_due_timers(now, *jitter), action::CLOSE_DIRECT);
         assert_eq!(order.phase(), Phase::Relayed);
     }
