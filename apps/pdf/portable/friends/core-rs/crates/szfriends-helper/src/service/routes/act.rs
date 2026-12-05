@@ -63,16 +63,32 @@ pub(super) fn pair_name(key: &str) -> String {
     }
 }
 
+/// How long the path stays through this side's VPN after going around failed, before a plan may try around again.
+const AROUND_AGAIN_AFTER: Duration = Duration::from_secs(600);
+
 impl State {
     pub(super) fn act_on_plan(&mut self, key: &str, context: &Context, plan: &Plan, work: Work, now: Instant) {
-        // Rule 6: around again once the inputs changed since going around failed twice.
-        if plan.path == Some(Path::Around) && crate::nearby::around::around_failures() >= 2 {
-            crate::nearby::around::forget_around_failures(false);
+        // Rule 6: around again a while after going around failed, while a plan still asks for it (another network
+        // forgets the failures at once: local.rs). Not at the next plan that says around: that undid the path that
+        // worked for one device as soon as another device's plan was made.
+        let failed = crate::nearby::around::around_failures() >= crate::nearby::around::around_failures_max();
+        if !failed {
+            self.routes.around_failed_at = None;
+        } else if plan.path == Some(Path::Around) {
+            let at = *self.routes.around_failed_at.get_or_insert(now);
+            if now.duration_since(at) >= AROUND_AGAIN_AFTER {
+                self.routes.around_failed_at = None;
+                crate::nearby::around::forget_around_failures(false);
+            }
         }
+        let relayed = plan.carried == [RouteMethod::Relay];
         for &route in &plan.try_now {
             if let Some(pair) = self.routes.pairs.get_mut(key) {
                 let track = pair.tracks.entry(route as u8).or_default();
                 track.pending_until = Some(now + PENDING);
+                if !track.trying {
+                    track.relayed_at_start = relayed;
+                }
                 track.trying = true;
             }
             match route {

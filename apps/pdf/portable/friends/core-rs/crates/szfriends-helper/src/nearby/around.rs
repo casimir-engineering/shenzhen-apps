@@ -26,6 +26,9 @@ pub fn go_around(index: Option<u32>) -> bool {
             0
         };
         if bound != before {
+            // The sockets go out another way now: iroh looks for its direct paths again at once, not on its next
+            // report.
+            szfriends_iroh::network_changed();
             match bound {
                 Some(i) => crate::log!("iroh: direct paths and the relay go around this device's VPN on interface {i} ({set} UDP socket(s) bound)"),
                 None => crate::log!("iroh: direct paths go through this device's VPN ({set} UDP socket(s) unbound)"),
@@ -64,6 +67,14 @@ pub fn around_failures() -> u32 {
     return szfriends_iroh::around_failures();
     #[cfg(not(feature = "quic"))]
     0
+}
+
+/// Direct tries failed around after which the path goes through the VPN.
+pub fn around_failures_max() -> u32 {
+    #[cfg(feature = "quic")]
+    return szfriends_iroh::AROUND_FAILURES_MAX;
+    #[cfg(not(feature = "quic"))]
+    1
 }
 
 /// Around is tried afresh (the plan says around again; on another network, for the relay too).

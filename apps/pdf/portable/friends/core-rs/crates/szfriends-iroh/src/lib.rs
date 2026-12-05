@@ -33,7 +33,10 @@ use std::time::Duration;
 use iroh::endpoint::{presets, BindOpts, ConnectOptions, Connection};
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr};
 
-pub use around::{failures as around_failures, forget_failures as forget_around_failures, going_around};
+pub use around::{
+    failures as around_failures, forget_failures as forget_around_failures, going_around,
+    DIRECT_FAILURES_MAX as AROUND_FAILURES_MAX,
+};
 pub use around::{note_try as note_around_try, relay_around, relay_news, CAN_GO_AROUND};
 pub use config::{IDLE_TIMEOUT, KEEP_ALIVE};
 pub use congestion::Near;

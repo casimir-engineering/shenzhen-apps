@@ -38,6 +38,8 @@ const LAN_LEFT_FOR: Duration = Duration::from_secs(300);
 pub(crate) struct Track {
     pending_until: Option<Instant>,
     trying: bool,
+    /// The relay carried the pair when this try started: an Internet try then is a try to go direct.
+    relayed_at_start: bool,
     ended_ms: Option<i64>,
     failures: u32,
     /// The inputs' fingerprint when the last try ended: another one now means they changed.
@@ -96,6 +98,8 @@ pub(crate) struct Sent {
 #[derive(Debug)]
 pub(crate) struct RoutesArea {
     epoch: Instant,
+    /// When a plan first asked to go around again after going around failed (`act.rs`, rule 6).
+    pub(crate) around_failed_at: Option<Instant>,
     pub(crate) pairs: HashMap<String, Pair>,
     /// This device's status as last gathered, without the per-session hashes.
     pub(crate) local: Status,
@@ -137,6 +141,7 @@ impl Default for RoutesArea {
     fn default() -> Self {
         Self {
             epoch: Instant::now(),
+            around_failed_at: None,
             pairs: HashMap::new(),
             local: Status::default(),
             network: NetworkFacts::default(),

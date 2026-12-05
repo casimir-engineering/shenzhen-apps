@@ -27,8 +27,10 @@ static INTERFACE: AtomicU32 = AtomicU32::new(0);
 static FAILURES: AtomicU32 = AtomicU32::new(0);
 /// Relay connections around that failed since one last worked or the failures were forgotten.
 static RELAY_FAILURES: AtomicU32 = AtomicU32::new(0);
-/// Failures around after which the path goes through the VPN (ADR 0027 rule 6).
+/// Failures around after which the path goes through the VPN (ADR 0027 rule 6): relay connections after two; direct
+/// paths after one, since only a try on a session the relay already carries counts (the helper's `update_tracks`).
 const FAILURES_MAX: u32 = 2;
+pub const DIRECT_FAILURES_MAX: u32 = 1;
 /// How the relay connection was opened last: 0 not yet, 1 around the VPN, 2 through it.
 static RELAY_PATH: AtomicU8 = AtomicU8::new(0);
 /// The same, as the helper's log last heard it.
@@ -77,7 +79,7 @@ fn interface() -> Option<NonZeroU32> {
 /// The interface the UDP sockets are bound to now: the physical one while going around, none once direct tries
 /// around failed twice.
 pub fn index() -> Option<NonZeroU32> {
-    interface().filter(|_| failures() < FAILURES_MAX)
+    interface().filter(|_| failures() < DIRECT_FAILURES_MAX)
 }
 
 /// The interface a relay connection opens on now: the same, judged on relay connections' own failures.

@@ -212,17 +212,20 @@ impl State {
         for (route, real) in running {
             let track = pair.tracks.entry(route as u8).or_default();
             let trying = real || track.pending_until.is_some_and(|until| until > now);
+            if trying && !track.trying {
+                track.relayed_at_start = input.live.route == Some(RouteMethod::Relay);
+            }
             if track.trying && !trying {
                 track.ended_ms = Some(now_ms);
                 // Worked when the route carries now: the session's, or a lane's or member's of its group.
                 let failed = input.live.route != Some(route) && !input.live.lanes.iter().any(|(r, _)| *r == route);
                 track.failures = if failed { track.failures + 1 } else { 0 };
                 // Rule 6: a direct Internet try kept around this side's VPN that did not connect, or did. A failure
-                // counts against going around only when the direct path is what failed: the relay reaches the device
-                // (one not reached at all may be off; one on the LAN may not do the Internet route at all), and no
-                // other device's direct path works around the VPN right now. Otherwise one friend unbinds the path
-                // another device uses.
-                let relayed = input.live.route == Some(RouteMethod::Relay);
+                // counts against going around only when the direct path is what failed: the relay carried the device
+                // when the try started and still does (one not reached at all may be off; one on the LAN may not do
+                // the Internet route at all; a try that ended as the relay connected gave the direct path no time),
+                // and no other device's direct path works around the VPN right now.
+                let relayed = track.relayed_at_start && input.live.route == Some(RouteMethod::Relay);
                 if route == RouteMethod::Internet && (!failed || (relayed && !direct_now)) {
                     crate::nearby::around::note_around_try(!failed);
                 }
