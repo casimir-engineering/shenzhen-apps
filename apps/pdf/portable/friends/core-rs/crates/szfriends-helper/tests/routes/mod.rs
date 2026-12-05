@@ -96,15 +96,14 @@ pub fn bluetooth_takes_over_from_the_relay<P: RoutePair>(label: &str) {
     pair.carry_over(BLUETOOTH);
 }
 
-/// Online direct first; Bluetooth in range changes nothing, since it ranks after a direct connection.
+/// Online direct first; Bluetooth in range never takes it over (with a friend it opens beside it: every route at
+/// once).
 pub fn a_direct_connection_keeps_them_when_bluetooth_comes<P: RoutePair>(label: &str) {
     let mut pair = P::start(&format!("{label}-bt-direct"), ENV_TEST_BLUETOOTH, false);
     pair.carry_over(DIRECT);
     let _joined = pair.join();
     std::thread::sleep(Duration::from_secs(4));
     pair.carry_over(DIRECT);
-    let shown = pair.shown();
-    assert!(!shown.contains(BLUETOOTH), "Bluetooth took over: {shown}");
 }
 
 /// The owner's order, every scenario, for one kind of pair.

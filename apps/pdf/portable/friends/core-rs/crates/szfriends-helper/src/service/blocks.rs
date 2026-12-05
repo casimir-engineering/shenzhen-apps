@@ -121,6 +121,11 @@ impl State {
 
     /// A new fast session: an unfinished download by blocks asks for what is missing. `false` when it goes by CHUNK.
     pub(crate) fn resume_blocks(&mut self, id: u64, record: &TransferRecord) -> bool {
+        self.resume_blocks_via(id, id, record)
+    }
+
+    /// The same for session `id`'s download, its WANT written on `via`, a live link of its group.
+    pub(crate) fn resume_blocks_via(&mut self, id: u64, via: u64, record: &TransferRecord) -> bool {
         if !self.fast_session(id) {
             if self.store.offered_tree(&record.transfer_id).is_some() {
                 self.store.drop_blocks(&record.transfer_id);
@@ -146,7 +151,7 @@ impl State {
             session.block_receivers.insert(record.transfer_id.clone());
         }
         for frame in frames::want_with_pieces(&wire, &missing, &pieces) {
-            self.send_on(id, &frame);
+            self.send_on(via, &frame);
         }
         if missing.is_empty() && pieces.is_empty() {
             // Every block arrived before the last session ended: the check and the ACK are all that is left.

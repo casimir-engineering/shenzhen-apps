@@ -4,8 +4,17 @@
 //! `transfer::scheduler`) hears the group's lanes, the WANTs, HAVEs, writes and bytes heard, gives each block to a
 //! lane and asks for lanes, which this side dials on the friend's routes; the other side admits a lane whose token names a free index of the group, or closes it with CLOSE
 //! `LaneRefused`. Lanes never race, never carry a conversation of their own and never count against the person's
-//! backoff: every frame on a lane is handled as if it came on the group's first session, and the first session's end
-//! ends its lanes. `blocks.rs` spreads whole blocks over the group's live lanes.
+//! backoff: every frame on a lane is handled as if it came on the group's first session. `blocks.rs` spreads whole
+//! blocks over the group's live lanes.
+//!
+//! Every route at once (the owner's rule, capability bit 11 on both sides): a session of its own with the same device
+//! that comes up beside the first (a crossed dial, the Internet's beside a nearby one, a phone's Bluetooth dial) joins
+//! the group as a member instead of racing it (`join_group`): it carries no conversation of its own, its frames are the
+//! first session's, and the scheduler stripes blocks over it like any lane. Nothing is closed because another route is
+//! faster. When the first session ends (its link dead, its network gone), the group goes on: the live lane or member
+//! with the lowest index carries the conversation, the files moving by blocks, the ACKs awaited and what was queued
+//! (`promote_lane`); the dead session's blocks go back to the others at once, and nothing starts again. Both sides
+//! pick the same one: a token lane's index is its token's, a member's is 16 + its route's rank (`LaneGroup::join`).
 //!
 //! Lanes the scheduler asks for open one per route the friend's device is seen on, never the relay (the scheduler's
 //! rules: every live route carries at once, each by its rate, so Bluetooth is asked for beside any lane while a file
@@ -42,7 +51,7 @@ pub(crate) fn redial_seconds(route: RouteMethod) -> f64 {
 /// A first session that heard nothing this long while a file moves is on its way out (ADR 0027 rule 5): a fast route
 /// hears parts, HAVEs or a PING every second, so half a second of silence is a route gone, or going. No lane is dialed
 /// beside it (the peer may have ended it already and would refuse the lane's token), and a session the peer dials
-/// meanwhile wins the race against it (`nearby/links.rs`): the peer dials only with no session, or for a better route.
+/// meanwhile joins its group (or, with a peer that races, wins the race against it: `nearby/links.rs`).
 pub(crate) const QUIET: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// One group's scheduler (or the first session's alone), and the transfers it knows by key.
@@ -184,7 +193,7 @@ impl State {
         self.sessions.groups.by_head.insert(id, group);
     }
 
-    /// The first session ended or lost the race: its lanes close with it.
+    /// The first session ended with no live lane or member left, or lost the race (a peer that races): its lanes close.
     pub(crate) fn end_group(&mut self, head: u64) {
         self.boost_group_ended(head);
         self.sessions.groups.schedules.remove(&head);
@@ -204,8 +213,17 @@ impl State {
             }
             let head = self.head_of(id);
             let fast = session.channel.fast_transfers();
+            let route = session.meta.race_route(&session.channel);
+            // A member came up on a one-lane route (Bluetooth) while this lane was dialed: the older live one stays.
+            let taken = |group: &Group| {
+                szfriends_core::session::lanes::one_lane_only(route) && group.lanes.live_on(route, id).is_some()
+            };
             match self.sessions.groups.by_head.get_mut(&head) {
-                Some(group) if fast => group.lanes.lane_up(id),
+                Some(group) if fast && !taken(group) => group.lanes.lane_up(id),
+                Some(_) if fast => {
+                    log!("lane #{id} closes: #{head}'s group already has a live {route} link");
+                    self.close(id, CloseReason::Normal);
+                }
                 _ => self.close(id, CloseReason::Normal),
             }
             return true;
@@ -244,7 +262,8 @@ impl State {
         true
     }
 
-    /// A session ended: a lane leaves its group and its blocks go back to the others; a first session ends its group.
+    /// A session ended: a lane or member leaves its group and its blocks go back to the others; a first session hands
+    /// the group to its first live lane or member, and ends it only when none is left.
     pub(crate) fn lane_closed(&mut self, id: u64) {
         if self.sessions.groups.by_head.contains_key(&id) {
             let superseded = self.sessions.map.get(&id).is_none_or(|s| s.meta.superseded);
@@ -266,57 +285,6 @@ impl State {
             }
         }
         self.lane_lost(head, id);
-    }
-
-    /// The first session's route went (cut or silent) while lanes live (ADR 0018 § 6: the group goes on with the
-    /// rest): the lowest live lane carries the conversation from now on, with its files by blocks and the ACKs they
-    /// await; what was written on the first session and not acknowledged goes again on it. `false` when no lane is
-    /// live, and the group ends.
-    fn promote_lane(&mut self, id: u64) -> bool {
-        let Some(mut group) = self.sessions.groups.by_head.remove(&id) else { return false };
-        if group.lanes.lane_down(id) {
-            self.sessions.groups.by_head.insert(id, group);
-            return false;
-        }
-        let head = group.lanes.first();
-        let Some(old) = self.sessions.map.get_mut(&id) else { return false };
-        let conversation = old.conversation.take();
-        let adopted = std::mem::take(&mut old.meta.adopted);
-        let carried = (
-            std::mem::take(&mut old.block_senders),
-            std::mem::take(&mut old.block_receivers),
-            std::mem::take(&mut old.expecting),
-            std::mem::take(&mut old.senders),
-            std::mem::take(&mut old.receivers),
-        );
-        let lost: Vec<String> = old.in_flight.drain().collect();
-        for entry in lost {
-            let _ = self.store.apply_outbox_event(&entry, szfriends_core::store::OutboxEvent::SessionLost);
-        }
-        let Some(new) = self.sessions.map.get_mut(&head) else { return false };
-        new.conversation = conversation.clone();
-        new.meta.adopted = adopted;
-        (new.block_senders, new.block_receivers, new.expecting, new.senders, new.receivers) = carried;
-        for send in new.block_senders.values_mut() {
-            send.lanes.remove(&id);
-        }
-        self.sessions.groups.head_of.remove(&head);
-        for first in self.sessions.groups.head_of.values_mut() {
-            *first = head;
-        }
-        self.sessions.groups.by_head.insert(head, group);
-        if let Some(schedule) = self.sessions.groups.schedules.remove(&id) {
-            self.sessions.groups.schedules.insert(head, schedule);
-        }
-        self.leaves_again(head, id);
-        self.boost_group_moved(id, head);
-        self.sessions.groups.late_answered.retain(|(lane, _, _)| *lane != id);
-        log!("lane {head} carries the conversation: its first session {id} ended");
-        if conversation.is_some() {
-            self.deliver_pending(head);
-        }
-        self.changed();
-        true
     }
 
     /// A lane's dial did not connect.
@@ -502,3 +470,6 @@ impl State {
         (sending || receiving, owed)
     }
 }
+
+#[path = "lanes_members.rs"]
+mod members;

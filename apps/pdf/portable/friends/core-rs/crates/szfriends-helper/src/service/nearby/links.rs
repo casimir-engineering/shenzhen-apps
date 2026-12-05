@@ -101,6 +101,9 @@ pub struct LinkMeta {
     /// What picks its iroh connection's congestion controller, and whether its path was near when last said.
     pub iroh_near: Option<crate::nearby::stream::NearSwitch>,
     pub near_now: Option<bool>,
+    /// A first session the peer left (it restarted: no answer to a probe, `repeated.rs`) while its group has other live
+    /// links: the one that carries on asks again for what this side was receiving (`lanes.rs`).
+    pub peer_left: bool,
 }
 
 impl LinkMeta {
@@ -410,6 +413,12 @@ impl State {
         if !self.sessions.map.get(&id).is_some_and(|s| s.channel.is_initiator()) {
             self.probe_beside(current);
         }
+        // Every route at once (both sides set bit 11): nothing is replaced because it ranks lower. The new session
+        // joins the group of the one it met as a member, unless the group has a live link on its route already.
+        if self.all_routes_with(id, current) {
+            return self.beside(id, current);
+        }
+        // A peer that races (no bit 11): its rules, so both sides keep the same session.
         // The session carrying them went quiet in the middle of a transfer: its route is gone (the peer, which dialed
         // this one, ended it already), so the new one carries from now on whatever its route (ADR 0027 rule 5). The
         // race would keep the dead LAN against a live Bluetooth until the silence closed it.
@@ -515,3 +524,6 @@ impl State {
 
 #[path = "links_end.rs"]
 mod ends;
+
+#[path = "links_beside.rs"]
+mod beside;

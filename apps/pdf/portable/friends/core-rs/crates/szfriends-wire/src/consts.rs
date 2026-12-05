@@ -54,6 +54,12 @@ pub const CAPABILITY_PIECE_ASKS: u32 = 1 << 9;
 /// QUIC only after it said so (this bit, or `q=` in its entry); a helper without it (protocol 1 or 2) is dialled over
 /// TCP exactly as before, and ignores the bit as unknown.
 pub const CAPABILITY_PROTOCOL_3: u32 = 1 << 10;
+/// Bit 11: every route at once (the owner's rule): this side keeps every working session with a device open beside the
+/// one carrying the conversation, as a member of its lane group, instead of racing it by route rank; when the carrying
+/// session ends, the group's first live member by index carries on (`session::lanes`). Only where both set it on a
+/// fast session; a helper without it races a second session as before (ADR 0001 § Session race), and this side then
+/// races it the same way. Set with fast transfers.
+pub const CAPABILITY_ALL_ROUTES: u32 = 1 << 11;
 
 /// Every Noise message, handshake or transport, including the 16-byte tag.
 pub const NOISE_MESSAGE_MAX: usize = 65_535;

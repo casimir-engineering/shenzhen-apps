@@ -333,7 +333,7 @@ impl State {
             pair.evaluated_at = Some(now);
             pair.next_eval = next;
         }
-        self.act_on_plan(key, &context, &plan, now);
+        self.act_on_plan(key, &context, &plan, work, now);
         self.say_plan(key, &plan);
         if let Some(pair) = self.routes.pairs.get_mut(key) {
             pair.plan = Some(plan);

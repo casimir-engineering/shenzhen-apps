@@ -315,6 +315,9 @@ impl State {
                 Event::Frame(frame) => {
                     // On a lane, a copy's frames (asked, answered or served there) are the lane's (own_lanes.rs).
                     let head = self.head_of(id);
+                    if head != id && frame.frame_type == szfriends_core::wire::FrameType::Profile {
+                        self.member_profile(head, id); // the peer adopted this member (lanes.rs)
+                    }
                     if head == id || !self.copy_lane_frame(head, id, &frame) {
                         self.frame(head, frame);
                     }

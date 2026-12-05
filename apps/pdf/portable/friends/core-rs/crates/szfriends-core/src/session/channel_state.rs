@@ -152,6 +152,12 @@ impl SecureChannel {
         self.fast_with(szfriends_wire::consts::CAPABILITY_PIECE_ASKS)
     }
 
+    /// Every route at once (capability bit 11 on both sides of a fast session): a second session with the same device
+    /// joins the first's group as a member instead of racing it.
+    pub fn all_routes(&self) -> bool {
+        self.fast_with(szfriends_wire::consts::CAPABILITY_ALL_ROUTES)
+    }
+
     /// ADR 0019: BOOST may go to this peer and come from it (both set capability bit 5 on a fast session).
     pub fn direct_wifi_boost(&self) -> bool {
         self.fast_with(szfriends_wire::consts::CAPABILITY_DIRECT_WIFI_BOOST)

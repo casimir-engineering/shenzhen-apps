@@ -1,14 +1,14 @@
 //! Acting on a pair's plan (ADR 0027 § 2): a route to try has its backoffs ended and is tried now (nearby: the
 //! person's dial backoffs end and the candidates are looked at again; online: a direct try now); the LAN's discovery
-//! looks again when both say the same network and no LAN sighting exists; a Bluetooth lane opens beside a slow route
-//! unless the other side is the one that can dial it; the relay opens when the plan says (rule 5), through the online
+//! looks again when both say the same network and no LAN sighting exists; a Bluetooth lane opens beside any live
+//! session unless the other side is the one that can dial it (every route at once); the relay opens when the plan says (rule 5), through the online
 //! order, which opens it as its spent budget would and keeps its own rules for leaving it (ADR 0020). One log line per
 //! plan change per pair.
 
 use std::time::{Duration, Instant};
 
 use szfriends_core::nearby::Method;
-use szfriends_core::routes::{Dialer, Path, Plan};
+use szfriends_core::routes::{Dialer, Path, Plan, Work};
 use szfriends_core::store::unix_now;
 use szfriends_core::wire::RouteMethod;
 
@@ -64,7 +64,7 @@ pub(super) fn pair_name(key: &str) -> String {
 }
 
 impl State {
-    pub(super) fn act_on_plan(&mut self, key: &str, context: &Context, plan: &Plan, now: Instant) {
+    pub(super) fn act_on_plan(&mut self, key: &str, context: &Context, plan: &Plan, work: Work, now: Instant) {
         // Rule 6: around again once the inputs changed since going around failed twice.
         if plan.path == Some(Path::Around) && crate::nearby::around::around_failures() >= 2 {
             crate::nearby::around::forget_around_failures(false);
@@ -94,7 +94,11 @@ impl State {
         if plan.lanes.contains(&RouteMethod::Bluetooth) && plan.lane_dialer != Some(Dialer::Them) {
             if let Some(head) = context.head {
                 if context.own {
-                    self.open_own_lane(head, "the route planner: the route carrying moves under 4 MB/s");
+                    // An own device's lanes carry copies only, and close 30 s unused (own_lanes.rs): one while a copy
+                    // moves.
+                    if work == Work::Moving {
+                        self.open_own_lane(head, "the route planner: a copy moves");
+                    }
                 } else {
                     self.open_lane(head, RouteMethod::Bluetooth);
                 }

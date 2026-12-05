@@ -224,6 +224,7 @@ pub fn local_capabilities(fast_transfers: bool) -> u32 {
         | consts::CAPABILITY_PIECES
         | consts::CAPABILITY_PROTOCOL_2
         | consts::CAPABILITY_PIECE_ASKS
+        | consts::CAPABILITY_ALL_ROUTES
         | crate::transfer::compress::capabilities();
     if szfriends_crypto::noise::hardware_aes() {
         bits |= consts::CAPABILITY_AES_LANES | consts::CAPABILITY_AES_SESSION;

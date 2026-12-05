@@ -190,8 +190,24 @@ impl State {
             .map(|r| format!("{r} skipped (backing off, or not usable here)"))
             .collect();
         let mut started = false;
+        // Every route at once (bit 11 on both sides): each route with no link of the group opens beside it, as a lane
+        // (`lanes.rs`); none is dialed to replace the one carrying. Bluetooth's lane is the planner's (rule 4 says
+        // which side dials it).
+        let beside = live.filter(|id| self.runs_all_routes(*id));
         for attempt in attempts {
             let route = attempt.sighting.route;
+            if let Some(head) = beside {
+                if self.group_has_route(head, route) {
+                    notes.push(format!("{route} not dialed (a link of the group runs on it)"));
+                } else if route == RouteMethod::Bluetooth {
+                    notes.push(format!("{route} left to the route planner's lane"));
+                } else if self.open_lane(head, route) {
+                    notes.push(format!("{route} lane dialing beside session #{head}"));
+                } else {
+                    notes.push(format!("{route} lane not dialed now"));
+                }
+                continue;
+            }
             if !should_start(&attempt, current) {
                 notes.push(format!("{route} not dialed (no better than the live {current})"));
                 continue;
@@ -428,8 +444,12 @@ impl State {
             // Nor is a dial to a device while another of theirs carries the conversation (reach_person).
             let elsewhere = plan.purpose == Purpose::Friend
                 && live.is_some_and(|id| self.with_other_device(id, plan.options.expected_identity.as_ref()));
+            // Every route at once: pointless only on a route the group has; otherwise only when no faster.
             let pointless = elsewhere
-                || live.is_some_and(|id| !is_better(plan.route, self.sessions.map[&id].channel.initiator_route()));
+                || live.is_some_and(|id| match self.runs_all_routes(id) {
+                    true => self.group_has_route(id, plan.route),
+                    false => !is_better(plan.route, self.sessions.map[&id].channel.initiator_route()),
+                });
             // A VPN may have come to keep the LAN off since the dial was planned: this side's network moved, or the
             // peer's STATUS came (usable_attempts).
             let pair = match plan.purpose {
@@ -461,6 +481,9 @@ impl State {
                 // session (they may not see us). The dial's number shows on the line that says how it ended.
                 let why = match live.and_then(|id| self.sessions.map.get(&id)) {
                     _ if plan.lane.is_some() => "opening a lane".to_owned(),
+                    Some(s) if self.runs_all_routes(live.unwrap_or(0)) => {
+                        format!("opening: beside session #{} on {}", live.unwrap_or(0), s.meta.race_route(&s.channel))
+                    }
                     Some(s) => format!(
                         "opening: faster than session #{} on {}",
                         live.unwrap_or(0),

@@ -12,7 +12,12 @@
 //! - a lane never races and never supersedes anything; when one closes, the first session included, the group goes on
 //!   with the rest (its driver moves what the first session held to [`LaneGroup::first`]), and when the last closes,
 //!   the group ends and resume takes over on whatever session comes next;
-//! - control frames and messages go on the best-ranked live lane: the route order, then the lowest index.
+//! - control frames and messages go on the best-ranked live lane: the route order, then the lowest index;
+//! - a member (capability bit 11, every route at once) is a session of its own with the same device, made without a
+//!   lane token, that joined the group instead of racing the first session: it takes index 16 + its route's rank, the
+//!   same on both sides, and carries like a lane. When the first session ends, the live lane or member with the lowest
+//!   index carries the group on ([`LaneGroup::first`]): a token lane before any member, then the members in the
+//!   owner's route order.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +25,8 @@ use szfriends_wire::RouteMethod;
 
 /// Lane indexes a group can give: 1 to 15 (0 is the first session).
 pub const LANE_INDEX_MAX: u8 = 15;
+/// Members take 16 + their route's rank (`szfriends_wire::route::rank`), so both sides give a member the same index.
+pub const MEMBER_INDEX_BASE: u8 = 16;
 /// Lanes this side opens at most, per route and per group.
 pub const LANES_PER_ROUTE: usize = 4;
 pub const LANES_OPENED_PER_GROUP: usize = 8;
@@ -96,6 +103,9 @@ pub struct LaneGroup {
     /// Both sides may open lanes (a group with one of the person's own devices): a lane the other side opened on a
     /// one-lane route while ours there is being opened or live is admitted, so two dialed at once both stand.
     crossed: bool,
+    /// The tokens of each member's handshake: after crossed dials the peer's group may have a member here as its
+    /// first session, and its lanes carry that one's tokens. Such a lane takes a free index of ours.
+    member_tokens: Vec<[[u8; 16]; LANE_INDEX_MAX as usize]>,
 }
 
 impl std::fmt::Debug for LaneGroup {
@@ -122,7 +132,7 @@ impl LaneGroup {
         let mut lanes = BTreeMap::new();
         lanes.insert(0, Lane { id: first, route, live: true, outbound: false });
         let events = vec![LaneEvent::Up { lane: first, index: 0, route }];
-        Self { identity, odd: initiator, tokens, lanes, events, crossed: false }
+        Self { identity, odd: initiator, tokens, lanes, events, crossed: false, member_tokens: Vec::new() }
     }
 
     /// See [`LaneGroup`]'s `crossed`: for a group whose both sides open lanes.
@@ -134,8 +144,9 @@ impl LaneGroup {
         &self.identity
     }
 
-    /// The first session's id.
-    /// The first session's id, or once it has gone, the live lane with the lowest index (the group goes on).
+    /// The first session's id, or once it has gone, the live lane with the lowest index (the group goes on): a token
+    /// lane (its index is the token's, the same on both sides) before a member (16 + its route's rank, the same on both
+    /// sides), so both sides of a group with one first session pick the same one.
     pub fn first(&self) -> LaneId {
         self.lanes
             .get(&0)
@@ -173,9 +184,18 @@ impl LaneGroup {
             found |= index & same_bytes(expected, token);
         }
         if found == 0 {
-            return Err(LaneRefusal::Token);
-        }
-        if self.lanes.contains_key(&found) {
+            // A member's token (the peer's first session is a member here): any free index of ours.
+            let mut member = 0u8;
+            for set in &self.member_tokens {
+                for expected in set {
+                    member |= same_bytes(expected, token);
+                }
+            }
+            if member == 0 {
+                return Err(LaneRefusal::Token);
+            }
+            found = (1..=LANE_INDEX_MAX).find(|i| !self.lanes.contains_key(i)).ok_or(LaneRefusal::InUse)?;
+        } else if self.lanes.contains_key(&found) {
             return Err(LaneRefusal::InUse);
         }
         let taken = if self.crossed {
@@ -188,6 +208,39 @@ impl LaneGroup {
         }
         self.lanes.insert(found, Lane { id: lane, route, live: false, outbound: false });
         Ok(found)
+    }
+
+    /// A session of its own with the same device, live, joins the group as a member (every route at once): index 16 +
+    /// its route's rank, or the next free one above when that is taken. Live at once; the scheduler hears it come up.
+    pub fn join(&mut self, lane: LaneId, route: RouteMethod) -> Option<u8> {
+        self.join_with_tokens(lane, route, None::<fn(u8) -> [u8; 16]>)
+    }
+
+    /// The same, with the tokens the member's own handshake hash gives its lanes (`token` as in [`LaneGroup::new`]):
+    /// lanes the peer opens with them are admitted into this group.
+    pub fn join_with_tokens(
+        &mut self,
+        lane: LaneId,
+        route: RouteMethod,
+        token: Option<impl Fn(u8) -> [u8; 16]>,
+    ) -> Option<u8> {
+        if let Some(token) = token {
+            let mut set = [[0u8; 16]; LANE_INDEX_MAX as usize];
+            for (slot, index) in set.iter_mut().zip(1..=LANE_INDEX_MAX) {
+                *slot = token(index);
+            }
+            self.member_tokens.push(set);
+        }
+        let preferred = MEMBER_INDEX_BASE.saturating_add(szfriends_wire::route::rank(route as u8));
+        let index = (preferred..=u8::MAX).find(|i| !self.lanes.contains_key(i))?;
+        self.lanes.insert(index, Lane { id: lane, route, live: true, outbound: false });
+        self.events.push(LaneEvent::Up { lane, index, route });
+        Some(index)
+    }
+
+    /// The live session of the group on `route` other than `except` (the first session, a lane or a member), if any.
+    pub fn live_on(&self, route: RouteMethod, except: LaneId) -> Option<LaneId> {
+        self.lanes.values().find(|l| l.live && l.route == route && l.id != except).map(|l| l.id)
     }
 
     /// A reserved lane's driver id changed (reserved under its dial's id, live under its session's).

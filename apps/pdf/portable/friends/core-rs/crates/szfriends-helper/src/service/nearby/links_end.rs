@@ -100,7 +100,18 @@ impl State {
             // radio a Bluetooth copy to the Mac was using.
             let superseded_by_peer = matches!(&error, Some(SessionError::PeerClosed(reason))
                 if *reason == CloseReason::Superseded as u8 || *reason == CloseReason::RepeatedDial as u8);
-            let replaced = self.sessions.live_for(conversation).is_some() && was_adopted;
+            // A duplicate on a route of the group they keep with this device (every route at once), closed as
+            // superseded, is no session kept elsewhere either: the group with this very device goes on. (Refused as a
+            // repeated dial still backs off.)
+            let duplicate = matches!(&error, Some(SessionError::PeerClosed(reason))
+                if *reason == CloseReason::Superseded as u8);
+            let device = self.sessions.map.get(&id).and_then(|s| s.channel.remote_identity().copied());
+            let same_device = self.sessions.open_for(conversation).into_iter().any(|other| {
+                other != id
+                    && self.sessions.map.get(&other).and_then(|s| s.channel.remote_identity().copied()) == device
+            });
+            let replaced =
+                (self.sessions.live_for(conversation).is_some() && was_adopted) || (duplicate && same_device);
             if superseded_by_peer && meta.live && !meta.probe && !replaced {
                 self.note_session_kept_elsewhere(conversation);
             }

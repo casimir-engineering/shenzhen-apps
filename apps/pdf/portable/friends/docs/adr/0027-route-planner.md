@@ -139,27 +139,27 @@ failures since the inputs last changed), whether the Friends host is reachable, 
    (absent means yes) and the host is reachable; a VPN never makes it infeasible. Bluetooth: a Bluetooth sighting
    (or the peer advertising while we can scan), and both radios on. Relay: both reach the Internet. A route a VPN
    blocks is *blocked* with that reason, so nothing waits for it.
-2. **Same Wi-Fi stays put.** When the LAN carries the session and both sides say the same network (`wifi`, `lan` or
-   `lan6` equal), the plan is the LAN alone: no Internet try, no upgrade search, no churn. Only the scheduler's
-   own rule adds Bluetooth beside a LAN measured under 4 MB/s (ADR 0018 § 7).
-3. **Upgrade.** Every feasible route ranked above the one carrying the session (all of them when none does) is
-   tried now when it is not being tried and either its inputs changed since its last try (a new STATUS, sighting or
-   network) or its retry gap passed since the last try ended. Retry gaps while there is work: 1 s for LAN, Internet
-   and Bluetooth, 30 s for direct Wi-Fi (it moves the radio); in a conversation that is only open, 5 s; idle, none
-   (only input changes start tries, as sightings and the host's records do today). The per-person and per-endpoint
-   dial backoffs, the online Standby retries and the online driver's backoff end for a route the plan tries.
-   Whatever comes up wins the session race as today (ADR 0001) and the transfer resumes on it; the scheduler moves the
-   blocks, nothing restarts.
-4. **Lanes.** While a transfer or pull moves and the session's route measures under 4 MB/s (or the scheduler asks),
-   a feasible Bluetooth or direct Wi-Fi route that is not carrying gets a lane; the same 1 s gap after a failed dial
-   (2 s for Bluetooth, whose link setup holds the radio) while it is wanted. The side that dials is decided from
+2. **Every route at once** (the owner's rule, amended 2026-12-05). Nothing is tried to replace the route carrying,
+   and nothing closes because another route is faster: a route closes only when it is dead (no byte within its
+   liveness limit), when the system removes its network, under the owner's direct Wi-Fi rule, under Use mobile data,
+   or as the relay's standby rule says. The old "same Wi-Fi stays put" rule went with the replacement it guarded.
+3. **Open every route.** Every feasible route that carries nothing yet (neither the session's nor a lane's or
+   member's) is tried when it is not being tried and either its inputs changed since its last try (a new STATUS,
+   sighting or network) or its retry gap passed since the last try ended. Retry gaps while there is work: 1 s for
+   LAN, Internet and Bluetooth, 30 s for direct Wi-Fi (it moves the radio); in a conversation that is only open, 5 s;
+   idle, none (only input changes start tries). The per-person and per-endpoint dial backoffs, the online Standby
+   retries and the online driver's backoff end for a route the plan tries. Beside a live session a nearby route opens
+   as a lane of its group, and a session of its own that comes up beside it (the Internet's, a crossed dial) joins the
+   group as a member (ADR 0018 § 6, capability bit 11); the scheduler stripes blocks over all of them by rate.
+4. **Lanes.** Beside any live session not on Bluetooth, whatever its rate or work, a feasible Bluetooth route gets a
+   lane, with a 2 s gap after a failed dial (its link setup holds the radio). The side that dials is decided from
    both statuses: the side that can scan and dial now (flag 5); when both can, the side that dials lanes itself
    (flag 13, a phone), as long as it sees the other (flag 12). The other side then waits for that dial with no timer
    of its own (a Mac dials only if the lane has not come in 20 s), and dials at once when the phone says it does not
    see it. On the phone, a lane for a copy with another of its own devices goes before every other Bluetooth dial,
    which waits while it is due or running, and a Bluetooth dial that only upgrades an idle friend's live session
    goes only when no other runs. A peer without STATUS keeps ADR 0025's rule (the Mac waits 8 s for an Android
-   phone's dial). A lane the plan no longer wants closes after ADR 0025's 30 s.
+   phone's dial). An own device's lane, which carries copies only, opens while a copy moves.
 5. **Downgrade.** When the route carrying the session dies, the best other live route carries it (a lane or a
    standby session, as today) and rule 3 applies at once. The relay is still the last resort (ADR 0020): it opens
    only when every feasible direct route was tried since the inputs last changed and none carries the session. Then

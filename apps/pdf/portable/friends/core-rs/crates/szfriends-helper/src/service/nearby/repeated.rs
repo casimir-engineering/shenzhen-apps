@@ -79,10 +79,18 @@ impl State {
             }
         }
         for id in silent {
+            // A first session whose group has another live link (every route at once): the group goes on with that
+            // one, which asks again for what this side was receiving (`lanes.rs`), as the peer may have restarted.
+            let grouped =
+                self.sessions.groups.by_head.get(&id).is_some_and(|g| g.device.is_none() && g.lanes.live().count() > 1);
             let Some(s) = self.sessions.map.get_mut(&id) else { continue };
             let who = super::trace::who(s.meta.purpose, s.conversation.as_deref());
-            s.meta.superseded = true; // the peer left it; nobody failed to reach anyone
-            s.meta.adopted = false;
+            if grouped {
+                s.meta.peer_left = true;
+            } else {
+                s.meta.superseded = true; // the peer left it; nobody failed to reach anyone
+                s.meta.adopted = false;
+            }
             self.nearby.trace.say(
                 &format!("probe|{id}"),
                 format!(

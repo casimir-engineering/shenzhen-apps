@@ -211,7 +211,13 @@ A lane declares its own route class, so its part size and pacing are its route's
 the friend's **group** with that device:
 
 - Lanes never enter the session race and never supersede anything. A new IK session without Lane races as today, so
-  after either side restarts the groups re-form from scratch.
+  after either side restarts the groups re-form from scratch. *Amended 2026-12-05 (every route at once):* where both
+  handshakes set capability bit 11, a new IK session without Lane beside a live one with the same device does not
+  race it: it joins the group as a **member** (index 16 + its route's rank, the same on both sides) and carries
+  like a lane. Only a duplicate on a route the group already has live is settled as the race settles one route.
+  When the first session ends, the live lane or member with the lowest index carries the conversation and every
+  transfer on; nothing restarts. PROFILE arriving on a member says the peer adopted it as a first session of its own
+  (its group ended there first): what this side receives by blocks is asked for again, from where it stands.
 - Either side may send any application frame on any live lane of the group. Each side sends messages and control
   frames on its best-ranked live lane (the owner's route order, then the lowest index) and spreads PARTs by the
   scheduler (§ 7). Causality keeps order where it matters: HASHES and PART follow the OFFER_REPLY that accepted, HAVE

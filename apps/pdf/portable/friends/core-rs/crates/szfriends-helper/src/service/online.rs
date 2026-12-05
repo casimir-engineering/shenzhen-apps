@@ -341,8 +341,14 @@ impl State {
             .values()
             .filter(|s| s.meta.live && !s.meta.superseded && s.channel.is_established() && !s.channel.is_closed());
         for session in carrying {
-            let route = session.channel.initiator_route();
+            let mut route = session.channel.initiator_route();
             let ours = matches!(route, RouteMethod::Internet | RouteMethod::Relay);
+            // Every route at once (bit 11): a nearby route stands beside a direct Internet connection, never in its
+            // place, so the driver hears it as one that works but ranks after the Internet: its attempt is neither
+            // ended for it nor kept from starting, and it still leaves the relay for it (ADR 0020).
+            if session.channel.all_routes() && is_better(route, RouteMethod::Internet) {
+                route = RouteMethod::Bluetooth;
+            }
             if let (Some(key), false) = (session.channel.remote_identity(), ours) {
                 let best = routes.entry(*key).or_insert(RouteMethod::None);
                 if *best == RouteMethod::None || is_better(route, *best) {
@@ -357,7 +363,11 @@ impl State {
             .filter(|p| p.relation == Relation::Friend)
             .filter(|p| {
                 let live = self.sessions.live_for(&p.conversation_id);
-                live.is_none_or(|id| is_better(RouteMethod::Internet, self.sessions.map[&id].channel.initiator_route()))
+                live.is_none_or(|id| match self.runs_all_routes(id) {
+                    // Every route at once: while the group has no Internet link.
+                    true => !self.group_has_route(id, RouteMethod::Internet),
+                    false => is_better(RouteMethod::Internet, self.sessions.map[&id].channel.initiator_route()),
+                })
             })
             .filter(|p| {
                 self.has_deliverable(p)

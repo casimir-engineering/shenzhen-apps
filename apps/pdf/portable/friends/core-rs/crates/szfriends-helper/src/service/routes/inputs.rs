@@ -210,7 +210,8 @@ impl State {
             let trying = real || track.pending_until.is_some_and(|until| until > now);
             if track.trying && !trying {
                 track.ended_ms = Some(now_ms);
-                let failed = input.live.route != Some(route);
+                // Worked when the route carries now: the session's, or a lane's or member's of its group.
+                let failed = input.live.route != Some(route) && !input.live.lanes.iter().any(|(r, _)| *r == route);
                 track.failures = if failed { track.failures + 1 } else { 0 };
                 // Rule 6: a direct Internet try kept around this side's VPN that did not connect, or did.
                 if route == RouteMethod::Internet {

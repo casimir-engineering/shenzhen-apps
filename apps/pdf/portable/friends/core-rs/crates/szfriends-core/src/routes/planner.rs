@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 
-use szfriends_wire::route::rank;
 use szfriends_wire::status::{flag, vpn_flag, Status};
 use szfriends_wire::RouteMethod;
 
@@ -83,7 +82,8 @@ pub struct PlannerInput {
     pub host: bool,
     /// When the last Bluetooth lane dial ended.
     pub bluetooth_lane_ended_ms: Option<i64>,
-    /// The scheduler asked for a lane (this evaluation's event).
+    /// The scheduler asked for a lane (this evaluation's event). Rule 4 opens Bluetooth beside any live session now,
+    /// asked or not; kept for the fixtures' `lane_wanted` event.
     pub lane_wanted: bool,
     /// A phone whose only network is mobile data, with "Use mobile data" off: no Internet or relay route.
     pub mobile_data_off: bool,
@@ -180,10 +180,6 @@ impl Plan {
 const ROUTES: [RouteMethod; 5] =
     [RouteMethod::Lan, RouteMethod::PeerToPeerWifi, RouteMethod::Internet, RouteMethod::Bluetooth, RouteMethod::Relay];
 
-fn route_rank(route: Option<RouteMethod>) -> u8 {
-    route.map_or(5, |r| rank(r as u8))
-}
-
 /// `true`, `false` or unknown: any of `wifi`, `lan`, `lan6` known on both sides and equal; all such pairs differ.
 pub fn same_network(local: &Status, peer: Option<&Status>) -> Option<bool> {
     let peer = peer?;
@@ -278,43 +274,40 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
     let lan_blocked = blocked.iter().any(|(r, _)| *r == RouteMethod::Lan);
     let internet_blocked = blocked.iter().any(|(r, _)| *r == RouteMethod::Internet);
 
-    // Rules 2 and 3: stay put on the same Wi-Fi, otherwise upgrade.
+    // Rules 2 and 3: every route at once. Every feasible route that carries nothing yet (neither the session's nor a
+    // lane's) is opened beside the others; none is tried to replace the one carrying. Bluetooth beside a live session
+    // is rule 4's lane; the relay is rule 5's.
     let live_route = input.live.route.filter(|r| *r != RouteMethod::None);
+    let carries = |route: RouteMethod| live_route == Some(route) || input.live.lanes.iter().any(|(r, _)| *r == route);
     let mut try_now = Vec::new();
-    let stay_put = live_route == Some(RouteMethod::Lan) && same != Some(false);
-    if !stay_put {
-        for &route in feasible.iter().filter(|r| **r != RouteMethod::Relay) {
-            if rank(route as u8) >= route_rank(live_route) {
-                continue;
+    for &route in feasible.iter().filter(|r| **r != RouteMethod::Relay) {
+        if carries(route) || (route == RouteMethod::Bluetooth && live_route.is_some()) {
+            continue;
+        }
+        let due = match input.tries_of(route) {
+            None => true,
+            Some(t) if t.trying => false,
+            Some(t) => {
+                t.changed
+                    || match (input.work.retry_gap_ms(route), t.ended_ms) {
+                        (Some(gap), Some(ended)) => input.now_ms - ended >= gap,
+                        (Some(_), None) => true,
+                        (None, _) => false,
+                    }
             }
-            let due = match input.tries_of(route) {
-                None => true,
-                Some(t) if t.trying => false,
-                Some(t) => {
-                    t.changed
-                        || match (input.work.retry_gap_ms(route), t.ended_ms) {
-                            (Some(gap), Some(ended)) => input.now_ms - ended >= gap,
-                            (Some(_), None) => true,
-                            (None, _) => false,
-                        }
-                }
-            };
-            if due {
-                try_now.push(route);
-            }
+        };
+        if due {
+            try_now.push(route);
         }
     }
 
-    // Rule 4: a Bluetooth lane beside a slow route while something moves.
+    // Rule 4: a Bluetooth lane beside any live session that is not on Bluetooth, whatever its rate or work.
     let mut lanes = Vec::new();
     let has_bluetooth_lane = input.live.lanes.iter().any(|(r, _)| *r == RouteMethod::Bluetooth);
-    let slow = input.live.mbit.is_some_and(|m| m < 32.0) || input.lane_wanted;
     let lane_gap_passed = input.bluetooth_lane_ended_ms.is_none_or(|ended| input.now_ms - ended >= 2000);
-    if input.work == Work::Moving
-        && live_route.is_some_and(|r| r != RouteMethod::Bluetooth)
+    if live_route.is_some_and(|r| r != RouteMethod::Bluetooth)
         && is_feasible(RouteMethod::Bluetooth)
         && !has_bluetooth_lane
-        && slow
         && lane_gap_passed
     {
         lanes.push(RouteMethod::Bluetooth);
