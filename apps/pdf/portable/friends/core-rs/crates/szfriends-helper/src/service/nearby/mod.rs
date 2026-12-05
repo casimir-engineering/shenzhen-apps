@@ -329,8 +329,13 @@ impl State {
                 }
             }
             Event::Sighted(sighting) => {
+                // A device seen again as it was (Bluetooth repeats an advertisement several times a second) changes
+                // nothing anyone decides or shows: only a new or different sighting is looked at again.
+                let before = self.nearby.merger.generation();
                 self.nearby.merger.add_sighting(sighting);
-                self.candidates_changed();
+                if self.nearby.merger.generation() != before {
+                    self.candidates_changed();
+                }
             }
             Event::Lost(method, endpoint) => {
                 self.nearby.merger.remove_endpoint(&endpoint, method, unix_now());
