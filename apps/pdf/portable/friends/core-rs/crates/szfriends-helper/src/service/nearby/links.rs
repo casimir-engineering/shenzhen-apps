@@ -402,9 +402,7 @@ impl State {
                 // both stay: this one stands by (ADR 0016)
                 let current = self.sessions.live_for(conversation);
                 self.trace_race(id, current, "both stay (another of their devices)");
-                // What that device offered is answered and received on this one.
-                self.resume_incoming(id, conversation);
-                return self.deliver_pending(id);
+                return self.stand_by(id, conversation);
             }
             Rival::Same(current) => current,
         };
@@ -419,13 +417,13 @@ impl State {
         if self.head_quiet(current, quiet) && !self.head_quiet(id, quiet) {
             self.trace_race(id, Some(current), "new one wins: the one carrying went quiet mid-transfer");
             self.supersede(current);
-            return self.adopt(id);
+            return self.take_over(id, conversation);
         }
         match self.race(id, current) {
             Some(true) => {
                 self.trace_race(id, Some(current), "new one wins, the other is superseded");
                 self.supersede(current);
-                self.adopt(id);
+                self.take_over(id, conversation);
             }
             // one dial too many from a device with a live session here is refused, so it backs off (repeated.rs)
             Some(false) | None if self.refuse_repeated_dial(id, current) => {}
@@ -480,6 +478,24 @@ impl State {
         self.resume_incoming(id, &conversation);
         self.deliver_pending(id);
         self.changed();
+    }
+
+    /// The winner of a race with the same device: it carries the conversation, unless the session it replaced stood by
+    /// beside another of the person's devices that carries it (ADR 0016); then it stands by in its place.
+    fn take_over(&mut self, id: u64, conversation: &str) {
+        match self.sessions.live_for(conversation) {
+            Some(other) if other != id => self.stand_by(id, conversation),
+            _ => self.adopt(id),
+        }
+    }
+
+    /// A session with another of the person's devices than the one carrying the conversation (ADR 0016): what that
+    /// device offered is answered and received on it, and the lanes that device opens join it, as they join the one
+    /// carrying. Without a group here, a phone's lanes beside a Mac's session were refused (token) every 5 s.
+    fn stand_by(&mut self, id: u64, conversation: &str) {
+        self.form_group(id);
+        self.resume_incoming(id, conversation);
+        self.deliver_pending(id);
     }
 
     /// The race's loser closes after what it queued; its transfers stop, durable first.

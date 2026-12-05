@@ -82,6 +82,14 @@ impl State {
                     self.adopt(other);
                 }
             }
+            // What it was receiving goes on at once on the session left with the device that offered it: one that
+            // stood by beside another of the person's devices (ADR 0016) hands nothing over above, and the rest
+            // waited for a new session while a live Bluetooth one sat idle for 53 s (2026-12-05).
+            for other in self.sessions.open_for(conversation) {
+                if other != id {
+                    self.resume_incoming(other, conversation);
+                }
+            }
             // The friend superseded this session and nothing here replaces it: it kept one with another of our devices.
             // So did they when it never carried the conversation here: a session with another of their devices does
             // (a phone of theirs over Bluetooth), and this one reached a device of theirs that keeps its own with us.

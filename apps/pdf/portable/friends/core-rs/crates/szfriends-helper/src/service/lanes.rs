@@ -153,7 +153,8 @@ impl State {
         self.sessions.groups.head_of.get(&id).copied().unwrap_or(id)
     }
 
-    /// A first session just adopted: a group, when it negotiated fast transfers.
+    /// A first session just adopted, or standing by with another of the person's computers: a group, when it
+    /// negotiated fast transfers.
     pub(crate) fn form_group(&mut self, id: u64) {
         self.form_group_with(id, None);
     }
@@ -434,17 +435,20 @@ impl State {
         if group.dialed.get(&route).is_some_and(|at| now - at < redial_seconds(route)) {
             return None;
         }
+        let person = self.store.person_with_conversation(&conversation).ok().flatten()?;
+        // The same computer as the first session: a lane to another of the person's computers fails its handshake
+        // (the first session's static key is not theirs) and was dialed again at every redial.
+        let computer = self.friend_computer_name(&person, &identity);
         let sighting = self
             .nearby
             .merger
             .candidates()
             .iter()
-            .filter(|c| c.conversation_id.as_deref() == Some(conversation.as_str()))
+            .filter(|c| c.conversation_id.as_deref() == Some(computer.as_str()))
             .flat_map(|c| c.sightings.iter())
             .find(|s| s.route == route && method_for(route) == Some(s.method))
             .map(|s| (s.endpoint.clone(), s.method));
         let (endpoint, method) = sighting?;
-        let person = self.store.person_with_conversation(&conversation).ok().flatten()?;
         let provisional = self.sessions.groups.provisional();
         let group = self.sessions.groups.by_head.get_mut(&head).expect("looked up");
         group.dialed.insert(route, now);

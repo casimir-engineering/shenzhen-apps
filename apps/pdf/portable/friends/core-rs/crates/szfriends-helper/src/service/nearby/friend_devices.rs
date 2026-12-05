@@ -40,6 +40,15 @@ impl State {
         records.into_iter().filter(|d| !d.is_root && d.state == DeviceState::Authorized).collect()
     }
 
+    /// The name the matcher gives one computer of a friend: the conversation for their first, as its tags are the
+    /// person's; "fdev-…" for each other one.
+    pub(crate) fn friend_computer_name(&self, person: &Person, device: &[u8; 32]) -> String {
+        if person.identity_key.as_ref() == Some(device) {
+            return person.conversation_id.clone();
+        }
+        format!("{FRIEND_DEVICE_PREFIX}{}-{}", hex(device), person.conversation_id)
+    }
+
     /// The matcher's entries for friends' other computers.
     pub(crate) fn friend_device_tag_secrets(&self) -> Vec<(String, Vec<u8>)> {
         let people = self.store.people_by_latest_interaction().unwrap_or_default();

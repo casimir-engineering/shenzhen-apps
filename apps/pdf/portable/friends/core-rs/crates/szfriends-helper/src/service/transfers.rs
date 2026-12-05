@@ -344,7 +344,11 @@ impl State {
             if self.sessions.for_transfer(conversation, &record.transfer_id) != Some(id) {
                 continue;
             }
-            if self.finishing.contains_key(&record.transfer_id) || self.resume_blocks(id, &record) {
+            // Already resumed here (a session that took over is asked again when the one it replaced ends).
+            let receiving = self.sessions.map.get(&id).is_some_and(|s| {
+                s.receivers.contains_key(&record.transfer_id) || s.block_receivers.contains(&record.transfer_id)
+            });
+            if receiving || self.finishing.contains_key(&record.transfer_id) || self.resume_blocks(id, &record) {
                 continue;
             }
             let offer = unhex(&record.transfer_id).unwrap_or_default();
