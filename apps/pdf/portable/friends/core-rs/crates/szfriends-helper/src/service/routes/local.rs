@@ -12,6 +12,8 @@ use szfriends_core::presentation::AdapterState;
 use szfriends_core::wire::status::{flag, vpn_flag, Status, Vpn, VpnKind};
 use szfriends_core::wire::RouteMethod;
 
+#[cfg(feature = "quic")]
+use super::LAN_LEFT_FOR;
 use crate::nearby::platform_status::{network_of, prefix64, PlatformStatus};
 use crate::service::State;
 
@@ -167,18 +169,41 @@ impl State {
 
     /// Each online iroh session's route follows the path its connection takes now: Internet once iroh moved it off
     /// the relay onto a direct path, Relay when it fell back. Without this a direct path stayed "Relay", and a
-    /// Bluetooth dial counted as faster replaced it.
+    /// Bluetooth dial counted as faster replaced it. A session dialed over the LAN whose path runs off this side's LAN
+    /// and off any direct Wi-Fi link becomes Internet the same way (a VPN took the LAN address into its tunnel and iroh
+    /// reached the peer's public address; both sides see a public address then, so both move), and the LAN is not
+    /// dialed to that peer again for [`LAN_LEFT_FOR`]: it would only reach the same path and replace the session.
     #[cfg(feature = "quic")]
     pub(super) fn follow_online_paths(&mut self) {
+        let platform = &self.routes.platform;
         let mut moved = false;
+        let mut left_lan = Vec::new();
         for (id, session) in self.sessions.map.iter_mut() {
             let Some(path) = session.meta.iroh_path.as_ref() else { continue };
             if !session.channel.is_established() || session.channel.is_closed() {
                 continue;
             }
-            if session.channel.follow_online_path((path.0)().is_some()) {
+            let address = (path.0)();
+            let off_lan = address.filter(|a| !crate::nearby::quic::on_direct_link(*a) && off_our_lan(platform, a.ip()));
+            if let Some(to) = off_lan.filter(|_| session.channel.initiator_route() == RouteMethod::Lan) {
+                session.channel.leave_lan_for_internet();
+                crate::log!("session #{id}: now on Internet (dialed over the LAN, its connection runs to {to})");
+                left_lan.push(*id);
+                moved = true;
+            } else if session.channel.follow_online_path(address.is_some()) {
                 crate::log!("session #{id}: now on {:?} (its connection moved)", session.channel.initiator_route());
                 moved = true;
+            }
+        }
+        if !left_lan.is_empty() {
+            let now = Instant::now();
+            self.routes.lan_left.retain(|_, at| now.duration_since(*at) < LAN_LEFT_FOR);
+            for id in left_lan {
+                let conversation = self.sessions.map.get(&id).and_then(|s| s.conversation.clone());
+                let own = || self.devices.links.iter().find(|(_, link)| **link == id).map(|(d, _)| super::own_key(d));
+                if let Some(key) = conversation.or_else(own) {
+                    self.routes.lan_left.insert(key, now);
+                }
             }
         }
         if moved {
@@ -220,9 +245,35 @@ fn through_vpn(platform: &PlatformStatus, ip: std::net::IpAddr) -> Option<bool> 
     Some(tunnels.split(',').any(|tunnel| tunnel == holder))
 }
 
+/// Whether `ip` is surely off this side's LAN: outside the IPv4 network or IPv6 /64 the platform names, or where it
+/// names none (a phone's Wi-Fi between addresses), a public IPv4 address, which no LAN of ours hands out.
+#[cfg(feature = "quic")]
+fn off_our_lan(platform: &PlatformStatus, ip: std::net::IpAddr) -> bool {
+    match (on_our_lan(platform, ip), ip.to_canonical()) {
+        (Some(on), _) => !on,
+        (None, std::net::IpAddr::V4(v4)) => {
+            let [a, b, ..] = v4.octets();
+            let shared = a == 100 && b & 0xc0 == 64; // carrier-grade NAT, 100.64.0.0/10
+            !(v4.is_private()
+                || shared
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || v4.is_documentation())
+        }
+        (None, std::net::IpAddr::V6(_)) => false,
+    }
+}
+
 /// Whether `ip` is on this side's LAN: its IPv4 network or IPv6 /64, link-local or loopback. `None` when the platform
 /// says nothing of that family's LAN.
 fn on_our_lan(platform: &PlatformStatus, ip: std::net::IpAddr) -> Option<bool> {
+    #[cfg(feature = "netsim")]
+    if crate::netsim::lan_elsewhere() {
+        return Some(false);
+    }
     match ip.to_canonical() {
         std::net::IpAddr::V4(v4) => {
             if v4.is_link_local() || v4.is_loopback() {

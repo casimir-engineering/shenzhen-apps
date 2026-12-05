@@ -430,8 +430,20 @@ impl State {
                 && live.is_some_and(|id| self.with_other_device(id, plan.options.expected_identity.as_ref()));
             let pointless = elsewhere
                 || live.is_some_and(|id| !is_better(plan.route, self.sessions.map[&id].channel.initiator_route()));
-            if self.nearby.shut_down || pointless {
-                if elsewhere {
+            // A VPN may have come to keep the LAN off since the dial was planned: this side's network moved, or the
+            // peer's STATUS came (usable_attempts).
+            let pair = match plan.purpose {
+                Purpose::Friend => plan.conversation.clone(),
+                Purpose::OwnDevice => plan.options.expected_identity.map(|d| crate::service::routes::own_key(&d)),
+                _ => None,
+            };
+            let lan_blocked = pair.is_some()
+                && matches!(plan.route, RouteMethod::Lan | RouteMethod::PeerToPeerWifi)
+                && self.lan_blocked_for(pair.as_deref());
+            if self.nearby.shut_down || pointless || lan_blocked {
+                if lan_blocked {
+                    self.trace_dial(&plan, None, "dropped: a VPN keeps this route off the LAN now");
+                } else if elsewhere {
                     self.trace_dial(&plan, None, "dropped: a session with another of their devices went live");
                 } else if pointless {
                     self.trace_dial(&plan, None, "dropped: a session as good went live meanwhile");

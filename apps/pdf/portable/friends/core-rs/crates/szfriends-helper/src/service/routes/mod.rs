@@ -30,6 +30,8 @@ const PENDING: Duration = Duration::from_millis(1000);
 const FORGET_AFTER: Duration = Duration::from_secs(60);
 /// A pair's last peer STATUS still says what that device does for this long after its session ended.
 const LAST_STATUS_FOR: Duration = Duration::from_secs(60);
+/// How long the LAN is not dialed to a peer after a session dialed over it ran off the LAN (`local.rs`).
+const LAN_LEFT_FOR: Duration = Duration::from_secs(300);
 
 /// One route's tries for one pair: what [`szfriends_core::routes::TryState`] is made from.
 #[derive(Clone, Copy, Debug, Default)]
@@ -117,6 +119,8 @@ pub(crate) struct RoutesArea {
     /// Each pair's newest peer STATUS and when the planner last read it: what the peer said survives its session for
     /// [`LAST_STATUS_FOR`], so the dial that replaces a dead session knows whether the peer will dial us itself.
     last_peer: HashMap<String, (Status, Instant)>,
+    /// Pairs whose session dialed over the LAN ran off it, and when ([`LAN_LEFT_FOR`]).
+    lan_left: HashMap<String, Instant>,
     /// When the system last said the network changed: a phone's own status sees the same move just after, and
     /// handles it only when no system event did (`local.rs`).
     pub(crate) system_network_at: Option<Instant>,
@@ -145,6 +149,7 @@ impl Default for RoutesArea {
             status_checked_at: None,
             online_trying: HashMap::new(),
             last_peer: HashMap::new(),
+            lan_left: HashMap::new(),
             system_network_at: None,
             lan_refreshed_at: None,
             bluetooth_refreshed_at: None,
@@ -165,6 +170,13 @@ impl RoutesArea {
         self.network_generation += 1;
         self.events += 1;
     }
+}
+
+/// Whether a device's VPN keeps its apps off the LAN, as its STATUS says.
+fn keeps_off_lan(status: &Status) -> bool {
+    use szfriends_core::wire::status::vpn_flag;
+    let vpn = status.vpn();
+    vpn.has(vpn_flag::LAN_BLOCKED) && !vpn.has(vpn_flag::EXCLUDED)
 }
 
 /// A device on no network the LAN could use: neither Wi-Fi nor a cable, and on cellular or without the Internet (a
@@ -355,12 +367,24 @@ impl State {
             && !(status.has(flag::BT_SCAN) && status.has(flag::BT_SEES_YOU))
     }
 
-    /// Whether this device's VPN keeps the app off the LAN (ADR 0027 rule 1): LAN and direct Wi-Fi dials would go into
-    /// the tunnel and wait out their timeout, so the planner blocks them and nearby dialing skips them.
-    pub(crate) fn lan_blocked_here(&self) -> bool {
-        use szfriends_core::wire::status::vpn_flag;
-        let vpn = self.routes.local.vpn();
-        vpn.has(vpn_flag::LAN_BLOCKED) && !vpn.has(vpn_flag::EXCLUDED)
+    /// Whether a VPN keeps LAN and direct Wi-Fi dials for pair `key` off the LAN (ADR 0027 rule 1): this device's, or
+    /// the peer's as its newest STATUS says (its live session's, or the last within [`LAST_STATUS_FOR`]), the
+    /// planner's "blocked lan" either way. Such a dial goes into the tunnel and waits out its timeout, or over iroh
+    /// reaches the peer's public address and passes for a LAN session (a phone behind its VPN once replaced its
+    /// Internet session so, 2026-12-05). Nearby dialing skips them when it plans a dial, and again when the dial's
+    /// stagger ends.
+    pub(crate) fn lan_blocked_for(&self, key: Option<&str>) -> bool {
+        let peer = key.and_then(|key| {
+            let last = self.routes.last_peer.get(key).filter(|(_, at)| at.elapsed() < LAST_STATUS_FOR);
+            self.peer_status(key).or(last.map(|(status, _)| status))
+        });
+        keeps_off_lan(&self.routes.local) || peer.is_some_and(keeps_off_lan)
+    }
+
+    /// The STATUS the peer of pair `key` sent last on its live session.
+    fn peer_status(&self, key: &str) -> Option<&Status> {
+        let context = self.pair_context(key)?;
+        self.status_session(key, &context).and_then(|id| self.routes.received.get(&id))
     }
 
     /// Whether the LAN cannot reach the pair now: this device or the peer (its live session's STATUS) is on no
@@ -368,22 +392,20 @@ impl State {
     /// entry outlives a phone's Wi-Fi), and dialing it only waits out a handshake every second while the file moves on
     /// another route. Back as soon as a STATUS says Wi-Fi or a cable again.
     pub(crate) fn lan_gone(&self, key: &str) -> bool {
-        let peer = self
-            .pair_context(key)
-            .and_then(|context| self.status_session(key, &context))
-            .and_then(|id| self.routes.received.get(&id));
-        off_lan(&self.routes.local) || peer.is_some_and(off_lan)
+        off_lan(&self.routes.local) || self.peer_status(key).is_some_and(off_lan)
     }
 
-    /// The racer's attempts for `candidate`, without the routes this side's VPN blocks, nor a LAN that cannot reach
-    /// them now, nor Bluetooth while it waits.
+    /// The racer's attempts for `candidate`, without the routes a VPN on either side blocks, nor a LAN that cannot
+    /// reach them now or that a session of theirs ran off lately, nor Bluetooth while it waits.
     pub(crate) fn usable_attempts(
         &mut self,
         candidate: &szfriends_core::nearby::merger::Candidate,
         now: f64,
     ) -> Vec<szfriends_core::nearby::racer::Attempt> {
-        let blocked = self.lan_blocked_here();
-        let gone = candidate.conversation_id.as_deref().is_some_and(|key| self.lan_gone(key));
+        let blocked = self.lan_blocked_for(candidate.conversation_id.as_deref());
+        let gone = candidate.conversation_id.as_deref().is_some_and(|key| {
+            self.lan_gone(key) || self.routes.lan_left.get(key).is_some_and(|at| at.elapsed() < LAN_LEFT_FOR)
+        });
         let mut attempts = self.nearby.racer.attempts(candidate, self.nearby.merger.matcher(), now);
         attempts.retain(|a| !(blocked && matches!(a.sighting.route, RouteMethod::Lan | RouteMethod::PeerToPeerWifi)));
         attempts.retain(|a| !(gone && a.sighting.route == RouteMethod::Lan));

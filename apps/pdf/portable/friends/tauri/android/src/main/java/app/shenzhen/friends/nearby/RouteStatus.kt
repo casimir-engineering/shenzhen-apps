@@ -74,7 +74,9 @@ object RouteStatus {
      * The VPN: full when it holds the default route, split otherwise; excluded when the app's default network is not
      * the VPN (the VPN leaves this app out); the LAN blocked when the VPN's most specific route to the LAN's address
      * sends it into the tunnel (Android 10 and later read route types: a "throw" route lets it out); bypassable when
-     * the app may go around it (`bypassable`).
+     * the app may go around it (`bypassable`). While the Wi-Fi has no IPv4 address (between networks, or as Android
+     * brings one up), the LAN counts as blocked when the VPN takes every private IPv4 range into the tunnel: left
+     * out, the core read it as open and dialed the LAN through the tunnel.
      */
     private fun vpn(
         manager: ConnectivityManager,
@@ -91,13 +93,22 @@ object RouteStatus {
         val vpn = JSObject().put("kind", if (full) "full" else "split").put("excluded", excluded)
         properties?.interfaceName?.let { vpn.put("interfaces", it) }
         if (!excluded) bypassable(caps, underlying)?.let { vpn.put("bypassable", it) }
-        if (lanAddress != null && !excluded) {
-            val best = routes.filter { it.matches(lanAddress) }.maxByOrNull { it.destination.prefixLength }
-            val into = best != null && (Build.VERSION.SDK_INT < 29 || best.type == RouteInfo.RTN_UNICAST)
-            vpn.put("lanBlocked", into)
+        if (!excluded) {
+            val into = { address: InetAddress ->
+                val best = routes.filter { it.matches(address) }.maxByOrNull { it.destination.prefixLength }
+                best != null && (Build.VERSION.SDK_INT < 29 || best.type == RouteInfo.RTN_UNICAST)
+            }
+            vpn.put("lanBlocked", if (lanAddress != null) into(lanAddress) else PRIVATE_IPV4.all(into))
         }
         return vpn
     }
+
+    /** One address in each private IPv4 range (10/8, 172.16/12, 192.168/16): where a LAN's address would be. */
+    private val PRIVATE_IPV4: List<InetAddress> = listOf(
+        byteArrayOf(10, 0, 0, 1),
+        byteArrayOf(172.toByte(), 16, 0, 1),
+        byteArrayOf(192.toByte(), 168.toByte(), 0, 1),
+    ).map { InetAddress.getByAddress(it) }
 
     /**
      * Whether this app may send around the VPN, on its own Wi-Fi or cellular network (ADR 0027 § 1, `vpn` bit 0).
