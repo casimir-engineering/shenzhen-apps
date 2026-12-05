@@ -84,6 +84,21 @@ impl State {
         }
     }
 
+    /// Every route at once: the group's first session `old` ended and `new`, another of its links with the same
+    /// device, carries the group now (`lanes_members.rs`). The sync goes on there from where it was (`moved`: what
+    /// may have been lost on `old` goes again), and copies pulled from its links go on from the bytes here.
+    pub(crate) fn own_sync_moved(&mut self, old: u64, new: u64) {
+        let Some(mut exchange) = self.devices.exchanges.remove(&old) else { return };
+        let peer = *exchange.peer_key();
+        exchange.set_fast(self.fast_session(new), self.copies_by_blocks);
+        exchange.set_pulled(self.pulls_copies(new));
+        exchange.moved(&mut self.devices.engine, &self.store);
+        self.devices.exchanges.insert(new, exchange);
+        self.devices.links.insert(peer, new);
+        self.flush_exchange(new);
+        self.reconsider_pulls();
+    }
+
     /// A session ended: its exchange stops, its partial copies stay for the next one.
     pub(crate) fn own_device_session_closed(&mut self, id: u64) {
         let Some(peer) = self.devices.exchanges.get(&id).map(|e| *e.peer_key()) else { return };

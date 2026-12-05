@@ -274,7 +274,14 @@ impl State {
         };
         let conversation = self.sessions.map.get(&id).and_then(|s| s.conversation.clone()).unwrap_or_default();
         let against = current.map_or(String::new(), |c| format!(" against {}", describe(self, c)));
-        let line = format!("race friend {}: {}{against}: {outcome}", short(&conversation), describe(self, id));
+        // Another of our devices: named by its key, as the route lines name it.
+        let device =
+            self.sessions.map.get(&id).and_then(|s| s.channel.remote_identity()).filter(|_| conversation.is_empty());
+        let who = match device {
+            Some(key) => format!("own device {}", &crate::service::hex(key)[..8]),
+            None => format!("friend {}", short(&conversation)),
+        };
+        let line = format!("race {who}: {}{against}: {outcome}", describe(self, id));
         self.nearby.trace.say(&format!("race|{conversation}"), line);
     }
 

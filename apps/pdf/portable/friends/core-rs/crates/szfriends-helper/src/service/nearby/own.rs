@@ -3,8 +3,12 @@
 //! Our devices find each other nearby by tags only they can match (each advertises a tag from the own-devices secret
 //! and its device key in the first callback slot, and matches the others'), and online as the driver reaches a
 //! friend. They connect with IK to the static key our chain gives each device, send the chain first, then run the
-//! sync exchange over SYNC frames until the session ends. One session per pair: when both dial, the one the lower key
-//! opened stays. Changes become events only while such a session is live.
+//! sync exchange over SYNC frames until the session ends. Every route at once (capability bit 11 on both sides): the
+//! first live session carries the sync and forms a group, and every other session with the device joins it as a
+//! member (`links_beside.rs`), so each usable route carries copies at once and none replaces another; when the first
+//! one ends, the next link of the group carries the sync from where it was (`lanes_members.rs`). With a peer that
+//! races: one session per pair, the better route's, and when both dial, the one the lower key opened stays. Changes
+//! become events only while such a session is live.
 
 use szfriends_core::identity::chain::DeviceChain;
 use szfriends_core::nearby::callbacks::{window, window_end};
@@ -109,8 +113,10 @@ impl State {
     }
 
     /// A candidate the matcher named after one of our devices; `false` for anyone else. Dialed as a friend is
-    /// (`dial.rs`): every route the racer allows, staggered toward the better ones, and while a session carries our
-    /// sync only a route that ranks before it, so the sync moves to it as a friend's files do (ADR 0001 § Session race).
+    /// (`dial.rs`): every route the racer allows, staggered toward the better ones. While a session carries our sync,
+    /// every route at once: each route its group has no link on, as a member beside it (Bluetooth is the route
+    /// planner's lane, rule 4); with a peer that races, only a route that ranks before it, so the sync moves to it as a
+    /// friend's files do (ADR 0001 § Session race).
     pub(crate) fn reach_own_device_candidate(&mut self, candidate: &Candidate) -> bool {
         let Some(name) = candidate.conversation_id.as_deref().and_then(|c| c.strip_prefix(OWN_DEVICE_PREFIX)) else {
             return false;
@@ -145,9 +151,19 @@ impl State {
             .map(|r| format!("{r} skipped (backing off, or not usable here)"))
             .collect();
         let mut started = false;
+        let beside = live.filter(|id| self.runs_all_routes(*id));
         for attempt in attempts.iter().filter(|a| !a.sighting.public) {
             let route = attempt.sighting.route;
-            if !should_start(attempt, current) {
+            if let Some(head) = beside {
+                if self.group_has_route(head, route) {
+                    notes.push(format!("{route} not dialed (a link of the group runs on it)"));
+                    continue;
+                }
+                if route == RouteMethod::Bluetooth {
+                    notes.push(format!("{route} left to the route planner's lane"));
+                    continue;
+                }
+            } else if !should_start(attempt, current) {
                 notes.push(format!("{route} not dialed (no better than the live {current})"));
                 continue;
             }
@@ -199,7 +215,8 @@ impl State {
         }
     }
 
-    /// Our devices online needs to reach: no session with them on a route better than a direct Internet connection.
+    /// Our devices online needs to reach: no session with them on a route better than a direct Internet connection
+    /// (every route at once: none on the Internet).
     /// Every one of our devices asks, whichever key sorts first, as the Mac helper's do: the driver settles two offers
     /// crossing. A computer that just joined must ask itself: the one it joined may have asked before this one's
     /// records were filed under the person, found nobody and is waiting out a backoff.
@@ -212,9 +229,10 @@ impl State {
         let others = self.devices.engine.other_device_keys(&self.store);
         others
             .into_iter()
-            .filter(|d| {
-                let live = self.own_device_live_link(d).map(|id| self.sessions.map[&id].channel.initiator_route());
-                reach_online(&me, d, live)
+            .filter(|d| match self.own_device_live_link(d) {
+                // Every route at once: while the group has no Internet link.
+                Some(id) if self.runs_all_routes(id) => !self.group_has_route(id, RouteMethod::Internet),
+                live => reach_online(&me, d, live.map(|id| self.sessions.map[&id].channel.initiator_route())),
             })
             .collect()
     }
@@ -256,8 +274,15 @@ impl State {
         }
         let _ = devices::note_device_seen(self.store.connection(), &remote, unix_now());
         if let Some(current) = self.own_device_live_link(&remote).filter(|c| *c != id) {
-            // Two sessions with one of our devices: the race friends' sessions run (links.rs), so the better route
-            // carries the sync and what was copying resumes on it from the bytes already here.
+            if self.all_routes_with(id, current) {
+                // Every route at once: it joins the sync's group as a member (or settles a duplicate on its route),
+                // and the sync stays where it runs.
+                self.devices.dial_after.remove(&remote);
+                self.beside(id, current);
+                return true;
+            }
+            // Two sessions with one of our devices and a peer that races: the race friends' sessions run (links.rs),
+            // so the better route carries the sync and what was copying resumes on it from the bytes already here.
             match self.race(id, current) {
                 Some(true) => self.supersede_own_device(current),
                 Some(false) => {

@@ -1,11 +1,12 @@
-//! A second session with the same device (links.rs), where both sides run every route at once (capability bit 11): it
-//! joins the group of the one it met (`lanes_members.rs`), and nothing is replaced because it ranks lower.
+//! A second session with the same device (links.rs, and own.rs for the person's own devices), where both sides run
+//! every route at once (capability bit 11): it joins the group of the one it met (`lanes_members.rs`), and nothing is
+//! replaced because it ranks lower.
 
 use super::*;
 
 impl State {
     /// Whether a new session `id` and `current`, with the same device, both run every route at once (bit 11).
-    pub(super) fn all_routes_with(&self, id: u64, current: u64) -> bool {
+    pub(in crate::service::nearby) fn all_routes_with(&self, id: u64, current: u64) -> bool {
         let head = self.head_of(current);
         let both = |s: u64| self.sessions.map.get(&s).is_some_and(|s| s.channel.all_routes());
         self.lanes && both(id) && both(head) && self.sessions.groups.by_head.contains_key(&head)
@@ -17,7 +18,7 @@ impl State {
     /// so both close the one whose initiator's key is higher (`session_a_wins` at equal rank), and both sides keep the
     /// same one. When that is the older, the newer joins first and the older closes as a member would: the group goes
     /// on, nothing restarts.
-    pub(super) fn beside(&mut self, id: u64, current: u64) {
+    pub(in crate::service::nearby) fn beside(&mut self, id: u64, current: u64) {
         let head = self.head_of(current);
         let route = self.sessions.map.get(&id).map(|s| s.meta.race_route(&s.channel)).unwrap_or(RouteMethod::None);
         let existing = self.sessions.groups.by_head.get(&head).and_then(|g| g.lanes.live_on(route, id));

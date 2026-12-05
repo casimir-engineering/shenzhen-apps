@@ -14,9 +14,11 @@
 //! On such a lane a copy's own frames are the lane's: blocks asked there (SYNC or AGAIN WANT BLOCKS) are served there,
 //! by a serve known by the lane, and its HAVEs reach that serve; the answer (BLOCKS FOLLOW or NONE), HASHES and PARTs
 //! that come there are the lane's holder's, which the pull counts as a holder of its own. Everything else on it is
-//! handled as on the first session. The side that dialed a lane for a copy closes it once no pull and no serve used
-//! it for 30 s (a friend's lane, also while no file moves by blocks in the group); the first session's end ends its
-//! lanes. A released helper refuses an own-device lane (CLOSE `LaneRefused`).
+//! handled as on the first session. Every route at once (capability bit 11 on both sides), a lane stays until it is
+//! dead or its network goes, and the group outlives its first session (`lanes_members.rs`). With a peer that races,
+//! the side that dialed a lane for a copy closes it once no pull and no serve used it for 30 s (a friend's lane, also
+//! while no file moves by blocks in the group), and the first session's end ends its lanes. A released helper refuses
+//! an own-device lane (CLOSE `LaneRefused`).
 
 use std::time::{Duration, Instant};
 
@@ -183,6 +185,13 @@ impl State {
         log!("lane #{lane} ({route}) of {who}, session #{head}: {what}");
     }
 
+    /// Every route at once: a link of a group that a copy runs on (a holder the pull here asks, or a serve here) PINGs
+    /// and is watched for silence on both sides, so a route that dies under a copy closes on both, and the group goes
+    /// on with the rest on both (`lanes_members.rs`): the side that only serves noticed nothing before.
+    pub(crate) fn copy_link_watched(&self, id: u64) -> bool {
+        self.runs_all_routes(id) && (self.pulls.holds(id) || self.again.serving.keys().any(|(on, _)| *on == id))
+    }
+
     /// Four times a second at most: serves on a slow route ask for a Bluetooth lane, and lanes nobody uses close.
     pub(crate) fn own_lanes_pass(&mut self) {
         let now = Instant::now();
@@ -225,8 +234,9 @@ impl State {
     }
 
     /// Lanes this side dialed to the person's devices, or to a friend's for a pull, close once no pull and no serve
-    /// used them for 30 s (a friend's, also while no file moves by blocks in the group).
+    /// used them for 30 s (a friend's, also while no file moves by blocks in the group): with a peer that races only.
     fn close_idle_own_lanes(&mut self, now: Instant) {
+        // Every route at once (bit 11 on both sides): a route closes only when it is dead or its network goes.
         let heads: Vec<u64> = self
             .sessions
             .groups
@@ -234,6 +244,7 @@ impl State {
             .iter()
             .filter(|(_, g)| g.device.is_some() || !g.copy_lanes.is_empty())
             .map(|(h, _)| *h)
+            .filter(|h| !self.runs_all_routes(*h))
             .collect();
         let mut idle = Vec::new();
         for head in heads {

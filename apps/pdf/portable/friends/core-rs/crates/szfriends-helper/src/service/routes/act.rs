@@ -94,9 +94,11 @@ impl State {
         if plan.lanes.contains(&RouteMethod::Bluetooth) && plan.lane_dialer != Some(Dialer::Them) {
             if let Some(head) = context.head {
                 if context.own {
-                    // An own device's lanes carry copies only, and close 30 s unused (own_lanes.rs): one while a copy
-                    // moves.
-                    if work == Work::Moving {
+                    // Every route at once, always (own_lanes.rs). With a peer that races, an own device's lanes carry
+                    // copies only and close 30 s unused: one while a copy moves.
+                    if self.runs_all_routes(head) {
+                        self.open_own_lane(head, "the route planner: every route at once");
+                    } else if work == Work::Moving {
                         self.open_own_lane(head, "the route planner: a copy moves");
                     }
                 } else {

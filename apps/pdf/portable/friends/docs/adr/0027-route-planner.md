@@ -159,7 +159,8 @@ failures since the inputs last changed), whether the Friends host is reachable, 
    see it. On the phone, a lane for a copy with another of its own devices goes before every other Bluetooth dial,
    which waits while it is due or running, and a Bluetooth dial that only upgrades an idle friend's live session
    goes only when no other runs. A peer without STATUS keeps ADR 0025's rule (the Mac waits 8 s for an Android
-   phone's dial). An own device's lane, which carries copies only, opens while a copy moves.
+   phone's dial). An own device's lane opens as a friend's does; with a peer without capability bit 11 it carries
+   copies only and opens while a copy moves.
 5. **Downgrade.** When the route carrying the session dies, the best other live route carries it (a lane or a
    standby session, as today) and rule 3 applies at once. The relay is still the last resort (ADR 0020): it opens
    only when every feasible direct route was tried since the inputs last changed and none carries the session. Then

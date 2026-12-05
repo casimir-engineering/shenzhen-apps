@@ -217,7 +217,11 @@ the friend's **group** with that device:
   like a lane. Only a duplicate on a route the group already has live is settled as the race settles one route.
   When the first session ends, the live lane or member with the lowest index carries the conversation and every
   transfer on; nothing restarts. PROFILE arriving on a member says the peer adopted it as a first session of its own
-  (its group ended there first): what this side receives by blocks is asked for again, from where it stands.
+  (its group ended there first): what this side receives by blocks is asked for again, from where it stands. The
+  sync with another of the person's own devices runs the same way: its group takes members and outlives its first
+  session, the next link carries the sync from what the other device acknowledged (HELLO again on it), copies pulled
+  from its links go on from the bytes here, and its lanes stay until they are dead. A link a copy runs on PINGs and
+  is watched on both sides, so a route that dies under a copy ends on both.
 - Either side may send any application frame on any live lane of the group. Each side sends messages and control
   frames on its best-ranked live lane (the owner's route order, then the lowest index) and spreads PARTs by the
   scheduler (§ 7). Causality keeps order where it matters: HASHES and PART follow the OFFER_REPLY that accepted, HAVE

@@ -21,6 +21,15 @@ impl PullArea {
         let Some(current) = self.current.as_ref() else { return Vec::new() };
         current.holders.iter().filter(|(id, h)| h.head == **id).map(|(id, h)| (*id, h.via == Via::Sync)).collect()
     }
+
+    /// The first session `old` of a holder's group ended and `new` carries the group now (`lanes_members.rs`): the
+    /// holders that were its lanes or members are `new`'s.
+    pub(crate) fn head_moved(&mut self, old: u64, new: u64) {
+        let Some(current) = self.current.as_mut() else { return };
+        for holder in current.holders.values_mut().filter(|h| h.head == old) {
+            holder.head = new;
+        }
+    }
 }
 
 impl State {

@@ -22,8 +22,9 @@
 //! closes one silent 10 s) or its session ends. Another lane on the same route is never opened here: the helper
 //! decrypts on one thread, so it would add no core, and nothing reports `cpu_bound`.
 //!
-//! The sync session with another of the person's own devices forms a group too; its lanes (Bluetooth only, dialed by
-//! either side for a copy) are `own_lanes.rs`'s.
+//! The sync session with another of the person's own devices forms a group too (`own_lanes.rs`): every route at once,
+//! it takes members and outlives its first session as a friend's does, and the next link carries the sync; with a
+//! peer that races, its lanes (Bluetooth only, dialed by either side for a copy) end with the sync session.
 
 use std::collections::HashMap;
 
@@ -267,9 +268,10 @@ impl State {
     pub(crate) fn lane_closed(&mut self, id: u64) {
         if self.sessions.groups.by_head.contains_key(&id) {
             let superseded = self.sessions.map.get(&id).is_none_or(|s| s.meta.superseded);
-            // An own-device group ends with its sync session: its lanes carry copies only, never the sync.
+            // An own-device group with a peer that races ends with its sync session: its lanes carry copies only.
+            // Every route at once, it goes on as a friend's does, and the next link carries the sync.
             let own = self.sessions.groups.by_head.get(&id).is_some_and(|g| g.device.is_some());
-            if superseded || own || !self.promote_lane(id) {
+            if superseded || (own && !self.runs_all_routes(id)) || !self.promote_lane(id) {
                 self.end_group(id);
             }
             return;
@@ -460,7 +462,11 @@ impl State {
 
     /// Whether a file moves by blocks within this session's group, and whether the peer owes us something: the
     /// liveness a fast session or lane asks of its channel (both sides ping on fast sessions, so watching is safe).
+    /// Every route at once, a link a copy runs on is both (`own_lanes.rs`).
     pub(crate) fn block_liveness(&self, id: u64) -> (bool, bool) {
+        if self.copy_link_watched(id) {
+            return (true, true);
+        }
         let head = self.head_of(id);
         let Some(session) = self.sessions.map.get(&head) else { return (false, false) };
         let sending = !session.block_senders.is_empty();

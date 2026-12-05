@@ -218,6 +218,28 @@ impl SyncExchange {
         self.serving.as_ref().map(|(id, fraction)| (id.as_str(), *fraction))
     }
 
+    /// Another session with the same device carries this exchange now (every route at once: the one it ran on ended
+    /// and the next link of its group goes on). What went on the old one and was not acknowledged may be lost, so it
+    /// goes again from what the other device acknowledged; a copy goes on from the bytes here (by blocks, from its
+    /// map); and HELLO tells the other device what this one holds, so it does the same. Nothing starts over.
+    pub fn moved(&mut self, engine: &mut SyncEngine, store: &Store) {
+        self.sent = self.peer_vector.clone().unwrap_or_default();
+        self.outstanding = 0;
+        let by_parts = self.copy.as_ref().is_some_and(|c| c.blocks.is_none());
+        if by_parts {
+            if let Some(copy) = self.copy.as_mut() {
+                copy.requested = copy.received;
+            }
+        } else if let Some(blocks) = self.copy.take().and_then(|c| c.blocks) {
+            blocks.pause(); // asked again from its map by the next pump
+        }
+        self.start(engine, store);
+        if by_parts {
+            self.request_more();
+        }
+        self.pump(engine, store);
+    }
+
     /// The session ended: partial copies stay for the next one.
     pub fn stop(&mut self) {
         self.stopped = true;

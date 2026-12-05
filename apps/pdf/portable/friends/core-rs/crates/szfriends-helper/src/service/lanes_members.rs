@@ -1,7 +1,8 @@
-//! A group that outlives its first session (`lanes.rs`): who carries the conversation when the first session ends,
-//! and members (every route at once: capability bit 11 on both sides): a session of its own with the same device that
-//! came up beside the group's first session joins it instead of racing it. And which routes a group runs on, so every
-//! route with no link of the group opens beside it and none in its place.
+//! A group that outlives its first session (`lanes.rs`): who carries the conversation (or, with another of the
+//! person's own devices, the sync) when the first session ends, and members (every route at once: capability bit 11
+//! on both sides): a session of its own with the same device that came up beside the group's first session joins it
+//! instead of racing it, a friend's or one of the person's own devices alike. And which routes a group runs on, so
+//! every route with no link of the group opens beside it and none in its place.
 
 use super::*;
 
@@ -13,6 +14,7 @@ impl State {
     /// again. Transfers go on where they are. `false` when nothing is live, and the group ends.
     pub(super) fn promote_lane(&mut self, id: u64) -> bool {
         let Some(mut group) = self.sessions.groups.by_head.remove(&id) else { return false };
+        let own = group.device.is_some();
         if group.lanes.lane_down(id) {
             self.sessions.groups.by_head.insert(id, group);
             return false;
@@ -62,10 +64,16 @@ impl State {
                 *first = head;
             }
         }
+        self.pulls.head_moved(id, head);
         self.leaves_again(head, id);
         self.boost_group_moved(id, head);
         self.sessions.groups.late_answered.retain(|(lane, _, _)| *lane != id);
-        log!("#{id} ended: #{head} carries the conversation now, transfers continue");
+        if own {
+            log!("#{id} ended: #{head} carries the sync with our device now, copies continue");
+            self.own_sync_moved(id, head);
+        } else {
+            log!("#{id} ended: #{head} carries the conversation now, transfers continue");
+        }
         if let (true, Some(conversation)) = (peer_left, conversation.as_deref()) {
             // The peer left that session (a restart): what we receive is asked for again from where it stands.
             if let Some(new) = self.sessions.map.get_mut(&head) {
@@ -99,7 +107,7 @@ impl State {
         let route = session.meta.race_route(&session.channel);
         let hash = session.channel.handshake_hash().copied();
         let Some(group) = self.sessions.groups.by_head.get_mut(&head) else { return false };
-        if group.device.is_some() || group.lanes.live_on(route, id).is_some_and(|l| Some(l) != over) {
+        if group.lanes.live_on(route, id).is_some_and(|l| Some(l) != over) {
             return false;
         }
         // The peer's group may have this session as its first (crossed dials): its lanes carry this one's tokens.
@@ -107,7 +115,7 @@ impl State {
         let Some(index) = group.lanes.join_with_tokens(id, route, tokens) else { return false };
         self.sessions.groups.head_of.insert(id, head);
         if let Some(s) = self.sessions.map.get_mut(&id) {
-            // Its frames are the first session's; the conversation, its outbox and its files stay there.
+            // Its frames are the first session's; the conversation (or the sync), its outbox and its files stay there.
             s.conversation = None;
             s.meta.adopted = false;
         }
@@ -144,12 +152,12 @@ impl State {
         }
     }
 
-    /// Whether the session carrying a device (`head`, or any of its group) runs every route at once: bit 11 on both
-    /// sides, and a group to join. Then every route with no link of the group is opened beside it, none in its place.
+    /// Whether the session carrying a device (`head`, or any of its group; a friend's or another of the person's own)
+    /// runs every route at once: bit 11 on both sides, and a group to join. Then every route with no link of the group is opened beside it, none in its place.
     pub(crate) fn runs_all_routes(&self, id: u64) -> bool {
         let head = self.head_of(id);
         self.lanes
-            && self.sessions.groups.by_head.get(&head).is_some_and(|g| g.device.is_none())
+            && self.sessions.groups.by_head.contains_key(&head)
             && self.sessions.map.get(&head).is_some_and(|s| s.channel.all_routes())
     }
 
