@@ -431,6 +431,8 @@ pub(crate) struct State {
     /// The transfers waiting when the views last heard (nothing moved for a few seconds): their cards say so, and
     /// drop the speed and time left, without waiting for another change.
     pub waiting_shown: Vec<String>,
+    /// Periodic work that runs again only once its inputs changed (`timers.rs`).
+    pub(crate) gates: timers::Gates,
     /// Answered once the thread has closed the store (shutdown).
     stopped: Option<Sender<()>>,
 }
@@ -446,7 +448,10 @@ fn run(mut state: State, inbox: Receiver<Input>) {
     let mut later = std::collections::VecDeque::new();
     let mut ticked = std::time::Instant::now();
     loop {
-        let mut wait = state.next_wakeup().min(Duration::from_millis(250));
+        // The next deadline any timer has, or the periodic work's next turn (four times a second while anything moves,
+        // once a second while idle: `State::tick_every`).
+        let tick_every = state.tick_every();
+        let mut wait = state.next_wakeup().min(tick_every.saturating_sub(ticked.elapsed()));
         if state.dirty {
             let since = state.views_at.map_or(VIEWS_EVERY, |at| at.elapsed());
             wait = wait.min(VIEWS_EVERY.saturating_sub(since));
@@ -477,14 +482,11 @@ fn run(mut state: State, inbox: Receiver<Input>) {
                     }
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {
-                ticked = std::time::Instant::now();
-                state.tick();
-            }
+            Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        // Timers run every 250 ms even while a copy's bytes never let the inbox time out (staged dials, reconsider).
-        if ticked.elapsed() >= Duration::from_millis(250) {
+        // Also while a copy's bytes never let the inbox time out (staged dials, reconsider).
+        if ticked.elapsed() >= state.tick_every() || state.tick_due() {
             ticked = std::time::Instant::now();
             state.tick();
         }

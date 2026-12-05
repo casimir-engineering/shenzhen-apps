@@ -77,6 +77,12 @@ pub struct Attempt {
     pub(super) answered: bool,
     pub(super) connected: bool,
     pub(super) last_route_check: f64,
+    /// When the attempt started, and when it asked for the relay: an attempt with no stream gives up at
+    /// [`ATTEMPT_LIMIT`](super::ATTEMPT_LIMIT) from the first, or [`RELAY_LIMIT`](super::RELAY_LIMIT) from the second.
+    pub(super) started: f64,
+    pub(super) relay_since: f64,
+    /// The friend ended their side while we had no stream: they are there but no path was found.
+    pub(super) friend_ended: bool,
     #[cfg_attr(not(feature = "quic"), allow(dead_code))]
     pub(super) quic: super::attempt_quic::QuicState,
 }
@@ -114,6 +120,9 @@ impl Attempt {
             answered: false,
             connected: false,
             last_route_check: 0.0,
+            started: f64::INFINITY,
+            relay_since: f64::NEG_INFINITY,
+            friend_ended: false,
             quic: Default::default(),
         }
     }
@@ -156,6 +165,20 @@ impl Attempt {
         self.connected
     }
 
+    /// When an attempt with no stream stops trying: the friend is there but nothing reached them, and trying on
+    /// costs both sides for nothing. One waiting while another route carries the session (standby) keeps going.
+    pub(super) fn give_up_at(&self) -> f64 {
+        if self.ended || self.connected || self.order.phase() == Phase::Standby {
+            return f64::INFINITY;
+        }
+        (self.started + super::ATTEMPT_LIMIT).max(self.relay_since + super::RELAY_LIMIT)
+    }
+
+    /// Whether the attempt ended having found no way to the friend (rather than being closed here or losing its sid).
+    pub fn friend_ended(&self) -> bool {
+        self.friend_ended
+    }
+
     /// Whether the friend's message 1 on a new sid starts their side over rather than continuing this attempt: an offer
     /// for a connection this attempt already answered, under another certificate (the friend's helper restarted, as
     /// a phone's does when the app updates), or any offer while our own offer carries a stream they no longer have.
@@ -189,6 +212,7 @@ impl Attempt {
     }
 
     pub fn start(&mut self, ctx: &mut Ctx<'_>) {
+        self.started = ctx.context.now();
         if self.role == Role::Offerer {
             // The offer exists only to be sealed to the friend's static key in IK message 1 (gating rule 1).
             self.answer_deadline = ctx.context.now() + ANSWER_TIMEOUT;
@@ -362,7 +386,8 @@ impl Attempt {
                     }
                 }
                 ItemType::End => {
-                    // The friend's side of this attempt is over (a better route won, or they cancelled).
+                    // The friend's side of this attempt is over (a better route won, they cancelled, or they gave up).
+                    self.friend_ended = !self.connected;
                     self.finish(ctx);
                     return;
                 }

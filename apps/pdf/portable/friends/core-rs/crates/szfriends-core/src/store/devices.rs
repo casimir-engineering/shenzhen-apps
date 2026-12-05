@@ -92,8 +92,10 @@ fn write_chain(conn: &Connection, chain: &DeviceChain, own: bool) -> Result<()> 
 }
 
 pub fn own_chain(conn: &Connection) -> Result<Option<DeviceChain>> {
-    let Some((data, _)) = stored_chain(conn, "WHERE own = 1", None)? else { return Ok(None) };
-    Ok(DeviceChain::decode(&data, None).ok())
+    super::memo::kept(conn, "own_chain", &[], || {
+        let Some((data, _)) = stored_chain(conn, "WHERE own = 1", None)? else { return Ok(None) };
+        Ok(DeviceChain::decode(&data, None).ok())
+    })
 }
 
 /// The own chain, writing its genesis first when there is none (an existing single-device profile becomes a chain
@@ -218,21 +220,25 @@ fn key(bytes: Vec<u8>) -> [u8; 32] {
 
 /// The root an authorized device speaks for, in any kept chain.
 pub fn root_for_device(conn: &Connection, device: &[u8; 32]) -> Result<Option<[u8; 32]>> {
-    let root: Option<Vec<u8>> = conn
-        .query_row("SELECT root_pk FROM chain_devices WHERE device_pk = ?1 AND state = 1", [device.to_vec()], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    Ok(root.map(key))
+    super::memo::kept(conn, "root_for_device", device, || {
+        let root: Option<Vec<u8>> = conn
+            .query_row("SELECT root_pk FROM chain_devices WHERE device_pk = ?1 AND state = 1", [device.to_vec()], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(root.map(key))
+    })
 }
 
 pub fn is_revoked_device(conn: &Connection, device: &[u8; 32]) -> Result<bool> {
-    let count: i64 = conn.query_row(
-        "SELECT count(*) FROM chain_devices WHERE device_pk = ?1 AND state = 2",
-        [device.to_vec()],
-        |r| r.get(0),
-    )?;
-    Ok(count > 0)
+    super::memo::kept(conn, "is_revoked_device", device, || {
+        let count: i64 = conn.query_row(
+            "SELECT count(*) FROM chain_devices WHERE device_pk = ?1 AND state = 2",
+            [device.to_vec()],
+            |r| r.get(0),
+        )?;
+        Ok(count > 0)
+    })
 }
 
 pub fn static_key_for_device(conn: &Connection, device: &[u8; 32], root: &[u8; 32]) -> Result<Option<[u8; 32]>> {

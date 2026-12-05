@@ -38,9 +38,12 @@ use crate::transport::{RelayCredentials, Role, TransportConfig};
 
 /// An offer whose sid gets no answer within this is given up: a friend who is not online stays silent.
 pub const ANSWER_TIMEOUT: f64 = 15.0;
-/// After an attempt that reached nobody or found no path: the next one waits this long, doubling to the maximum.
-pub const BACKOFF_FIRST: f64 = 30.0;
-pub const BACKOFF_MAX: f64 = 900.0;
+/// After an attempt that reached nobody or found no path, the next one waits the next of these (the last one again
+/// after that), until the network changes or the friend shows signs of life.
+pub const BACKOFF_STEPS: [f64; 5] = [60.0, 120.0, 300.0, 600.0, 1800.0];
+/// An attempt with no stream gives up this long after it started, or this long after it asked for the relay if later.
+pub const ATTEMPT_LIMIT: f64 = 20.0;
+pub const RELAY_LIMIT: f64 = 10.0;
 /// Connection numbers are one byte in the signalling.
 pub const CONNECTIONS_MAX: usize = 250;
 /// How often the selected pair under an open stream is read again.
@@ -53,7 +56,10 @@ pub struct Driver {
     attempts: HashMap<u64, Attempt>,
     next_attempt: u64,
     backoff_until: HashMap<[u8; 32], f64>,
-    backoff_wait: HashMap<[u8; 32], f64>,
+    /// How many waits in a row each friend had: the index of their next one in [`BACKOFF_STEPS`].
+    backoff_step: HashMap<[u8; 32], usize>,
+    /// The nearby route each backed-off friend had when the wait began: a change ends it.
+    backoff_nearby: HashMap<[u8; 32], RouteMethod>,
     /// Friends whose backoff is for nobody answering (presence, which the planner leaves alone), not for no path.
     backoff_nobody: std::collections::HashSet<[u8; 32]>,
     /// What [`DriverEvent::DirectTry`] last said per friend.
@@ -83,7 +89,8 @@ impl Driver {
             attempts: HashMap::new(),
             next_attempt: 1,
             backoff_until: HashMap::new(),
-            backoff_wait: HashMap::new(),
+            backoff_step: HashMap::new(),
+            backoff_nearby: HashMap::new(),
             backoff_nobody: Default::default(),
             direct_trying: HashMap::new(),
             replay: ReplayCache::new(REPLAY_CAPACITY),
@@ -134,14 +141,12 @@ impl Driver {
     fn output(&mut self, output: Output, peer: [u8; 32], host: &mut dyn SignalHost) {
         match output {
             Output::Stream { friend, stream, route, initiator, .. } => {
-                self.backoff_until.remove(&friend);
-                self.backoff_wait.remove(&friend);
+                self.end_backoff(&friend);
                 self.events.push(DriverEvent::Stream { friend, stream, route, initiator });
                 self.nearby_routes_changed(host);
             }
             Output::QuicStream { friend, stream, route, initiator, .. } => {
-                self.backoff_until.remove(&friend);
-                self.backoff_wait.remove(&friend);
+                self.end_backoff(&friend);
                 self.events.push(DriverEvent::QuicStream { friend, stream, route, initiator });
                 self.nearby_routes_changed(host);
             }
@@ -149,11 +154,15 @@ impl Driver {
                 let Some(attempt) = self.attempts.remove(&id) else { return };
                 self.context.connections.retain(|_, (owner, _)| *owner != id);
                 let nobody = attempt.role() == Role::Offerer && !attempt.answered();
-                let unreachable = attempt.order.end_reason() == EndReason::Unreachable;
+                // No path: the order ran out of ways or time, or the friend ended their side first. One closed here or
+                // that lost its sid with a host connection waits for nothing.
+                let unreachable = attempt.order.end_reason() == EndReason::Unreachable || attempt.friend_ended();
                 if !self.stopped && !attempt.connected() && (nobody || unreachable) {
-                    let wait = self.backoff_wait.get(&peer).map_or(BACKOFF_FIRST, |w| (w * 2.0).min(BACKOFF_MAX));
-                    self.backoff_wait.insert(peer, wait);
+                    let step = self.backoff_step.get(&peer).copied().unwrap_or(0);
+                    self.backoff_step.insert(peer, step + 1);
+                    let wait = BACKOFF_STEPS[step.min(BACKOFF_STEPS.len() - 1)];
                     self.backoff_until.insert(peer, self.context.now() + wait);
+                    self.backoff_nearby.insert(peer, self.friends.nearby_route(&peer));
                     if nobody {
                         self.backoff_nobody.insert(peer);
                     } else {
@@ -200,9 +209,20 @@ impl Driver {
         self.start(Attempt::offerer(id, friend), host);
     }
 
-    /// Ends the backoff of a friend whose record appeared (they came online).
+    /// Ends the backoff of a friend whose record appeared (they came online) when it was for nobody answering: one
+    /// who answered but could not be reached is still there, and their record says nothing new.
     pub fn friend_appeared(&mut self, key: &[u8; 32]) {
+        if self.backoff_nobody.contains(key) {
+            self.end_backoff(key);
+        }
+    }
+
+    /// The friend showed signs of life, or a session formed: the next attempt goes at once, and waits start over.
+    fn end_backoff(&mut self, key: &[u8; 32]) {
         self.backoff_until.remove(key);
+        self.backoff_step.remove(key);
+        self.backoff_nearby.remove(key);
+        self.backoff_nobody.remove(key);
     }
 
     pub fn backed_off(&self, key: &[u8; 32]) -> bool {
@@ -222,6 +242,14 @@ impl Driver {
     }
 
     pub fn nearby_routes_changed(&mut self, host: &mut dyn SignalHost) {
+        // A friend seen nearby, or one whose nearby session ended, is tried again without waiting.
+        let moved: Vec<[u8; 32]> = (self.backoff_nearby.iter())
+            .filter(|(key, route)| self.friends.nearby_route(key) != **route)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in moved {
+            self.end_backoff(&key);
+        }
         let ids: Vec<u64> = self.attempts.keys().copied().collect();
         for id in ids {
             let Some(peer) = self.attempts.get(&id).filter(|a| !a.ended()).map(Attempt::peer) else { continue };
@@ -291,14 +319,15 @@ impl Driver {
                 let ours = &self.attempts[&id];
                 if !ours.connected() && !ours.answered() {
                     self.with_attempt(id, host, |a, ctx| a.close(ctx));
-                    self.backoff_until.remove(&key);
-                    self.backoff_wait.remove(&key);
+                    self.end_backoff(&key);
                     self.reach_friend(&key, host);
                 }
                 return;
             }
             self.with_attempt(id, host, |a, ctx| a.close(ctx));
         }
+        // The friend is dialling us: whatever we wait for them is over.
+        self.end_backoff(&key);
         let id = self.next_attempt;
         self.next_attempt += 1;
         self.start(Attempt::answerer(id, friend, session, sid, items), host);
@@ -328,7 +357,10 @@ impl Driver {
     /// cut off with the old connection counted as nobody answering, and its wait would otherwise hold the next one
     /// back (a check-in for the person after a device was renamed, a host restarting).
     pub fn host_available(&mut self) {
-        self.backoff_until.clear();
+        let nobody = std::mem::take(&mut self.backoff_nobody);
+        for key in &nobody {
+            self.end_backoff(key);
+        }
     }
 
     pub fn sid_ended(&mut self, sid: &str, host: &mut dyn SignalHost) {
@@ -397,7 +429,9 @@ impl Driver {
         }
         self.context.network_changed();
         self.backoff_until.clear();
-        self.backoff_wait.clear();
+        self.backoff_step.clear();
+        self.backoff_nearby.clear();
+        self.backoff_nobody.clear();
         let ids: Vec<u64> = self.attempts.keys().copied().collect();
         for id in ids {
             self.with_attempt(id, host, Attempt::network_changed);

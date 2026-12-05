@@ -329,22 +329,28 @@ impl Store {
             "identity_pk = coalesce((SELECT identity_pk FROM friends WHERE identity_pk = ?1), (SELECT d.root_pk \
                       FROM chain_devices d JOIN device_chains c ON c.root_pk = d.root_pk WHERE d.device_pk = ?1 AND \
                       d.state = 1 AND c.own = 0))";
-        person_where(&self.conn, clause, &key.to_vec())
+        super::memo::kept(&self.conn, "person_with_identity_key", key, || {
+            person_where(&self.conn, clause, &key.to_vec())
+        })
     }
 
     pub fn person_with_conversation(&self, conversation_id: &str) -> Result<Option<Person>> {
-        person_where(&self.conn, "conversation_id = ?1", &conversation_id)
+        super::memo::kept(&self.conn, "person_with_conversation", conversation_id.as_bytes(), || {
+            person_where(&self.conn, "conversation_id = ?1", &conversation_id)
+        })
     }
 
     /// Everyone, latest interaction first.
     pub fn people_by_latest_interaction(&self) -> Result<Vec<Person>> {
-        let sql = format!(
-            "SELECT {PERSON_COLUMNS}, {PERSON_READ_COLUMNS} FROM friends ORDER BY last_interaction_at DESC, \
-             conversation_id"
-        );
-        let mut statement = self.conn.prepare(&sql)?;
-        let people = statement.query_map([], person_from_row)?.collect::<std::result::Result<_, _>>()?;
-        Ok(people)
+        super::memo::kept(&self.conn, "people_by_latest_interaction", &[], || {
+            let sql = format!(
+                "SELECT {PERSON_COLUMNS}, {PERSON_READ_COLUMNS} FROM friends ORDER BY last_interaction_at DESC, \
+                 conversation_id"
+            );
+            let mut statement = self.conn.prepare(&sql)?;
+            let people = statement.query_map([], person_from_row)?.collect::<std::result::Result<_, _>>()?;
+            Ok(people)
+        })
     }
 
     /// Records a history item (`true`) or recognises one already kept (`false`): a resent message is acknowledged

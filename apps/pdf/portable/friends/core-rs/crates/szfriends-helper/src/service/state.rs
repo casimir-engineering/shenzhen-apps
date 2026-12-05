@@ -115,6 +115,7 @@ impl State {
             moving_shown: Vec::new(),
             carrying_shown: Vec::new(),
             waiting_shown: Vec::new(),
+            gates: Default::default(),
             stopped: None,
         }
     }

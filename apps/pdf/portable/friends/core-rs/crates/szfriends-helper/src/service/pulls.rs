@@ -110,6 +110,11 @@ pub struct PullArea {
 }
 
 impl PullArea {
+    /// When the first file no holder could give may be tried again.
+    pub(crate) fn next_try(&self) -> Option<std::time::Instant> {
+        self.not_before.values().min().copied()
+    }
+
     /// How many devices serve `transfer` in the pull running now, and how many of them are the person's own
     /// computers ("From 2 of your computers").
     pub(crate) fn holders(&self, transfer: &str) -> (u32, u32) {

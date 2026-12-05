@@ -195,7 +195,7 @@ impl State {
             return;
         }
         self.routes.status_checked_at = Some(now);
-        for id in ids {
+        for &id in &ids {
             let Some(mut status) = self.status_for(id) else { continue };
             let send = match self.routes.sent.get_mut(&id) {
                 None => true,
@@ -217,6 +217,16 @@ impl State {
                 self.routes.sent.insert(id, Sent { facts: status, at: now, due: None });
                 self.routes.events += 1;
                 self.flush_writes(id);
+            } else if let Some(sent) = self.routes.sent.get_mut(&id) {
+                // Tried again after another wait, not on every pass of the loop.
+                sent.due = Some(now + COALESCE);
+            }
+        }
+        // A change due on a session that no longer carries STATUS (superseded, closing) is never sent: its time,
+        // once past, would hold the loop awake.
+        for (id, sent) in self.routes.sent.iter_mut() {
+            if !ids.contains(id) {
+                sent.due = None;
             }
         }
     }

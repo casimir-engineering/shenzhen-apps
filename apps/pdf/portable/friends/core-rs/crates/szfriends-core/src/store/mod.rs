@@ -17,6 +17,7 @@ pub mod disk;
 mod friend_links;
 pub mod links;
 pub mod media;
+mod memo;
 mod migrate;
 mod outbox;
 mod people;
@@ -191,6 +192,7 @@ impl Store {
             "PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; \
              PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA checkpoint_fullfsync=ON;",
         )?;
+        memo::forget();
         let migrations = options.migrations.clone().unwrap_or_else(|| SHIPPED.to_vec());
         let code_version = migrations.iter().map(|m| m.version).max().unwrap_or(0);
         let (_, min_reader) = migrate::read_versions(&conn)?;
@@ -339,7 +341,10 @@ impl Store {
     /// `BEGIN IMMEDIATE` ... `COMMIT`; an error from `body` rolls everything back. Inside a batch, a savepoint: an
     /// error rolls back this write only, and the batch's commit makes it durable.
     pub(crate) fn write<T>(&mut self, body: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        // Whatever this writes, commits or undoes, reads kept before it are read again (`memo.rs`).
+        memo::forget();
         if self.batch.is_some() {
+            self.batch_transaction()?;
             self.conn.execute_batch("SAVEPOINT store_write")?;
             return match body(&self.conn) {
                 Ok(value) => {
@@ -348,14 +353,22 @@ impl Store {
                 }
                 Err(error) => {
                     let _ = self.conn.execute_batch("ROLLBACK TO store_write; RELEASE store_write");
+                    memo::forget();
                     Err(error)
                 }
             };
         }
         let transaction = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let value = body(&transaction)?;
-        transaction.commit()?;
-        Ok(value)
+        let value = body(&transaction);
+        let value = value.and_then(|value| Ok(transaction.commit().map(|()| value)?));
+        memo::forget();
+        value
+    }
+
+    /// A number that changes whenever anything in the store may have: work whose inputs are all here can be skipped
+    /// while it stays the same.
+    pub fn version(&self) -> u64 {
+        memo::version(&self.conn)
     }
 }
 
