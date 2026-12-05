@@ -142,8 +142,10 @@ pub struct ChannelConfig {
     /// The route's efficient write size; the bytes handed to the link stay under four times it (at least 4 KiB), so
     /// a message queued now can still overtake file chunks.
     pub preferred_write_size: usize,
-    /// While [`SecureChannel::set_liveness`] asks for it: PING after this long without sending anything.
+    /// While [`SecureChannel::set_liveness`] asks for it: PING after this long without sending anything, or after
+    /// `keepalive_idle` once nothing but PINGs went either way for that long and nothing is watched or queued.
     pub keepalive: Duration,
+    pub keepalive_idle: Duration,
     /// While [`SecureChannel::set_liveness`] watches: close after hearing nothing this long; on a session whose
     /// initiator declared Bluetooth, `silence_bluetooth`; on a fast session over the LAN or direct Wi-Fi,
     /// `silence_fast`.
@@ -170,6 +172,7 @@ impl Default for ChannelConfig {
             refusal_delay: Duration::from_millis(consts::REFUSAL_DELAY_MILLISECONDS),
             preferred_write_size: 65_536,
             keepalive: Duration::from_millis(consts::KEEPALIVE_MILLISECONDS),
+            keepalive_idle: Duration::from_millis(consts::KEEPALIVE_IDLE_MILLISECONDS),
             silence: Duration::from_millis(consts::SILENCE_MILLISECONDS),
             silence_bluetooth: Duration::from_millis(consts::SILENCE_BLUETOOTH_MILLISECONDS),
             silence_fast: Duration::from_millis(consts::SILENCE_FAST_MILLISECONDS),

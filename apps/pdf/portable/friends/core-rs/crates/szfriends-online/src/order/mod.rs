@@ -489,4 +489,9 @@ impl Order {
     pub fn close(&mut self) -> u32 {
         self.end_with(EndReason::Closed)
     }
+
+    /// The attempt ran out of time with no stream: no way to the friend was found.
+    pub fn give_up(&mut self) -> u32 {
+        self.end_with(EndReason::Unreachable)
+    }
 }

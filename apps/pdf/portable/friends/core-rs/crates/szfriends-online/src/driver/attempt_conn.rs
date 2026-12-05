@@ -294,6 +294,7 @@ impl Attempt {
             self.quic_open_direct(ctx);
         }
         if !self.ended && actions & action::OPEN_RELAY != 0 && !self.quic_carries() {
+            self.relay_since = ctx.context.now();
             self.open_relay(ctx);
         }
         if !self.ended && actions & action::START_PREDICTION != 0 {
@@ -366,7 +367,7 @@ impl Attempt {
     pub fn next_deadline(&self) -> f64 {
         let answer = if self.answered { f64::INFINITY } else { self.answer_deadline };
         let routes = if self.connected { self.last_route_check + ROUTE_INTERVAL } else { f64::INFINITY };
-        self.order.next_deadline().min(answer).min(routes).min(self.quic_deadline())
+        self.order.next_deadline().min(answer).min(routes).min(self.quic_deadline()).min(self.give_up_at())
     }
 
     pub fn fire_timers(&mut self, ctx: &mut Ctx<'_>) {
@@ -374,8 +375,10 @@ impl Attempt {
             return;
         }
         let now = ctx.context.now();
-        if !self.answered && !self.connected && self.answer_deadline <= now {
-            // Nobody answered: an offline friend and a refusal look the same, and both end the attempt quietly.
+        let gave_up = self.give_up_at() <= now && self.order.give_up() != 0;
+        if gave_up || (!self.answered && !self.connected && self.answer_deadline <= now) {
+            // Nobody answered (an offline friend and a refusal look the same), or no way was found in time: either
+            // ends the attempt quietly.
             self.finish(ctx);
             return;
         }

@@ -1,6 +1,7 @@
 //! Liveness while a transfer runs (ADR 0018 § 7). A route that goes out of range stays open to TCP and L2CAP for
 //! minutes, so the session notices instead: its driver says when a transfer needs it ([`SecureChannel::set_liveness`]),
-//! the channel sends PING after a second without sending anything, so the peer always hears something, and closes
+//! the channel sends PING after a second without sending anything (four once nothing moves and nothing is owed: an
+//! offer waiting for its answer), so the peer always hears something, and closes
 //! after the silence limit without hearing a byte. Every minor knows PING and ignores it, so released peers simply
 //! receive it; against them the driver watches only while their own traffic is due (PROGRESS for bytes sent, CHUNKs
 //! for an incomplete file), which they send anyway.
@@ -20,6 +21,8 @@ pub(super) struct Liveness {
     watch: bool,
     sent_at: Duration,
     heard_at: Duration,
+    /// When a frame other than PING last went either way: until `keepalive_idle` after it, PINGs stay a second apart.
+    pub(super) active_at: Duration,
     /// When the timers last ran: a longer gap is this side's own stall (a busy loop, sleep), not the peer's silence.
     checked_at: Option<Duration>,
     /// The newest STATUS a PING brought (ADR 0027 § 1), until the driver takes it.
@@ -99,10 +102,22 @@ impl SecureChannel {
             return None;
         }
         let live = &self.liveness;
-        let ping = live.keepalive.then(|| live.sent_at + self.config.keepalive);
+        let ping = live.keepalive.then(|| live.sent_at + self.ping_every(live.sent_at + self.config.keepalive));
         // While watching, wake at least every keepalive, so a long gap between runs means this side stalled.
         let silence = live.watch.then(|| (live.heard_at + self.silence_limit()).min(self.timer_floor()));
         ping.into_iter().chain(silence).min()
+    }
+
+    /// How long after the last send the next PING goes, as of `now`: every `keepalive` while anything is watched,
+    /// queued or moved within `keepalive_idle`, else every `keepalive_idle`.
+    fn ping_every(&self, now: Duration) -> Duration {
+        let live = &self.liveness;
+        let quiet = now.saturating_sub(live.active_at) >= self.config.keepalive_idle;
+        if live.watch || !quiet || !self.control_queue.is_empty() || !self.bulk_queue.is_empty() {
+            self.config.keepalive
+        } else {
+            self.config.keepalive_idle
+        }
     }
 
     fn timer_floor(&self) -> Duration {
@@ -115,6 +130,7 @@ impl SecureChannel {
             return;
         }
         let keepalive = self.config.keepalive;
+        let every = self.ping_every(now);
         let limit = self.silence_limit();
         let live = &mut self.liveness;
         if live.watch {
@@ -130,8 +146,8 @@ impl SecureChannel {
             }
         }
         let live = &mut self.liveness;
-        // One PING at a time: when the link takes nothing (a silent route), the next waits for another second.
-        if live.keepalive && now.saturating_sub(live.sent_at) >= keepalive && self.control_queue.is_empty() {
+        // One PING at a time: when the link takes nothing (a silent route), the next waits for another interval.
+        if live.keepalive && now.saturating_sub(live.sent_at) >= every && self.control_queue.is_empty() {
             live.sent_at = now;
             self.enqueue_channel_frame(&Frame::new(FrameType::Ping));
             self.pump_writes(now);

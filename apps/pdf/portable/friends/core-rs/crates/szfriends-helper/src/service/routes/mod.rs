@@ -102,6 +102,8 @@ pub(crate) struct RoutesArea {
     network: NetworkFacts,
     /// What the platform (or the desktop's own tables) said last.
     pub(crate) platform: crate::nearby::platform_status::PlatformStatus,
+    /// On a computer, whether it is on a Wi-Fi network, as read with `platform` (`None` before the first read).
+    pub(crate) wifi_standing: Option<Option<szfriends_core::nearby::WifiStanding>>,
     background: bool,
     gathered_at: Option<Instant>,
     /// Bumped by every network change: tries before it count as made on other inputs.
@@ -139,6 +141,7 @@ impl Default for RoutesArea {
             local: Status::default(),
             network: NetworkFacts::default(),
             platform: Default::default(),
+            wifi_standing: None,
             background: false,
             gathered_at: None,
             network_generation: 0,
@@ -164,6 +167,11 @@ impl Default for RoutesArea {
 impl RoutesArea {
     fn ms(&self, at: Instant) -> i64 {
         at.saturating_duration_since(self.epoch).as_millis() as i64
+    }
+
+    /// Whether the online driver says a direct try to any device runs now.
+    pub(crate) fn trying_online(&self) -> bool {
+        self.online_trying.values().any(|trying| *trying)
     }
 
     /// The network changed: this device's status is read again at once, and every route's inputs changed.
@@ -311,7 +319,11 @@ impl State {
         for key in due {
             self.evaluate_pair(&key, now);
         }
-        self.routes.next_due = self.routes.pairs.values().map(|p| p.next_eval).min();
+        // Only the pairs evaluated above: one kept for FORGET_AFTER after its last session, sighting or try is never
+        // evaluated, and its plan's time, long past, held the service's loop awake for that minute (79% of a core
+        // after every online try that found no path).
+        let live = self.routes.pairs.iter().filter(|(key, _)| keys.contains(*key));
+        self.routes.next_due = live.map(|(_, p)| p.next_eval).min();
     }
 
     fn evaluate_pair(&mut self, key: &str, now: Instant) {

@@ -66,6 +66,7 @@ impl SecureChannel {
             frame.encode()
         };
         let Ok(plaintext) = encoded else { return false };
+        self.liveness.active_at = now;
         if matches!(
             frame_type,
             FrameType::Chunk | FrameType::Done | FrameType::Thumbnail | FrameType::Hashes | FrameType::Part
@@ -314,6 +315,9 @@ impl SecureChannel {
 
     fn dispatch_frame(&mut self, frame: Frame, now: Duration) {
         let frame_type = frame.frame_type;
+        if !matches!(frame_type, FrameType::Ping | FrameType::Rekey) {
+            self.liveness.active_at = now;
+        }
         if self.state == State::AwaitingHello {
             if frame_type != FrameType::Hello {
                 self.protocol_failure(SessionError::Protocol);

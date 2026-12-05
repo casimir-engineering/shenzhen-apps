@@ -20,6 +20,9 @@ use super::{unique_destination, Result, Store};
 pub(crate) struct Batch {
     /// Batches opened inside this one: only the outermost end commits.
     depth: usize,
+    /// Whether its transaction began: at the first write, so a batch nothing writes in costs no transaction (the
+    /// helper opens one for every friend's session on every pass of its loop).
+    begun: bool,
     /// Verified files waiting to be published at the batch's end.
     pending: Vec<(TransferRecord, PathBuf)>,
 }
@@ -37,10 +40,16 @@ impl Store {
     pub fn begin_batch(&mut self) -> Result<()> {
         match self.batch.as_mut() {
             Some(batch) => batch.depth += 1,
-            None => {
-                self.conn.execute_batch("BEGIN IMMEDIATE")?;
-                self.batch = Some(Batch::default());
-            }
+            None => self.batch = Some(Batch::default()),
+        }
+        Ok(())
+    }
+
+    /// The open batch's transaction, begun now if nothing wrote in it yet.
+    pub(super) fn batch_transaction(&mut self) -> Result<()> {
+        if let Some(batch) = self.batch.as_mut().filter(|b| !b.begun) {
+            self.conn.execute_batch("BEGIN IMMEDIATE")?;
+            batch.begun = true;
         }
         Ok(())
     }
@@ -58,10 +67,18 @@ impl Store {
             return Ok(Vec::new());
         }
         let Some(batch) = self.batch.take() else { return Ok(Vec::new()) };
+        if batch.begun || !batch.pending.is_empty() {
+            super::memo::forget();
+        }
         if batch.pending.is_empty() {
-            self.conn.execute_batch("COMMIT")?;
-            self.vacuum_if_pending();
+            if batch.begun {
+                self.conn.execute_batch("COMMIT")?;
+                self.vacuum_if_pending();
+            }
             return Ok(Vec::new());
+        }
+        if !batch.begun {
+            self.conn.execute_batch("BEGIN IMMEDIATE")?;
         }
         // Each file's name, claimed in the same commit as everything else, in the one folder they all go to.
         let folder = self.places().batch_folder();

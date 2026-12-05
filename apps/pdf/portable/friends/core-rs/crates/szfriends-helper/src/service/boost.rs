@@ -69,6 +69,11 @@ pub struct BoostArea {
 }
 
 impl BoostArea {
+    /// Whether a boost runs: the loop's timers then run four times a second.
+    pub(crate) fn active(&self) -> bool {
+        !self.boosts.is_empty()
+    }
+
     pub fn new(state_dir: &std::path::Path, test_home: bool) -> Self {
         Self {
             platform: direct_wifi::for_helper(state_dir, test_home),

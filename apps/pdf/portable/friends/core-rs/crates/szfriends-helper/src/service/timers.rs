@@ -20,7 +20,8 @@ impl State {
             .chain(self.store.block_flush_due())
             .chain(self.finishing_due())
             .min();
-        let mut wait = timers.map_or(Duration::from_millis(250), |at| at.saturating_sub(now));
+        // Nothing else due: the loop's own timers decide (`tick_every`).
+        let mut wait = timers.map_or(IDLE_TICK, |at| at.saturating_sub(now));
         if let Some(at) = flush {
             wait = wait.min(at.saturating_duration_since(Instant::now()));
         }
@@ -37,26 +38,125 @@ impl State {
         wait
     }
 
-    /// Periodic work: nearby's timers, friends online could reach, and what waited too long in the outbox.
+    /// How often the loop's periodic work runs now: four times a second while anything moves or is being reached (a
+    /// copy, a dial, a handshake, an online try, a pull, a boost, a liveness probe), else once a second. What it looks
+    /// at while idle either has a time of its own in [`next_wakeup`](Self::next_wakeup) or can wait that second.
+    pub fn tick_every(&self) -> Duration {
+        let busy = self.sessions.moving()
+            || !self.nearby.dials.is_empty()
+            || !self.nearby.staged.is_empty()
+            || self.pulls.current.is_some()
+            || self.boost.active()
+            || self.routes.trying_online()
+            || self.sessions.map.values().any(|s| !s.channel.is_established() || s.meta.liveness_probe.is_some());
+        if busy {
+            BUSY_TICK
+        } else {
+            IDLE_TICK
+        }
+    }
+
+    /// Whether a time the periodic work keeps (nearby's, joining's, our devices' sync) has come.
+    pub fn tick_due(&self) -> bool {
+        let now = unix_now();
+        let devices = [self.devices.capture_at, self.devices.code_deadline.map(|(_, at)| at), self.devices.refresh_at];
+        devices.into_iter().flatten().chain(self.nearby_wakeup()).any(|at| at <= now)
+    }
+
+    /// Periodic work: nearby's timers, friends online could reach, and what waited too long in the outbox. Work whose
+    /// inputs are all in the store and the sessions runs again only once those changed, or after a while.
     pub fn tick(&mut self) {
         self.nearby_tick();
         self.probes_tick();
         self.boost_tick();
         self.direct_wifi_tick();
         self.lane_health_tick();
-        self.reconsider_pulls();
+        let now = Instant::now();
+        let retry = self.pulls.next_try().is_some_and(|at| at <= now);
+        if self.pulls.current.is_some() || retry || self.gates.pulls.due(self.idle_inputs(), PULLS_AGAIN, now) {
+            self.reconsider_pulls();
+            self.gates.pulls.ran(self.idle_inputs(), now);
+        }
         self.serving_tick();
         self.join_tick(unix_now());
         self.sync_tick(unix_now());
-        self.reach_online();
+        if self.gates.reach_online.due(self.idle_inputs(), REACH_ONLINE_AGAIN, now) {
+            self.reach_online();
+            self.gates.reach_online.ran(self.idle_inputs(), now);
+        }
         #[cfg(feature = "online")]
         self.sweep_links();
         #[cfg(feature = "online")]
         self.offer_join_online();
-        if let Ok(expired) = self.store.expire_outbox(unix_now()) {
-            if !expired.is_empty() {
-                self.changed();
+        if self.gates.outbox_expired_at.is_none_or(|at| now.duration_since(at) >= OUTBOX_EXPIRY_EVERY) {
+            self.gates.outbox_expired_at = Some(now);
+            if let Ok(expired) = self.store.expire_outbox(unix_now()) {
+                if !expired.is_empty() {
+                    self.changed();
+                }
             }
         }
     }
+
+    /// What reaching friends online and starting pulls decide from: the store, the sessions and what each carries,
+    /// the host connection, the people nearby, and whether mobile data may be used.
+    fn idle_inputs(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.store.version().hash(&mut hasher);
+        let mut sessions: Vec<_> = self
+            .sessions
+            .map
+            .iter()
+            .map(|(id, s)| {
+                let channel = &s.channel;
+                let flags = (s.meta.live, s.meta.superseded, s.meta.adopted, channel.is_established());
+                (*id, flags, channel.is_closed(), channel.initiator_route() as u8, channel.all_routes())
+            })
+            .collect();
+        sessions.sort_unstable();
+        sessions.hash(&mut hasher);
+        self.online.as_ref().map(|o| o.is_available()).hash(&mut hasher);
+        self.nearby.merger.generation().hash(&mut hasher);
+        self.mobile_data_off().hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
+/// The loop's periodic work while anything moves, and while the helper is idle (`State::tick_every`).
+pub(super) const BUSY_TICK: Duration = Duration::from_millis(250);
+pub(super) const IDLE_TICK: Duration = Duration::from_secs(1);
+/// Friends online are looked at again at least this often while nothing they depend on changed: the online driver's
+/// waits end in the meantime (`szfriends_online::driver`), and the next look after one ends starts the next try.
+const REACH_ONLINE_AGAIN: Duration = Duration::from_secs(30);
+/// Pulls with none running are looked at again at least this often while nothing they depend on changed (and once a
+/// file no holder could give may be tried again).
+const PULLS_AGAIN: Duration = Duration::from_secs(30);
+/// Messages are kept in the outbox for days: looking for those that waited too long once a minute is soon enough.
+const OUTBOX_EXPIRY_EVERY: Duration = Duration::from_secs(60);
+
+/// When a piece of periodic work last ran, and on what (`State::idle_inputs`).
+#[derive(Debug, Default)]
+pub(crate) struct Gate {
+    at: Option<Instant>,
+    inputs: u64,
+}
+
+impl Gate {
+    fn due(&self, inputs: u64, again: Duration, now: Instant) -> bool {
+        self.at.is_none_or(|at| inputs != self.inputs || now.duration_since(at) >= again)
+    }
+
+    fn ran(&mut self, inputs: u64, now: Instant) {
+        self.at = Some(now);
+        self.inputs = inputs;
+    }
+}
+
+/// The periodic work that waits for its inputs to change (`State::tick`).
+#[derive(Debug, Default)]
+pub(crate) struct Gates {
+    reach_online: Gate,
+    pulls: Gate,
+    outbox_expired_at: Option<Instant>,
 }

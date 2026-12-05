@@ -99,6 +99,9 @@ pub const SESSION_MAX_AGE_SECONDS: u64 = 86_400;
 pub const HANDSHAKE_TIMEOUT_SECONDS: u64 = 10;
 /// While a transfer runs (ADR 0018 § 7): PING after this long without sending anything, so the peer always hears us.
 pub const KEEPALIVE_MILLISECONDS: u64 = 1_000;
+/// The same once nothing has moved either way for this long and nothing is owed (an offer waiting for its answer, a
+/// file sent whole): a peer watches for silence only while something is owed, and then this side pings every second.
+pub const KEEPALIVE_IDLE_MILLISECONDS: u64 = 4_000;
 /// While a transfer runs: a session that heard nothing this long is closed locally and redialed (Bluetooth: longer).
 pub const SILENCE_MILLISECONDS: u64 = 8_000;
 pub const SILENCE_BLUETOOTH_MILLISECONDS: u64 = 12_000;

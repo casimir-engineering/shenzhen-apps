@@ -69,6 +69,8 @@ pub struct NotifyArea {
     /// The conversation each connection's focused window shows.
     focus: HashMap<u64, String>,
     last_seq: i64,
+    /// The store's version when its new items were last looked at: nothing new can be there while it stays.
+    scanned: Option<u64>,
     relations: HashMap<String, Relation>,
     join_ids: HashSet<String>,
     /// Files accepted automatically, notified once they arrive: transfer id to (conversation, sent at).
@@ -98,6 +100,7 @@ impl NotifyArea {
             test_home,
             focus: HashMap::new(),
             last_seq,
+            scanned: None,
             relations: relations(store),
             join_ids: HashSet::new(),
             awaiting: HashMap::new(),
@@ -178,8 +181,12 @@ impl State {
     /// After every input: what the store gained is decided now, and bursts whose second is up are posted.
     pub(crate) fn notify_pass(&mut self, dirty: bool) {
         let now = unix_now();
-        let (items, links) = self.notify_scan_items(now);
-        self.notify_check_awaiting(now);
+        let fresh = self.notify.scanned != Some(self.store.version());
+        let (items, links) = if fresh { self.notify_scan_items(now) } else { (false, HashMap::new()) };
+        if fresh {
+            self.notify_check_awaiting(now);
+            self.notify.scanned = Some(self.store.version());
+        }
         if dirty || items {
             self.notify_scan_people(now, &links);
             self.notify_scan_joins(now);

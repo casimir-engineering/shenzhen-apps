@@ -1,5 +1,6 @@
 //! This device's own STATUS (ADR 0027 § 1): what the phone's platform says (`nearby::platform_status`) or what a
-//! desktop can read (`nearby::netinfo`), read at most once a second and at once after a network change; and at every
+//! desktop can read (`nearby::netinfo`), read at once after a network change and otherwise once a second on a phone
+//! (which gets no network events) or every 30 s on a computer (whose system announces each change); and at every
 //! pass the Bluetooth adapter's state, whether the Friends host is checked in, the NAT class, port step and public
 //! IPv4 address the online driver measured, and the owner's direct Wi-Fi rule. What
 //! nobody can say stays out, and a reach nobody can say is counted as there (the planner reads a missing flag as
@@ -17,8 +18,12 @@ use super::LAN_LEFT_FOR;
 use crate::nearby::platform_status::{network_of, prefix64, PlatformStatus};
 use crate::service::State;
 
-/// How often this device's status is read while nothing says the network changed.
-const GATHER_EVERY: Duration = Duration::from_secs(1);
+/// How often this device's status is read while nothing says the network changed. A computer's system announces each
+/// change (`events.rs`), so its read is only a safety net: on a Mac each one asked CoreWLAN for the Wi-Fi network over
+/// XPC, a steady cost of an idle helper when it ran every second.
+const GATHER_EVERY: Duration = Duration::from_secs(if PHONE { 1 } else { 30 });
+/// How often the reachability probes run while the Friends host is out of reach.
+const PROBE_EVERY: Duration = Duration::from_secs(1);
 /// A move the phone's own status shows this soon after the system said the network changed is that same change,
 /// which the system event handled already (the Friends host checked, the online driver gathering, the LAN restarted).
 const SYSTEM_EVENT_COVERS: Duration = Duration::from_secs(3);
@@ -37,6 +42,11 @@ impl State {
                 .and_then(|platform| platform.route_status())
                 .or_else(crate::nearby::netinfo::read)
                 .unwrap_or_default();
+            // The direct Wi-Fi rule's side (on a Wi-Fi network or not) is read with it on a computer (`direct_wifi.rs`).
+            if !PHONE {
+                let standing = crate::nearby::platform::installed().and_then(|platform| platform.wifi_standing());
+                self.routes.wifi_standing = Some(standing);
+            }
         }
         let platform = self.routes.platform.clone();
         let checked_in = self.online.as_ref().is_some_and(|o| o.is_available());
@@ -87,7 +97,7 @@ impl State {
             || status.vpn_interfaces != self.routes.local.vpn_interfaces;
         // Reachability probes for the log: after a network move, and every second while the host is out of reach.
         let offline = self.online.is_some() && !checked_in;
-        let probe_due = self.routes.probed_at.is_none_or(|at| now.saturating_duration_since(at) >= GATHER_EVERY);
+        let probe_due = self.routes.probed_at.is_none_or(|at| now.saturating_duration_since(at) >= PROBE_EVERY);
         if (network_moved && !first) || (offline && probe_due) {
             if let Some(online) = &self.online {
                 let why = if network_moved { "network changed" } else { "no host connection" };
