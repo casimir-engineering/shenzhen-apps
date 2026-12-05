@@ -214,8 +214,9 @@ pub fn direct_link(ip: IpAddr, on: bool) {
     }
 }
 
+/// Whether `peer` is reached over one of this device's direct Wi-Fi links.
 #[cfg(feature = "quic")]
-fn on_direct_link(peer: SocketAddr) -> bool {
+pub(crate) fn on_direct_link(peer: SocketAddr) -> bool {
     let links = lock(&DIRECT_LINKS);
     links.iter().any(|link| match (link, peer) {
         (IpAddr::V4(link), SocketAddr::V4(peer)) => link.octets()[..3] == peer.ip().octets()[..3],

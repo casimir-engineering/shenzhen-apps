@@ -193,6 +193,7 @@ impl State {
         meta.iroh_peer = stream.iroh_peer();
         meta.iroh_path = stream.path_watch();
         meta.iroh_rx = stream.rx_watch();
+        meta.iroh_near = stream.near_switch();
         let bluetooth = route == szfriends_core::wire::RouteMethod::Bluetooth;
         let fast =
             matches!(route, szfriends_core::wire::RouteMethod::Lan | szfriends_core::wire::RouteMethod::PeerToPeerWifi);

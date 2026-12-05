@@ -85,7 +85,9 @@ impl State {
             s.meta.adopted = false;
             self.nearby.trace.say(
                 &format!("probe|{id}"),
-                format!("race {who}: #{id} closed: no answer within {PROBE_ANSWER:?} after they dialed again beside it"),
+                format!(
+                    "race {who}: #{id} closed: no answer within {PROBE_ANSWER:?} after they dialed again beside it"
+                ),
             );
             self.close(id, CloseReason::Expired);
         }

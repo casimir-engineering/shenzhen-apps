@@ -17,6 +17,7 @@
 
 mod around;
 mod config;
+mod congestion;
 #[cfg(feature = "netsim")]
 pub mod netsim;
 mod stream;
@@ -28,12 +29,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use iroh::endpoint::{presets, BindOpts, Connection};
+use iroh::endpoint::{presets, BindOpts, ConnectOptions, Connection};
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr};
 
 pub use around::{failures as around_failures, forget_failures as forget_around_failures, going_around};
 pub use around::{note_try as note_around_try, relay_around, relay_news, CAN_GO_AROUND};
 pub use config::{IDLE_TIMEOUT, KEEP_ALIVE};
+pub use congestion::Near;
 pub use stream::{QuicReader, QuicStream, QuicWriter, Via};
 
 /// An iroh endpoint id: the device's iroh public key.
@@ -147,7 +149,7 @@ async fn bind(config: &Config, port: u16) -> io::Result<Endpoint> {
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(SecretKey::from_bytes(&config.secret))
         .alpns(vec![ALPN.to_vec()])
-        .transport_config(config::transport())
+        .transport_config(config::transport(Near::new(true)))
         .relay_mode(relay_mode(config.relay.as_deref()))
         .clear_ip_transports();
     // Our relay is reached through our own proxy, which can dial it around this side's VPN (`around.rs`).
@@ -363,10 +365,13 @@ pub fn connect(peer: &PeerAddr, timeout: Duration) -> io::Result<QuicStream> {
     let handle = shared.handle.clone();
     shared.handle.block_on(async move {
         let opened = tokio::time::timeout(timeout, async {
-            let connection = endpoint.connect(addr, ALPN).await.map_err(other)?;
+            let near = Near::new(true);
+            let options = ConnectOptions::new().with_transport_config(config::transport(near.clone()));
+            let connection =
+                endpoint.connect_with_opts(addr, ALPN, options).await.map_err(other)?.await.map_err(other)?;
             let (mut send, recv) = connection.open_bi().await.map_err(other)?;
             send.write_all(&[OPENING]).await.map_err(other)?;
-            Ok::<_, io::Error>(QuicStream::new(handle, connection, send, recv))
+            Ok::<_, io::Error>(QuicStream::new(handle, connection, send, recv, near))
         });
         opened.await.unwrap_or_else(|_| Err(io::Error::new(io::ErrorKind::TimedOut, "no iroh connection in time")))
     })
@@ -429,13 +434,19 @@ async fn accept_loop(endpoint: Endpoint, on_stream: Arc<OnStream>, handle: tokio
         }
         pending.fetch_add(1, Ordering::SeqCst);
         let (pending, on_stream, handle) = (pending.clone(), on_stream.clone(), handle.clone());
+        // A transport config of its own, whose congestion controllers follow this connection's flag.
+        let near = Near::new(true);
+        let server = endpoint
+            .create_server_config_builder(vec![ALPN.to_vec()])
+            .set_transport_config(config::transport(near.clone()))
+            .build();
         tokio::spawn(async move {
             let accepted = tokio::time::timeout(ACCEPT_TIMEOUT, async {
-                let connection: Connection = incoming.accept().ok()?.await.ok()?;
+                let connection: Connection = incoming.accept_with(Arc::new(server)).ok()?.await.ok()?;
                 let (send, mut recv) = connection.accept_bi().await.ok()?;
                 let mut opening = [0u8; 1];
                 recv.read_exact(&mut opening).await.ok().filter(|_| opening[0] == OPENING)?;
-                Some(QuicStream::new(handle, connection, send, recv))
+                Some(QuicStream::new(handle, connection, send, recv, near))
             });
             let accepted = accepted.await.ok().flatten();
             pending.fetch_sub(1, Ordering::SeqCst);

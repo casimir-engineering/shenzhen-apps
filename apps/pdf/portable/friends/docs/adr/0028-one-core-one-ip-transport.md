@@ -66,17 +66,17 @@ Mac's 30 ms Bluetooth dial, AWDL per ADR 0021 and 0022).
 ### 2. One transport for every IP path: QUIC
 
 **Amended 2026-12-05 (the owner's decision): iroh replaces our own QUIC and TURN below.** One iroh 1.6 endpoint per
-helper run (crate `szfriends-iroh`, tls-ring, ALPN `szf/3`, CUBIC) carries every IP path of protocol 3: LAN, direct
-Wi-Fi, Internet direct (iroh's hole punching) and the relay (our own `iroh-relay` beside the host, named by the
-signed host list's `hosts[].iroh_relay`), with QUIC multipath moving a connection between paths. Still one
-bidirectional stream per session under the same Noise session. Each device keeps an iroh secret key with its state;
-its EndpointId goes in STATUS (inner tags 12 and 13 with its addresses) and is bound per identity: a connection whose
-iroh peer is not the one bound to the identity it authenticated as is closed. Addresses come only from DNS-SD
+helper run (crate `szfriends-iroh`, tls-ring, ALPN `szf/3`; CUBIC on near paths, BBR on far ones) carries every IP path
+of protocol 3: LAN, direct Wi-Fi, Internet direct (iroh's hole punching) and the relay (our own `iroh-relay` beside the
+host, named by the signed host list's `hosts[].iroh_relay`), with QUIC multipath moving a connection between paths.
+Still one bidirectional stream per session under the same Noise session. Each device keeps an iroh secret key with its
+state; its EndpointId goes in STATUS (inner tags 12 and 13 with its addresses) and is bound per identity: a connection
+whose iroh peer is not the one bound to the identity it authenticated as is closed. Addresses come only from DNS-SD
 (`q=<port>`), STATUS and the host's signalling, which gains one item, `Iroh` (type 14: endpoint id, direct addresses,
-relay, flags) in place of `QuicOffer`/`QuicAnswer` below; the Hello's `QUIC` bit 2 means iroh. No n0 DNS or pkarr;
-n0's public relays only in netsim test builds. Gone: `szfriends-quic` (quinn), the certificate fingerprints, our TURN
-client for QUIC and VPN-around binding. Direct Wi-Fi boost lanes stay on TCP (iroh picks one path per peer). The text
-below is the original decision, kept for its reasoning.
+relay, flags) in place of `QuicOffer`/`QuicAnswer` below; the Hello's `QUIC` bit 2 means iroh. No n0 DNS or pkarr; n0's
+public relays only in netsim test builds. Gone: `szfriends-quic` (quinn), the certificate fingerprints, our TURN client
+for QUIC and VPN-around binding. Direct Wi-Fi boost lanes stay on TCP (iroh picks one path per peer). The text below is
+the original decision, kept for its reasoning.
 
 A new crate `szfriends-quic`: quinn (quinn-proto with quinn's runtime on one tokio thread inside the crate, so the
 rest of the core stays on its threads and channels), rustls with ring, quinn's CUBIC controller. A session runs over
@@ -184,5 +184,10 @@ Stages 1 and 2 are independent in code (2 is new Rust; the phones get QUIC first
 - **Binary size.** quinn, rustls and ring add roughly 1.0 to 1.5 MB per architecture before the WebRTC stack
   (about 1.7 MB) leaves at stage 4. The phone budget is 5 MB per ABI (ADR 0015 § 12); `tools/embedded-size.sh` is the
   gate of 2a; if it does not fit, the Android build drops zstd first (it uses LZ4 already).
-- **quinn's BBR is younger than its CUBIC.** It lost: on Wi-Fi, noq's BBR v3 held a tablet's uploads over the LAN to
-  5-6 MB/s where TCP made 16 and CUBIC 17.6 (2026-12-05), so protocol 3 runs CUBIC.
+- **quinn's BBR is younger than its CUBIC.** Each wins where the other loses, so a connection runs the one its data's
+  path calls for (owner's rule, 2026-12-04; `szfriends-iroh/src/congestion.rs`): CUBIC on a LAN and direct Wi-Fi, where
+  noq's BBR v3 held a tablet's uploads over the LAN to 5-6 MB/s where TCP made 16 and CUBIC 17.6 (2026-12-05); BBR on
+  the Internet and the relay, where with 80 ms each way and 1% loss it carried 0.84 MB/s and CUBIC 0.13 (2026-12-05,
+  netsim, one run each). noq builds a controller per path without saying which path, so every path runs both on every
+  event and the helper's flag per connection, set at each status pass from the path the data takes, says whose window
+  and pacing count.

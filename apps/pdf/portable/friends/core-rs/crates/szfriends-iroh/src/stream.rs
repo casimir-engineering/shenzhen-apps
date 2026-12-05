@@ -13,7 +13,7 @@ use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt, WriteError};
 use iroh::TransportAddr;
 use tokio::runtime::Handle;
 
-use crate::EndpointId;
+use crate::{EndpointId, Near};
 
 /// Which path a connection's datagrams take now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub struct QuicStream {
     connection: Connection,
     send: SendStream,
     recv: RecvStream,
+    near: Near,
 }
 
 impl std::fmt::Debug for QuicStream {
@@ -62,8 +63,13 @@ pub(crate) fn via_of(connection: &Connection) -> Option<Via> {
 }
 
 impl QuicStream {
-    pub(crate) fn new(handle: Handle, connection: Connection, send: SendStream, recv: RecvStream) -> Self {
-        Self { handle, connection, send, recv }
+    pub(crate) fn new(handle: Handle, connection: Connection, send: SendStream, recv: RecvStream, near: Near) -> Self {
+        Self { handle, connection, send, recv, near }
+    }
+
+    /// Which congestion controller the connection's data follows: the helper says whether its path is near.
+    pub fn near(&self) -> Near {
+        self.near.clone()
     }
 
     /// The peer's iroh endpoint id, which iroh's handshake proved.
@@ -115,7 +121,12 @@ impl QuicStream {
     /// The reading and writing halves, for a thread each.
     pub fn split(self) -> (QuicReader, QuicWriter) {
         let ended = Arc::new(AtomicBool::new(false));
-        let reader = QuicReader { handle: self.handle.clone(), recv: self.recv, ended: ended.clone(), buffer: vec![0; READ_MAX] };
+        let reader = QuicReader {
+            handle: self.handle.clone(),
+            recv: self.recv,
+            ended: ended.clone(),
+            buffer: vec![0; READ_MAX],
+        };
         let writer =
             QuicWriter { handle: self.handle, connection: self.connection, send: self.send, peer_ended: ended };
         (reader, writer)

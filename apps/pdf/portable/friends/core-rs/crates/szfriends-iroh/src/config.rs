@@ -1,12 +1,13 @@
-//! How a connection is tuned: throughput on a LAN and on long paths (receive windows of a few MB, CUBIC), one
-//! bidirectional stream per connection, a 30 s idle timeout (ADR 0028 § 2, Risks). iroh's own path keep-alives and
-//! multipath settings (holepunching, migration) stay as iroh sets them.
+//! How a connection is tuned: throughput on a LAN and on long paths (receive windows of a few MB; CUBIC on near paths,
+//! BBR on far ones, `congestion.rs`), one bidirectional stream per connection, a 30 s idle timeout (ADR 0028 § 2,
+//! Risks). iroh's own path keep-alives and multipath settings (holepunching, migration) stay as iroh sets them.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::endpoint::{IdleTimeout, QuicTransportConfig, VarInt};
-use noq_proto::congestion::CubicConfig;
+
+use crate::congestion::{ByPath, Near};
 
 /// One stream's receive window, which bounds what a sender keeps in flight: 4 MiB carries about 100 Mbit/s over
 /// 300 ms, 2 GB/s at 1 ms (stage 2b's measurements with netsim found nothing more to gain on direct paths).
@@ -35,14 +36,11 @@ fn windows() -> (u32, u32, u64) {
 }
 
 /// Every connection's: the peer may open the session's one stream (a dialler's peer opens none, so it never asks).
-pub(crate) fn transport() -> QuicTransportConfig {
-    // CUBIC, not noq's BBR v3: on Wi-Fi BBR held a tablet's uploads over the LAN to 5-6 MB/s where TCP made 16 and
-    // CUBIC 17.6 (2026-12-05, Boox to Mac, 200 MB each), with neither side short of CPU.
-    let mut cubic = CubicConfig::default();
-    cubic.initial_window(INITIAL_WINDOW);
+/// Its paths' congestion controllers follow `near` (`congestion.rs`).
+pub(crate) fn transport(near: Near) -> QuicTransportConfig {
     let (stream, connection, send) = windows();
     QuicTransportConfig::builder()
-        .congestion_controller_factory(Arc::new(cubic))
+        .congestion_controller_factory(Arc::new(ByPath::new(near, INITIAL_WINDOW)))
         .max_concurrent_bidi_streams(VarInt::from_u32(1))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
         .stream_receive_window(VarInt::from_u32(stream))

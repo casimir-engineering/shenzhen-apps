@@ -98,6 +98,9 @@ pub struct LinkMeta {
     pub iroh_rx: Option<crate::nearby::stream::RxWatch>,
     /// A probe under way: when we sent it and the datagrams received by then.
     pub liveness_probe: Option<(std::time::Instant, u64)>,
+    /// What picks its iroh connection's congestion controller, and whether its path was near when last said.
+    pub iroh_near: Option<crate::nearby::stream::NearSwitch>,
+    pub near_now: Option<bool>,
 }
 
 impl LinkMeta {

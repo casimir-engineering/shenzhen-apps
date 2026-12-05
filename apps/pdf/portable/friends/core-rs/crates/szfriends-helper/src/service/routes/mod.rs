@@ -193,6 +193,8 @@ impl State {
         self.take_peer_statuses();
         self.check_iroh_bindings();
         self.gather_local_status(now);
+        #[cfg(feature = "quic")]
+        self.steer_congestion();
         self.send_statuses(now);
         let signature = self.routes_signature();
         let event = signature != self.routes.signature;

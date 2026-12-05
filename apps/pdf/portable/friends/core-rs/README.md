@@ -85,18 +85,19 @@ with `szfriends-helper` in stages, and since stage 1a that helper runs on macOS 
   birthday prober; the transport over `szfriends-datachannel-sys` under the helper's candidate, description and
   fingerprint rules; download links served to the link page in a browser. Mirrors `service/online/` and
   `service/links/`. `resources/` holds copies of `../service/host/resources/` (a test checks they are the same).
-- `szfriends-iroh` (ADR 0028 § 2): Friends sessions over iroh (1.6, rustls on ring), the one transport for every IP
+- - `szfriends-iroh` (ADR 0028 § 2): Friends sessions over iroh (1.6, rustls on ring), the one transport for every IP
   path of protocol 3: LAN, direct Wi-Fi, Internet direct (iroh's hole punching) and our own iroh relay, with QUIC
   multipath moving a connection between paths. One endpoint per helper run, keyed by the device's iroh secret key
-  (`iroh.key` in the state directory, never shown), ALPN `szf/3`, BBR v3, one bidirectional stream per connection
-  carrying the Noise session as TCP does. No n0 DNS or pkarr: addresses come only from DNS-SD (`q=<port>`), STATUS
-  (endpoint id and addresses, bound per identity in `iroh-peers`; a connection from another endpoint id is closed) and
-  the host's signalling (the Iroh item). n0's public relays only in netsim test builds with `SZFRIENDS_TEST_N0_RELAYS=1`.
-  iroh's tokio runs on one thread of its own inside the crate; the rest of the core sees blocking dials and each
-  session's stream as two blocking halves (`LinkStream::Quic`). The helper's `quic` feature (on in the desktop helper
-  and in the Tauri plugin's phone builds) sets handshake bit 10 (Friends protocol 3). Direct Wi-Fi boost lanes stay on
-  TCP (iroh picks one path per peer). Off on Windows until the installer's firewall rule covers UDP; a test home plays
-  a helper without it with `SZFRIENDS_TEST_QUIC=0`.
+  (`iroh.key` in the state directory, never shown), ALPN `szf/3`, CUBIC on a LAN and direct Wi-Fi and BBR v3 on the
+  Internet and the relay, one bidirectional stream per connection carrying the Noise session as TCP does. No n0 DNS or
+  pkarr: addresses come only from DNS-SD (`q=<port>`), STATUS (endpoint id and addresses, bound per identity in
+  `iroh-peers`; a connection from another endpoint id is closed) and the host's signalling (the Iroh item). n0's public
+  relays only in netsim test builds with `SZFRIENDS_TEST_N0_RELAYS=1`. iroh's tokio runs on one thread of its own inside
+  the crate; the rest of the core sees blocking dials and each session's stream as two blocking halves
+  (`LinkStream::Quic`). The helper's `quic` feature (on in the desktop helper and in the Tauri plugin's phone builds)
+  sets handshake bit 10 (Friends protocol 3). Direct Wi-Fi boost lanes stay on TCP (iroh picks one path per peer). Off
+  on Windows until the installer's firewall rule covers UDP; a test home plays a helper without it with
+  `SZFRIENDS_TEST_QUIC=0`.
 - `szfriends-vectors`: the test-only loader for `../fixtures/vectors/`.
 - `szfriends-interop`: test-only. A Rust peer (the core on loopback TCP) and the Objective-C peer
   (`tools/objc-session-peer`, the helper's own session, store and transfer code) driven by the same JSON commands, a

@@ -135,6 +135,36 @@ impl State {
         }
     }
 
+    /// Each iroh session's congestion controller, from the path its data takes now (owner's rule, 2026-12-04;
+    /// `szfriends-iroh/src/congestion.rs`): CUBIC on a near path (an address on this side's LAN, link-local, or over a
+    /// direct Wi-Fi link), BBR on a far one (the Internet, the relay). Where the platform says nothing of its LAN, the
+    /// session's route decides.
+    #[cfg(feature = "quic")]
+    pub(super) fn steer_congestion(&mut self) {
+        let platform = &self.routes.platform;
+        for (id, session) in self.sessions.map.iter_mut() {
+            let (Some(switch), Some(path)) = (session.meta.iroh_near.as_ref(), session.meta.iroh_path.as_ref()) else {
+                continue;
+            };
+            let address = (path.0)();
+            let near = address.is_some_and(|address| {
+                crate::nearby::quic::on_direct_link(address)
+                    || on_our_lan(platform, address.ip()).unwrap_or_else(|| {
+                        matches!(
+                            session.meta.race_route(&session.channel),
+                            RouteMethod::Lan | RouteMethod::PeerToPeerWifi
+                        )
+                    })
+            });
+            if session.meta.near_now != Some(near) {
+                (switch.0)(near);
+                session.meta.near_now = Some(near);
+                let path = address.map_or_else(|| "the relay".to_owned(), |a| a.to_string());
+                crate::log!("session #{id}: {} on its path to {path}", if near { "CUBIC" } else { "BBR" });
+            }
+        }
+    }
+
     /// The VPN as STATUS says it, and what iroh does about it (ADR 0027 rule 6): its relay connection and UDP sockets
     /// go around it on the physical interface where the platform says this app may bind it, until that failed twice
     /// since the planner's inputs changed. A VPN nothing here can go around is not bypassable.
@@ -158,22 +188,32 @@ fn through_vpn(platform: &PlatformStatus, ip: std::net::IpAddr) -> Option<bool> 
     if vpn.kind == VpnKind::Proxy {
         return None;
     }
+    if on_our_lan(platform, ip) == Some(true) {
+        return Some(false);
+    }
     let holder = match ip.to_canonical() {
-        std::net::IpAddr::V4(v4) => {
-            let on_lan = platform.network.lan4.is_some_and(|(network, prefix, _)| network_of(v4, prefix) == network);
-            if on_lan || v4.is_link_local() {
-                return Some(false);
-            }
-            &platform.route_holders[0]
-        }
-        std::net::IpAddr::V6(v6) => {
-            let link_local = v6.segments()[0] & 0xffc0 == 0xfe80;
-            if link_local || platform.network.lan6 == Some(prefix64(v6)) {
-                return Some(false);
-            }
-            &platform.route_holders[1]
-        }
+        std::net::IpAddr::V4(_) => &platform.route_holders[0],
+        std::net::IpAddr::V6(_) => &platform.route_holders[1],
     };
     let (holder, tunnels) = (holder.as_deref()?, platform.vpn_interfaces.as_deref()?);
     Some(tunnels.split(',').any(|tunnel| tunnel == holder))
+}
+
+/// Whether `ip` is on this side's LAN: its IPv4 network or IPv6 /64, link-local or loopback. `None` when the platform
+/// says nothing of that family's LAN.
+fn on_our_lan(platform: &PlatformStatus, ip: std::net::IpAddr) -> Option<bool> {
+    match ip.to_canonical() {
+        std::net::IpAddr::V4(v4) => {
+            if v4.is_link_local() || v4.is_loopback() {
+                return Some(true);
+            }
+            platform.network.lan4.map(|(network, prefix, _)| network_of(v4, prefix) == network)
+        }
+        std::net::IpAddr::V6(v6) => {
+            if v6.segments()[0] & 0xffc0 == 0xfe80 || v6.is_loopback() {
+                return Some(true);
+            }
+            platform.network.lan6.map(|lan6| lan6 == prefix64(v6))
+        }
+    }
 }
