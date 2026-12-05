@@ -66,7 +66,7 @@ Mac's 30 ms Bluetooth dial, AWDL per ADR 0021 and 0022).
 ### 2. One transport for every IP path: QUIC
 
 **Amended 2026-12-05 (the owner's decision): iroh replaces our own QUIC and TURN below.** One iroh 1.6 endpoint per
-helper run (crate `szfriends-iroh`, tls-ring, ALPN `szf/3`, BBR v3) carries every IP path of protocol 3: LAN, direct
+helper run (crate `szfriends-iroh`, tls-ring, ALPN `szf/3`, CUBIC) carries every IP path of protocol 3: LAN, direct
 Wi-Fi, Internet direct (iroh's hole punching) and the relay (our own `iroh-relay` beside the host, named by the
 signed host list's `hosts[].iroh_relay`), with QUIC multipath moving a connection between paths. Still one
 bidirectional stream per session under the same Noise session. Each device keeps an iroh secret key with its state;
@@ -79,7 +79,7 @@ client for QUIC and VPN-around binding. Direct Wi-Fi boost lanes stay on TCP (ir
 below is the original decision, kept for its reasoning.
 
 A new crate `szfriends-quic`: quinn (quinn-proto with quinn's runtime on one tokio thread inside the crate, so the
-rest of the core stays on its threads and channels), rustls with ring, quinn's BBR controller. A session runs over
+rest of the core stays on its threads and channels), rustls with ring, quinn's CUBIC controller. A session runs over
 one bidirectional QUIC stream exactly as over TCP today: the Noise session, the frames, lanes, the scheduler and the
 session race (ADR 0001) do not change. `LinkStream` gains `Quic`.
 
@@ -184,5 +184,5 @@ Stages 1 and 2 are independent in code (2 is new Rust; the phones get QUIC first
 - **Binary size.** quinn, rustls and ring add roughly 1.0 to 1.5 MB per architecture before the WebRTC stack
   (about 1.7 MB) leaves at stage 4. The phone budget is 5 MB per ABI (ADR 0015 § 12); `tools/embedded-size.sh` is the
   gate of 2a; if it does not fit, the Android build drops zstd first (it uses LZ4 already).
-- **quinn's BBR is younger than its CUBIC.** Measured against the data channel's BBR on the same shaped paths
-  (ADR 0026's cases) before 2b merges; CUBIC is one line away if it loses.
+- **quinn's BBR is younger than its CUBIC.** It lost: on Wi-Fi, noq's BBR v3 held a tablet's uploads over the LAN to
+  5-6 MB/s where TCP made 16 and CUBIC 17.6 (2026-12-05), so protocol 3 runs CUBIC.

@@ -96,6 +96,13 @@ impl QuicStream {
         move || via_of(&connection)
     }
 
+    /// What counts the datagrams the connection has received so far: a live peer acknowledges whatever we send
+    /// within a round trip, so a count that stands still after we sent something means the peer is gone.
+    pub fn received(&self) -> impl Fn() -> u64 + Send + Sync + 'static {
+        let connection = self.connection.clone();
+        move || connection.stats().udp_rx.datagrams
+    }
+
     /// Calls `ended` (on the runtime's thread, so it must return at once) when the connection ends, whatever ends it.
     pub fn when_closed(&self, ended: impl FnOnce() + Send + 'static) {
         let connection = self.connection.clone();
@@ -108,18 +115,23 @@ impl QuicStream {
     /// The reading and writing halves, for a thread each.
     pub fn split(self) -> (QuicReader, QuicWriter) {
         let ended = Arc::new(AtomicBool::new(false));
-        let reader = QuicReader { handle: self.handle.clone(), recv: self.recv, ended: ended.clone() };
+        let reader = QuicReader { handle: self.handle.clone(), recv: self.recv, ended: ended.clone(), buffer: vec![0; READ_MAX] };
         let writer =
             QuicWriter { handle: self.handle, connection: self.connection, send: self.send, peer_ended: ended };
         (reader, writer)
     }
 }
 
+/// At most this much per read, as a TCP link reads: everything that has arrived goes up in one piece, never one QUIC
+/// packet's chunk at a time (each read is a trip into the runtime and an event for the helper's one thread).
+const READ_MAX: usize = 262_144;
+
 /// The reading half.
 pub struct QuicReader {
     handle: Handle,
     recv: RecvStream,
     ended: Arc<AtomicBool>,
+    buffer: Vec<u8>,
 }
 
 impl std::fmt::Debug for QuicReader {
@@ -132,8 +144,8 @@ impl QuicReader {
     /// The next bytes in order, as they arrived; `None` once the peer finished, reset the stream, or the connection
     /// ended (closed, timed out, lost).
     pub fn read(&mut self) -> Option<Vec<u8>> {
-        match self.handle.block_on(self.recv.read_chunk(usize::MAX)) {
-            Ok(Some(bytes)) => Some(Vec::from(bytes)),
+        match self.handle.block_on(self.recv.read(&mut self.buffer)) {
+            Ok(Some(n)) if n > 0 => Some(self.buffer[..n].to_vec()),
             _ => {
                 self.ended.store(true, Ordering::SeqCst);
                 None

@@ -94,6 +94,10 @@ pub struct LinkMeta {
     pub transport: Option<&'static str>,
     /// The peer's address on the direct path an iroh session or a data channel takes now.
     pub iroh_path: Option<crate::nearby::stream::PathWatch>,
+    /// What counts the datagrams its iroh connection received (`repeated.rs`, probing a session the peer lost).
+    pub iroh_rx: Option<crate::nearby::stream::RxWatch>,
+    /// A probe under way: when we sent it and the datagrams received by then.
+    pub liveness_probe: Option<(std::time::Instant, u64)>,
 }
 
 impl LinkMeta {
@@ -401,6 +405,10 @@ impl State {
             }
             Rival::Same(current) => current,
         };
+        // They dialed beside it: over iroh the peer may have restarted and left it (repeated.rs).
+        if !self.sessions.map.get(&id).is_some_and(|s| s.channel.is_initiator()) {
+            self.probe_beside(current);
+        }
         // The session carrying them went quiet in the middle of a transfer: its route is gone (the peer, which dialed
         // this one, ended it already), so the new one carries from now on whatever its route (ADR 0027 rule 5). The
         // race would keep the dead LAN against a live Bluetooth until the silence closed it.

@@ -1,5 +1,5 @@
 //! A session's link over one stream of an iroh connection (Friends protocol 3, ADR 0028 § 2): the reader takes what arrived in order;
-//! the writer gathers the writes waiting, as over TCP, and QUIC's flow and congestion control (BBR) pace it. Finishing
+//! the writer gathers the writes waiting, as over TCP, and QUIC's flow and congestion control (CUBIC) pace it. Finishing
 //! sends everything, then the stream's end, and lets the peer's last bytes arrive before the connection closes.
 
 use std::sync::mpsc::{channel, Sender};

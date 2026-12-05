@@ -1,4 +1,4 @@
-//! How a connection is tuned: throughput on a LAN and on long paths (receive windows of a few MB, BBR v3), one
+//! How a connection is tuned: throughput on a LAN and on long paths (receive windows of a few MB, CUBIC), one
 //! bidirectional stream per connection, a 30 s idle timeout (ADR 0028 § 2, Risks). iroh's own path keep-alives and
 //! multipath settings (holepunching, migration) stay as iroh sets them.
 
@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::endpoint::{IdleTimeout, QuicTransportConfig, VarInt};
-use noq_proto::congestion::Bbr3Config;
+use noq_proto::congestion::CubicConfig;
 
 /// One stream's receive window, which bounds what a sender keeps in flight: 4 MiB carries about 100 Mbit/s over
 /// 300 ms, 2 GB/s at 1 ms (stage 2b's measurements with netsim found nothing more to gain on direct paths).
@@ -15,8 +15,8 @@ const STREAM_WINDOW: u32 = 4 * 1024 * 1024;
 const CONNECTION_WINDOW: u32 = 6 * 1024 * 1024;
 /// What this side keeps unacknowledged in flight at most.
 const SEND_WINDOW: u64 = 8 * 1024 * 1024;
-/// BBR's first window: 32 datagrams of 1,200 bytes, so a phone's Wi-Fi does not take a 240 kB burst before the first
-/// round trip, and a long path fills within a few.
+/// The first congestion window: 32 datagrams of 1,200 bytes, so a phone's Wi-Fi does not take a 240 kB burst before
+/// the first round trip, and a long path fills within a few.
 const INITIAL_WINDOW: u64 = 32 * 1200;
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 pub const KEEP_ALIVE: Duration = Duration::from_secs(5);
@@ -36,11 +36,13 @@ fn windows() -> (u32, u32, u64) {
 
 /// Every connection's: the peer may open the session's one stream (a dialler's peer opens none, so it never asks).
 pub(crate) fn transport() -> QuicTransportConfig {
-    let mut bbr = Bbr3Config::default();
-    bbr.initial_window(INITIAL_WINDOW);
+    // CUBIC, not noq's BBR v3: on Wi-Fi BBR held a tablet's uploads over the LAN to 5-6 MB/s where TCP made 16 and
+    // CUBIC 17.6 (2026-12-05, Boox to Mac, 200 MB each), with neither side short of CPU.
+    let mut cubic = CubicConfig::default();
+    cubic.initial_window(INITIAL_WINDOW);
     let (stream, connection, send) = windows();
     QuicTransportConfig::builder()
-        .congestion_controller_factory(Arc::new(bbr))
+        .congestion_controller_factory(Arc::new(cubic))
         .max_concurrent_bidi_streams(VarInt::from_u32(1))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
         .stream_receive_window(VarInt::from_u32(stream))

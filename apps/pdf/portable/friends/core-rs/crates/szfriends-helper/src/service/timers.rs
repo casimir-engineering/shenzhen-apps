@@ -40,6 +40,7 @@ impl State {
     /// Periodic work: nearby's timers, friends online could reach, and what waited too long in the outbox.
     pub fn tick(&mut self) {
         self.nearby_tick();
+        self.probes_tick();
         self.boost_tick();
         self.direct_wifi_tick();
         self.lane_health_tick();

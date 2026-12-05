@@ -51,6 +51,16 @@ impl PlatformStream {
     }
 }
 
+/// Counts the datagrams a session's iroh connection received.
+#[derive(Clone)]
+pub struct RxWatch(pub std::sync::Arc<dyn Fn() -> u64 + Send + Sync>);
+
+impl std::fmt::Debug for RxWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RxWatch")
+    }
+}
+
 /// Reads the peer's address on the path a session's connection takes now.
 #[derive(Clone)]
 pub struct PathWatch(pub std::sync::Arc<dyn Fn() -> Option<std::net::SocketAddr> + Send + Sync>);
@@ -107,6 +117,15 @@ impl LinkStream {
                     _ => None,
                 })))
             }
+            _ => None,
+        }
+    }
+
+    /// What counts the datagrams an iroh connection received, for probing a session the peer may have lost.
+    pub fn rx_watch(&self) -> Option<RxWatch> {
+        match self {
+            #[cfg(feature = "quic")]
+            Self::Quic(stream) => Some(RxWatch(std::sync::Arc::new(stream.received()))),
             _ => None,
         }
     }
