@@ -140,8 +140,10 @@ static void fit_height(SZFriendsGtkDropdown *dropdown) {
     if (dropdown->window && gtk_widget_get_height(GTK_WIDGET(dropdown->window)) > 0 &&
         gtk_widget_compute_bounds(dropdown->anchor, GTK_WIDGET(dropdown->window), &bounds))
         space = gtk_widget_get_height(GTK_WIDGET(dropdown->window)) - (int)(bounds.origin.y + bounds.size.height);
-    gtk_widget_set_size_request(dropdown->content, host->dropdown_width > 0 ? host->dropdown_width : 400,
-                                szfriends_gtk_dropdown_height(space, max));
+    int width = host->dropdown_width > 0 ? host->dropdown_width : 400;
+    int height = szfriends_gtk_dropdown_height(space, max);
+    gtk_widget_set_size_request(dropdown->content, width, height);
+    if (dropdown->frame) gtk_widget_set_size_request(dropdown->frame, width, height);
 }
 
 /* ---- The app's presenter: the menu button's popover ---------------------------------------------- */
@@ -160,7 +162,17 @@ static void create_popup(GtkMenuButton *button, gpointer data) {
     gtk_popover_set_autohide(GTK_POPOVER(dropdown->popover), FALSE);
     gtk_popover_set_has_arrow(GTK_POPOVER(dropdown->popover), TRUE);
     gtk_widget_add_css_class(dropdown->popover, "szfriends-popover");
-    gtk_popover_set_child(GTK_POPOVER(dropdown->popover), dropdown->content);
+    /* One size for every page: the size request, and nothing the pages show. A popover takes its child's natural
+     * size, and a page's natural width follows its text (a long name in the composer's note, wide file cards), so
+     * with the content as its child the panel changed size from one conversation to the next. This scroller has no
+     * scrollbars and no natural size of its own; the pages fit in it, so it never scrolls. */
+    dropdown->frame = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(dropdown->frame), GTK_POLICY_EXTERNAL, GTK_POLICY_EXTERNAL);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(dropdown->frame), dropdown->content);
+    int width = -1, height = -1;
+    gtk_widget_get_size_request(dropdown->content, &width, &height);
+    gtk_widget_set_size_request(dropdown->frame, width, height);
+    gtk_popover_set_child(GTK_POPOVER(dropdown->popover), dropdown->frame);
     g_signal_connect(dropdown->popover, "closed", G_CALLBACK(popover_closed), dropdown);
     gtk_menu_button_set_popover(button, dropdown->popover);
 }
