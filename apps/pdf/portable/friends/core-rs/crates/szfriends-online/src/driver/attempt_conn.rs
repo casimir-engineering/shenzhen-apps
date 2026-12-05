@@ -247,6 +247,10 @@ impl Attempt {
             connection.close();
         }
         self.forget_current(number);
+        // The data channel that carried: iroh's connection beside it carries instead.
+        if current && !self.ended && self.order.carrier() == Some(kind) && self.quic_take_over(ctx) {
+            return;
+        }
         if current && !self.ended && !self.quic_defers_failure(kind) {
             let (now, random) = (ctx.context.now(), ctx.context.random());
             let actions = self.order.connection_failed(kind, now, random);
@@ -264,6 +268,9 @@ impl Attempt {
         slot.open_streams = slot.open_streams.saturating_sub(1);
         if slot.open_streams == 0 && current {
             let kind = slot.kind;
+            if self.order.carrier() == Some(kind) && self.quic_take_over(ctx) {
+                return;
+            }
             let actions = self.order.stream_closed(kind);
             self.perform(ctx, actions);
         }

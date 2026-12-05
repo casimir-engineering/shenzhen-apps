@@ -368,6 +368,32 @@ impl Order {
         0
     }
 
+    /// The kind whose stream carries the session now.
+    pub fn carrier(&self) -> Option<Kind> {
+        self.carrier
+    }
+
+    /// The stream that carried ended and the iroh connection that stood by beside it carries now (ADR 0028 § 2): on
+    /// the relay, direct is retried as for any relayed stream.
+    pub fn carrier_replaced(&mut self, kind: Kind, route: Route, now: f64, random: f64) -> u32 {
+        if self.ended() {
+            return 0;
+        }
+        self.carrier = Some(kind);
+        self.log.final_technique = route.technique;
+        self.direct_open = false;
+        if kind != Kind::Relay || route.method() == RouteMethod::Internet {
+            self.phase = Phase::Direct;
+            return 0;
+        }
+        self.phase = Phase::Relayed;
+        self.relay_open = true;
+        self.log.relay_needed = true;
+        self.relayed_failed = 0;
+        self.schedule_relayed_retry(now, random);
+        0
+    }
+
     pub fn stream_closed(&mut self, kind: Kind) -> u32 {
         if self.ended() || Some(kind) != self.carrier {
             return 0;

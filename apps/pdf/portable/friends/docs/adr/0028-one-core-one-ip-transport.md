@@ -92,7 +92,10 @@ session race (ADR 0001) do not change. `LinkStream` gains `Quic`.
   and tags are skipped by every released helper). Candidates come from the STUN classifier, port prediction and the
   birthday prober we already run (ADR 0011) on the QUIC socket itself; both sides send QUIC Initial packets and
   punch packets at every candidate pair; the first validated pair carries the connection. The session race keeps the
-  first Noise session up; at equal rank a QUIC route wins over a data channel.
+  first Noise session up; at equal rank a QUIC route wins over a data channel. A direct data channel never waits for
+  iroh and never gives way to iroh's relay (2026-12-05: it lost to the relay at startup): it carries at once, iroh's
+  connection on the relay stands by beside it carrying nothing, joins as a session of its own once its path is direct,
+  and carries if the data channel ends.
 - **Relay.** QUIC over a TURN allocation on our existing coturn (`ChannelData` datagrams; a small TURN client of our
   own over the STUN code we have: Allocate, CreatePermission, ChannelBind, Refresh). The host and coturn do not
   change. Still the last resort (ADR 0020).

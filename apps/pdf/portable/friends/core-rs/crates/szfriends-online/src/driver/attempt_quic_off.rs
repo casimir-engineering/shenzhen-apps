@@ -25,6 +25,10 @@ impl Attempt {
         false
     }
 
+    pub(super) fn quic_take_over(&mut self, _ctx: &mut Ctx<'_>) -> bool {
+        false
+    }
+
     pub(super) fn quic_close(&mut self, _kind: Kind) {}
 
     pub(super) fn quic_close_all(&mut self) {}

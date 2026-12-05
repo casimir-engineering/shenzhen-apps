@@ -9,10 +9,14 @@
 //! - The client is the phone when exactly one side is one (its network changes most), the offerer otherwise. The
 //!   server takes the client's connection by its endpoint id (`szfriends_iroh::claim`); when either side has no
 //!   relay, the server also dials once, so its own NAT lets the client's packets in.
-//! - At equal rank iroh wins over a data channel: a data channel's stream waits while the connection may still come,
-//!   its failure is told to the order only if the connection fails too, and the data channels close once iroh
-//!   carries. The order hears of the connection once it carries the session (as the relay's kind when it began on the
-//!   relay, so it hears the move when iroh goes direct), and when it ends.
+//! - A direct data channel never waits for iroh and never gives way to iroh's relay: its stream carries at once.
+//!   iroh's connection that comes while a data channel carries stands by: on the relay it is held aside, carrying
+//!   nothing; once its path is direct (at once, or when it moves) it joins as a session of its own beside the data
+//!   channel. When the data channel that carried ends, iroh's connection carries instead of the attempt ending.
+//! - Between iroh and the relay's data channel, iroh wins: the relay's data channel stream waits while the connection
+//!   may still come, its failure is told to the order only if the connection fails too, and the data channels close
+//!   once iroh carries. The order hears of the connection once it carries the session (as the relay's kind when it
+//!   began on the relay, so it hears the move when iroh goes direct), and when it ends.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -69,6 +73,11 @@ struct IrohConnection {
     deadline: f64,
     closer: Option<Box<dyn Fn() + Send + Sync>>,
     watcher: Option<Box<dyn Fn() -> Option<Via> + Send + Sync>>,
+    /// Came on the relay while a data channel carried: held aside, carrying nothing, until its path is direct or the
+    /// data channel ends.
+    standby: Option<QuicStream>,
+    /// Joined beside the data channel that carries, as a session of its own, once its path was direct.
+    joined: bool,
 }
 
 impl std::fmt::Debug for IrohConnection {
@@ -182,6 +191,8 @@ impl Attempt {
             deadline: ctx.context.now() + START_WITHIN,
             closer: None,
             watcher: None,
+            standby: None,
+            joined: false,
         });
         let flags = if ctx.context.quic.phone { quic_flags::PHONE } else { 0 };
         self.send_items(vec![Item::iroh(&id, &endpoints, relay.as_deref(), flags)]);
@@ -260,7 +271,7 @@ impl Attempt {
         if flags & quic_flags::UPDATE != 0 {
             return self.quic_update(ctx, peer);
         }
-        if self.quic.connection.as_ref().is_some_and(|c| c.carries.is_some()) {
+        if self.quic.connection.as_ref().is_some_and(|c| c.carries.is_some()) || self.quic_beside() {
             return;
         }
         if self.role == Role::Answerer {
@@ -410,19 +421,27 @@ impl Attempt {
         let carrying = [self.direct, self.relay].into_iter().flatten().any(|n| {
             self.slots.get(&n).is_some_and(|s| s.open_streams > 0)
         });
-        if carrying {
-            log_line(&format!("online: attempt {}: a data channel carries already; iroh's connection goes", self.id));
-            drop(stream);
-            self.quic_remove();
-            self.quic.given_up = true;
-            return;
-        }
         let (kind, route) = route_of(stream.via());
         let sink = ctx.context.inbox.clone();
         let id = connection.id;
         stream.when_closed(move || sink(Input::Quic(id, QuicInput::Closed)));
         connection.closer = Some(Box::new(stream.closer()));
         connection.watcher = Some(Box::new(stream.watcher()));
+        if carrying {
+            // A data channel carries: iroh stands by beside it, and joins once its path is direct.
+            connection.deadline = ctx.context.now() + WATCH_EVERY;
+            self.quic.deferred = [false; 2];
+            if kind == Kind::Relay {
+                connection.standby = Some(stream);
+                log_line(&format!(
+                    "online: attempt {}: a data channel carries; iroh's connection stands by on the relay",
+                    self.id
+                ));
+            } else {
+                self.quic_join(ctx, stream, route);
+            }
+            return;
+        }
         connection.carries = Some((kind, route));
         connection.deadline = ctx.context.now() + WATCH_EVERY;
         self.quic.deferred = [false; 2];
@@ -444,6 +463,57 @@ impl Attempt {
         let (now, random) = (ctx.context.now(), ctx.context.random());
         let actions = self.order.stream_opened(kind, route, now, random);
         self.perform(ctx, actions);
+    }
+
+    /// iroh's direct path beside the data channel that carries: a session of its own, which the helper's session race
+    /// and groups take as another member of the pair's group.
+    fn quic_join(&mut self, ctx: &mut Ctx<'_>, stream: QuicStream, route: Route) {
+        let (id, friend, initiator) = (self.id, self.peer(), self.role == Role::Offerer);
+        let Some(connection) = self.quic.connection.as_mut() else { return };
+        connection.joined = true;
+        ctx.out.push(Output::QuicStream { attempt: id, friend, stream, route, initiator });
+        log_line(&format!(
+            "online: attempt {}: iroh's direct path joins beside the data channel (technique {})",
+            self.id,
+            route.technique as u8
+        ));
+    }
+
+    /// The data channel that carried is gone: iroh's connection beside it carries now, whether it stood by on the
+    /// relay or had joined directly. False when there is none.
+    pub(super) fn quic_take_over(&mut self, ctx: &mut Ctx<'_>) -> bool {
+        let now = ctx.context.now();
+        let (id, friend, initiator) = (self.id, self.peer(), self.role == Role::Offerer);
+        let Some(connection) = self.quic.connection.as_mut().filter(|c| c.carries.is_none()) else { return false };
+        let (kind, route) = if let Some(stream) = connection.standby.take() {
+            let (kind, route) = route_of(connection.watcher.as_ref().and_then(|watch| watch()).or(stream.via()));
+            ctx.out.push(Output::QuicStream { attempt: id, friend, stream, route, initiator });
+            (kind, route)
+        } else if connection.joined {
+            connection.joined = false;
+            route_of(connection.watcher.as_ref().and_then(|watch| watch()))
+        } else {
+            return false;
+        };
+        connection.carries = Some((kind, route));
+        connection.deadline = now + WATCH_EVERY;
+        log_line(&format!(
+            "online: attempt {}: the data channel ended; iroh's connection carries ({}, technique {})",
+            self.id,
+            if kind == Kind::Relay { "relay" } else { "direct" },
+            route.technique as u8
+        ));
+        self.close_slot(self.direct);
+        self.close_slot(self.relay);
+        let random = ctx.context.random();
+        let actions = self.order.carrier_replaced(kind, route, now, random);
+        self.perform(ctx, actions);
+        true
+    }
+
+    /// Whether iroh's connection stands by or joined beside a data channel.
+    fn quic_beside(&self) -> bool {
+        self.quic.connection.as_ref().is_some_and(|c| c.standby.is_some() || c.joined)
     }
 
     fn quic_closed(&mut self, ctx: &mut Ctx<'_>) {
@@ -507,12 +577,17 @@ impl Attempt {
         stream: ChannelStream,
         route: Route,
     ) -> Option<(ChannelStream, Route)> {
-        if self.quic_carries() {
+        // iroh carrying on a direct path keeps carrying; on the relay it gives way to a direct data channel.
+        let iroh_on_relay =
+            self.quic.connection.as_ref().and_then(|c| c.carries).is_some_and(|(_, r)| r.technique == Technique::Relay);
+        if self.quic_carries() && !(kind == Kind::Direct && iroh_on_relay) {
             self.close_slot(Some(number));
             stream.writer.close();
             return None;
         }
-        let waits = self.quic_peer(ctx) && !self.quic.given_up && kind != Kind::ProbeHandover;
+        // A direct data channel never waits for iroh (nor gives way to its relay); the relay's waits, since iroh may
+        // come direct.
+        let waits = self.quic_peer(ctx) && !self.quic.given_up && kind == Kind::Relay;
         if !waits || self.quic.held.is_some() {
             return Some((stream, route));
         }
@@ -534,7 +609,7 @@ impl Attempt {
     /// A data channel of `kind` failed while the iroh connection may still come (the friend closes its data channels
     /// once iroh carries on its side, a moment before ours does): `true` when the order hears of it later.
     pub(super) fn quic_defers_failure(&mut self, kind: Kind) -> bool {
-        let pending = self.quic.connection.as_ref().is_some_and(|c| c.carries.is_none());
+        let pending = self.quic.connection.as_ref().is_some_and(|c| c.carries.is_none()) && !self.quic_beside();
         if pending {
             self.quic.deferred[slot(kind)] = true;
         }
@@ -552,6 +627,17 @@ impl Attempt {
             self.quic_release(ctx);
         }
         let Some(connection) = self.quic.connection.as_mut().filter(|c| c.deadline <= now) else { return };
+        if connection.carries.is_none() && (connection.standby.is_some() || connection.joined) {
+            // Beside the data channel: the one on the relay joins once its path is direct.
+            connection.deadline = now + WATCH_EVERY;
+            let (kind, route) = route_of(connection.watcher.as_ref().and_then(|watch| watch()));
+            if kind == Kind::Direct && route.technique != Technique::None {
+                if let Some(stream) = connection.standby.take() {
+                    self.quic_join(ctx, stream, route);
+                }
+            }
+            return;
+        }
         let Some((kind, route)) = connection.carries else { return self.quic_failed(ctx) };
         connection.deadline = now + WATCH_EVERY;
         let moved = connection.watcher.as_ref().map(|watch| route_of(watch()).1).filter(|r| *r != route);
