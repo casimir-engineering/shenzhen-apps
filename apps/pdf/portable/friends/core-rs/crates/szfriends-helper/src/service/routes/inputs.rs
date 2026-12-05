@@ -203,6 +203,10 @@ impl State {
                 (route, real)
             })
             .collect();
+        // Going around this side's VPN works while any session's direct Internet path runs there now.
+        let direct_now = self.sessions.map.values().any(|s| {
+            s.channel.is_established() && !s.channel.is_closed() && s.channel.initiator_route() == RouteMethod::Internet
+        });
         let Some(pair) = self.routes.pairs.get_mut(key) else { return };
         let mut bluetooth_ended = None;
         for (route, real) in running {
@@ -213,8 +217,11 @@ impl State {
                 // Worked when the route carries now: the session's, or a lane's or member's of its group.
                 let failed = input.live.route != Some(route) && !input.live.lanes.iter().any(|(r, _)| *r == route);
                 track.failures = if failed { track.failures + 1 } else { 0 };
-                // Rule 6: a direct Internet try kept around this side's VPN that did not connect, or did.
-                if route == RouteMethod::Internet {
+                // Rule 6: a direct Internet try kept around this side's VPN that did not connect, or did. A failure
+                // counts against going around only when it is the direct path that failed: the device was reached
+                // another way (one not reached at all may just be off), and no other device's direct path works
+                // around the VPN right now. Otherwise one unreachable friend unbinds the path another device uses.
+                if route == RouteMethod::Internet && (!failed || (input.live.route.is_some() && !direct_now)) {
                     crate::nearby::around::note_around_try(!failed);
                 }
                 if route == RouteMethod::Bluetooth {
