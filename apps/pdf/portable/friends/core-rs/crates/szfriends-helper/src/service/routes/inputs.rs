@@ -218,10 +218,12 @@ impl State {
                 let failed = input.live.route != Some(route) && !input.live.lanes.iter().any(|(r, _)| *r == route);
                 track.failures = if failed { track.failures + 1 } else { 0 };
                 // Rule 6: a direct Internet try kept around this side's VPN that did not connect, or did. A failure
-                // counts against going around only when it is the direct path that failed: the device was reached
-                // another way (one not reached at all may just be off), and no other device's direct path works
-                // around the VPN right now. Otherwise one unreachable friend unbinds the path another device uses.
-                if route == RouteMethod::Internet && (!failed || (input.live.route.is_some() && !direct_now)) {
+                // counts against going around only when the direct path is what failed: the relay reaches the device
+                // (one not reached at all may be off; one on the LAN may not do the Internet route at all), and no
+                // other device's direct path works around the VPN right now. Otherwise one friend unbinds the path
+                // another device uses.
+                let relayed = input.live.route == Some(RouteMethod::Relay);
+                if route == RouteMethod::Internet && (!failed || (relayed && !direct_now)) {
                     crate::nearby::around::note_around_try(!failed);
                 }
                 if route == RouteMethod::Bluetooth {
