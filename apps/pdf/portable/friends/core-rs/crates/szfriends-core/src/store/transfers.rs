@@ -396,6 +396,56 @@ impl Store {
         })
     }
 
+    /// A friend's offer that reached another of our computers, known here only through sync and still waiting for
+    /// an answer: recorded here as this computer's own offer (Waiting for you), so accepting it here asks the friend
+    /// for the file on a session with this computer. The history item came with sync; it is added only if absent.
+    pub fn adopt_synced_offer(&mut self, transfer_id: &str) -> Result<TransferRecord> {
+        self.write(|conn| {
+            if let Some(existing) = load(conn, transfer_id)? {
+                return Ok(existing);
+            }
+            let file = super::sync_files::sync_file(conn, transfer_id)?.ok_or(StoreError::NotFound)?;
+            if file.outgoing || file.state != TransferState::WaitingForYou as i64 {
+                return Err(StoreError::Stale);
+            }
+            let digest = <[u8; 32]>::try_from(file.digest.as_slice()).map_err(|_| StoreError::Invalid("bad digest"))?;
+            let person = person_where(conn, "conversation_id = ?1", &file.conversation_id)?;
+            if person.is_none_or(|p| p.relation != Relation::Friend) {
+                return Err(StoreError::Invalid("offers come only from friends"));
+            }
+            let record = TransferRecord {
+                transfer_id: file.transfer_id.clone(),
+                conversation_id: file.conversation_id.clone(),
+                outgoing: false,
+                state: TransferState::WaitingForYou,
+                file_name: sanitized_file_name(&file.file_name),
+                uniform_type: file.uniform_type.clone(),
+                size: file.size,
+                digest,
+                verified_bytes: 0,
+                staged_path: None,
+                received_path: None,
+                failure_reason: None,
+                source_path: None,
+                source_mtime_ns: 0,
+            };
+            insert(conn, &record, None)?;
+            let item = Item {
+                item_id: file.item_id.clone().unwrap_or_else(|| file.transfer_id.clone()),
+                conversation_id: file.conversation_id.clone(),
+                kind: ItemKind::Transfer,
+                direction: Direction::Incoming,
+                text: None,
+                transfer_id: Some(file.transfer_id.clone()),
+                sent_at: file.created_at,
+                received_at: unix_now(),
+                via_assistant: false,
+            };
+            insert_item(conn, &item)?;
+            Ok(record)
+        })
+    }
+
     /// This person accepts an offer: Receiving, with a fresh private staging file.
     pub fn accept_transfer(&mut self, transfer_id: &str) -> Result<()> {
         let partial_directory = self.state_dir().join("received").join(".partial");

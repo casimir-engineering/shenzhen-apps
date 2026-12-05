@@ -330,6 +330,10 @@ impl State {
                 }
             }
             Intent::DeclineOffer { transfer_id } => {
+                // Declined here although it reached another of our computers: this one answers for the profile.
+                if matches!(self.store.transfer(&transfer_id), Ok(None)) {
+                    let _ = self.store.adopt_synced_offer(&transfer_id);
+                }
                 let record = self.store.decline_transfer(&transfer_id).map_err(|_| IntentError::new("stale"))?;
                 self.queue_answer(
                     &record.conversation_id,
