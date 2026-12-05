@@ -1,8 +1,8 @@
 //! Lanes that carry copies (ADR 0018 § 6 and § 9.6). With the person's own devices: the sync session with another of
 //! the person's devices forms a group like a friend's first session (`lanes.rs`, `nearby/own.rs`), and a copy pulled
-//! over a slow route gets a Bluetooth lane beside it. Either side dials it: the puller when its pull's scheduler asks
-//! for Bluetooth (its holders measure under 4 MB/s together), the holder when its serve moves under 4 MB/s for 3 s, as
-//! one may see the other on Bluetooth when the other cannot (a phone's scans are held in the background while its
+//! over another route gets a Bluetooth lane beside it (every live route carries, each by its rate). Either side dials
+//! it: the puller when its pull's scheduler asks for Bluetooth, the holder when its serve has had blocks to send for
+//! 3 s, as one may see the other on Bluetooth when the other cannot (a phone's scans are held in the background while its
 //! advertising goes on). Bluetooth only, to where the device is seen on it; never the session race, never the sync.
 //!
 //! With a friend (Get again, a pull from the friend who sent the file): the puller acts on its pull's lane requests
@@ -21,7 +21,6 @@
 use std::time::{Duration, Instant};
 
 use szfriends_core::store::unix_now;
-use szfriends_core::transfer::scheduler::BLUETOOTH_HELPS_BELOW;
 use szfriends_core::wire::{tag, CloseReason, Frame, FrameType, NoiseCipher, RouteMethod};
 
 use super::lanes::redial_seconds;
@@ -70,7 +69,7 @@ impl State {
         for (head, own) in self.pulls.holder_heads() {
             if own {
                 if route == RouteMethod::Bluetooth {
-                    self.open_own_lane(head, "the pull's holders move under 4 MB/s");
+                    self.open_own_lane(head, "the pull's scheduler asks for Bluetooth");
                 }
                 continue;
             }
@@ -197,7 +196,7 @@ impl State {
     }
 
     /// The holder's side: a copy it serves on the session with one of the person's devices, on a route other than
-    /// Bluetooth, that had blocks to send for 3 s and moved under 4 MB/s, asks for a Bluetooth lane to that device.
+    /// Bluetooth, that had blocks to send for 3 s, asks for a Bluetooth lane to that device (whatever it moves).
     fn serves_want_lanes(&mut self, now: Instant) {
         let keys: Vec<(u64, String)> = self
             .again
@@ -221,9 +220,7 @@ impl State {
             }
             let rate = serving.sent_bytes.saturating_sub(bytes) as f64 / elapsed.as_secs_f64();
             serving.busy_mark = Some((now, serving.sent_bytes));
-            if rate < BLUETOOTH_HELPS_BELOW {
-                self.open_own_lane(key.0, &format!("serving {:.0} KB/s on {route}", rate / 1e3));
-            }
+            self.open_own_lane(key.0, &format!("serving {:.0} KB/s on {route}", rate / 1e3));
         }
     }
 

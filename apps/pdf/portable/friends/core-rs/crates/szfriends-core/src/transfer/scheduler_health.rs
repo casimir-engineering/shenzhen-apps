@@ -8,8 +8,8 @@
 //!   (its peak is forgotten, so its cap and expected finish follow what it moves now, and what it holds beyond a
 //!   second of that goes back), and the scheduler tries one alternative the owner's rules allow, in order: a LAN
 //!   lane on another interface than this one ([`LaneRequest::OpenBeside`]: Ethernet beside Wi-Fi), an Internet lane
-//!   (a punched connection, where the helper has one), Bluetooth only while the group moves under 4 MB/s
-//!   ([`BLUETOOTH_HELPS_BELOW`]); never the relay, which ADR 0020 keeps for when nothing else reaches.
+//!   (a punched connection, where the helper has one), Bluetooth; never the relay, which ADR 0020 keeps for when
+//!   nothing else reaches.
 //! - **Lossy:** a LAN lane whose path retransmits [`LOSSY_RETRANSMITS`] of its packets or more (the helper reads it
 //!   from the socket, [`Scheduler::retransmits`]) and moves under [`LOSSY_BELOW`] of its peak for [`DEGRADED_FOR`]:
 //!   one more TCP connection on the same route, under the same limits as any LAN lane ([`LANES_PER_ROUTE`], and
@@ -17,12 +17,12 @@
 //!   keep more of the link busy than one does.
 //!
 //! A spell is acted on once: it ends when the lane moves [`LOSSY_BELOW`] of its peak again or has had no blocks to
-//! move for [`DEGRADED_FOR`], not at a moment between blocks. An alternative is kept only when the group's
-//! acknowledged rate, from [`TRIAL_SETTLE`] after the new lane came up to [`TRIAL_JUDGED_AFTER`], beats the rate
-//! before it by [`TRIAL_HELPS_BY`]; otherwise the lane is closed. One trial at a time, and none waits for a lane the
-//! helper said it cannot open ([`Scheduler::lane_refused`]); a route tried is not tried again for
-//! [`TRY_AGAIN_AFTER`]. Resuming is already exact (pieces), so a block moved to another lane costs only what was in
-//! flight.
+//! move for [`DEGRADED_FOR`], not at a moment between blocks. An alternative that came up stays, whatever it adds
+//! (the owner's rule: every live route carries, each by its rate); the group's acknowledged rate from
+//! [`TRIAL_SETTLE`] after it came up to [`TRIAL_JUDGED_AFTER`], against the rate before it, is only logged
+//! ([`Verdict`]). One trial at a time, and none waits for a lane the helper said it cannot open
+//! ([`Scheduler::lane_refused`]); a route tried is not tried again for [`TRY_AGAIN_AFTER`]. Resuming is already exact
+//! (pieces), so a block moved to another lane costs only what was in flight.
 
 use super::*;
 
@@ -40,7 +40,7 @@ pub const RECENT: Duration = Duration::from_secs(1);
 pub const TRIAL_SETTLE: Duration = Duration::from_secs(2);
 /// ... and it is judged this long after it came up...
 pub const TRIAL_JUDGED_AFTER: Duration = Duration::from_secs(7);
-/// ... kept only when the group then moves this much more than before it.
+/// ... and logged as helping when the group then moves this much more than before it (it stays either way).
 pub const TRIAL_HELPS_BY: f64 = 1.1;
 /// A lane asked for that never came up is given up after this long.
 pub const TRIAL_GIVE_UP: Duration = Duration::from_secs(20);
@@ -300,14 +300,13 @@ impl Scheduler {
             |r: RouteMethod| self.group.tried.get(&(r as u8)).is_none_or(|t| now.saturating_sub(*t) >= TRY_AGAIN_AFTER);
         let count = |r: RouteMethod| self.lanes.values().filter(|l| l.route == r && !l.closing).count();
         let has = |r: RouteMethod| count(r) > 0;
-        let group = self.group_rate(BEFORE_SPAN, now);
         if route == RouteMethod::Lan && self.another_lan_allowed(now) {
             return Some((RouteMethod::Lan, Some(id)));
         }
         if !has(RouteMethod::Internet) && fresh(RouteMethod::Internet) {
             return Some((RouteMethod::Internet, None));
         }
-        if !has(RouteMethod::Bluetooth) && fresh(RouteMethod::Bluetooth) && group < BLUETOOTH_HELPS_BELOW {
+        if !has(RouteMethod::Bluetooth) && fresh(RouteMethod::Bluetooth) {
             return Some((RouteMethod::Bluetooth, None));
         }
         None
@@ -343,14 +342,8 @@ impl Scheduler {
         }
         self.group.trial = None;
         let with = rate_over(&self.group.acked, up + TRIAL_SETTLE, now).unwrap_or(0.0);
-        let helps = with >= trial.before * TRIAL_HELPS_BY;
-        self.verdicts.push(Verdict { lane, route: trial.route, before: trial.before, with, kept: helps });
-        if !helps {
-            if let Some(l) = self.lanes.get_mut(&lane) {
-                l.closing = true;
-            }
-            self.actions.push(Action::Lane(LaneRequest::Close { lane }));
-        }
+        let helped = with >= trial.before * TRIAL_HELPS_BY;
+        self.verdicts.push(Verdict { lane, route: trial.route, before: trial.before, with, helped });
     }
 
     /// The trials judged since the last call, for the helper's log.
@@ -359,7 +352,7 @@ impl Scheduler {
     }
 }
 
-/// How a trial lane did (for helper.log).
+/// How a trial lane did (for helper.log); it stays open either way.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Verdict {
     pub lane: LaneId,
@@ -367,5 +360,6 @@ pub struct Verdict {
     /// The group's acknowledged bytes per second before the lane, and with it.
     pub before: f64,
     pub with: f64,
-    pub kept: bool,
+    /// The group moved [`TRIAL_HELPS_BY`] more with it.
+    pub helped: bool,
 }

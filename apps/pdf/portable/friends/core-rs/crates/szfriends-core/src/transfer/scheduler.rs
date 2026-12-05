@@ -5,35 +5,39 @@
 //! thread busy). It answers with [`Action`]s: send this block on that lane, drop what is left of a block another lane
 //! completed, and [`LaneRequest`]s to open or close lanes. Time is whatever monotonic clock the driver passes in.
 //!
-//! The rules:
+//! The rules (the owner's: every live route carries at once):
+//! - Every lane that works carries: LAN, Internet, Bluetooth, direct Wi-Fi alike, each by its measured rate. None is
+//!   closed, or starved, because another is faster, and a lane opened to help a degraded one stays. The scheduler asks
+//!   to close a lane only when it is dead: silent 10 s without a byte from the peer (below). A lane the helper reports
+//!   gone ([`LaneEvent::Down`]) gives its blocks back at once. (Direct Wi-Fi the owner's rule does not allow, ADR 0022,
+//!   is closed unused: it would cost the device its Wi-Fi network.)
 //! - Each lane keeps a delivery rate (the largest over HAVEs in the last 10 s, BBR's sample: bytes this lane delivered
 //!   since the block was assigned, over the time since the lane's previous delivery) and a round-trip time (the
 //!   smallest from a block's last part written to its HAVE, in the last 10 s); a route's typical figures until then.
 //! - The next block goes to the lane expected to finish it first: (in flight + block) / rate + round trip. A lane that
 //!   is not the best overall (the best has no room) gets it only if it would finish it before the other lanes could
-//!   finish everything still unassigned without it: so slower lanes add their share while there is plenty left, and
-//!   the last blocks never wait behind a slow one.
+//!   finish everything still unassigned without it: so the blocks stripe across the lanes in proportion to their
+//!   rates while there is plenty left, and the last blocks never wait behind a slow one.
 //! - In flight per lane: 2 × rate × round trip, at least two blocks (eight on a network route until it is measured,
-//!   then what it moves in 2 s, two to eight), at most 32 MiB (8 MiB on phones); per transfer § 3's 64 blocks and
-//!   64 MiB that are assigned and not complete. A lane holding more than that, beside another that may take blocks,
-//!   gives back its newest blocks not yet sent whole.
-//! - A lane that closes gives its blocks back at once; a lane with blocks that for max(3 round trips, 1 s) (2 s on
-//!   Bluetooth) neither completed one nor finished a write is silent: its blocks go to the others at once, it gets
-//!   nothing new until it moves again, and it is closed after 10 s without a byte from the peer.
+//!   then what it moves in 2 s, two to eight), at most 32 MiB (8 MiB on phones); a lane slower than the fastest holds
+//!   at most what the fastest sends in a second (one block at least); per transfer § 3's 64 blocks and 64 MiB that
+//!   are assigned and not complete. A lane holding more than that, beside another that may take blocks, gives back its
+//!   newest blocks not yet sent whole.
+//! - A lane with blocks that for max(3 round trips, 1 s) (2 s on Bluetooth) neither completed one nor finished a
+//!   write, or heard nothing from the peer for 2.5 s (3.5 s on Bluetooth), is silent: its unacknowledged blocks go
+//!   back to be sent on the others at once (it keeps them too, and the first copy to complete wins), it gets nothing
+//!   new until it moves again, and it is closed after 10 s without a byte from the peer.
 //! - Endgame: when nothing is unassigned, a lane with room takes a second copy of the in-flight block whose lane would
 //!   finish it last, when it would finish it sooner; the first copy to complete wins and the other is cancelled. The
 //!   fastest lane takes such copies whatever it expects to gain, so it never waits on another lane: a transfer is
-//!   never slower with more lanes than on its fastest lane alone (the owner's rule). Bluetooth takes them too when it
-//!   may take blocks at all.
-//! - Bluetooth carries blocks only while the other lanes together measure below 4 MB/s, or alone; the relay only while
-//!   no direct lane reaches the peer. Direct Wi-Fi is asked for (and kept) only where it leaves the device on its
-//!   Wi-Fi network.
-//!   A lane under 3 % of the fastest's rate carries nothing, and one slower than the fastest holds at most what the
-//!   fastest sends in a second.
-//! - The owner's relay rule (ADR 0020): the moment a direct lane reaches the peer (open, heard from within its
-//!   2.5 s, 3.5 s on Bluetooth: slow or silent for a moment still counts), the relay's blocks go back to be sent on
-//!   the direct lanes (its parts not yet written are dropped) and the relay gets nothing more while one reaches;
-//!   while the relay carries the transfer, Bluetooth and direct Wi-Fi are asked for every [`REQUEST_WHILE_RELAYED`].
+//!   never slower with more lanes than on its fastest lane alone (the owner's rule).
+//! - The owner's relay rule (ADR 0020): the relay is a standby. The moment a direct lane reaches the peer (open, heard
+//!   from within its 2.5 s, 3.5 s on Bluetooth: slow or silent for a moment still counts), the relay's blocks go back
+//!   to be sent on the direct lanes (its parts not yet written are dropped) and the relay gets nothing more while one
+//!   reaches; while the relay carries the transfer, Bluetooth and direct Wi-Fi are asked for every
+//!   [`REQUEST_WHILE_RELAYED`].
+//! - Lanes asked for while a file moves for more than a few seconds: Bluetooth whenever the group has none; direct
+//!   Wi-Fi where the group has no LAN lane and the owner's rule allows it (ADR 0022).
 //!
 //! The driver turns [`Action::Send`] into PARTs with the lane's part size, reading the block through
 //! [`BlockServe`](super::BlockServe)'s leaf check, and reports back with [`Scheduler::written`], [`Scheduler::sent`],
@@ -55,8 +59,6 @@ pub type TransferKey = u64;
 
 /// How far back rate and round-trip samples count.
 pub const SAMPLE_WINDOW: Duration = Duration::from_secs(10);
-/// Bluetooth adds to the other lanes only while they measure less than this together.
-pub const BLUETOOTH_HELPS_BELOW: f64 = 4e6;
 /// A silent lane: no block completed and no write finished for this long, or 3 round trips if longer.
 pub const SILENT_AFTER: Duration = Duration::from_secs(1);
 pub const SILENT_AFTER_BLUETOOTH: Duration = Duration::from_secs(2);
@@ -80,9 +82,6 @@ pub const REQUEST_AGAIN_AFTER: Duration = Duration::from_secs(10);
 pub const REQUEST_WHILE_RELAYED: Duration = Duration::from_secs(1);
 /// A lane is worth asking for only when the work left would take the current lanes longer than this.
 const WORTH_A_LANE: f64 = 4.0;
-/// A lane slower than the fastest takes blocks only while it measures at least this share of the fastest: below it,
-/// what it adds is less than what it costs (its encryption and HAVEs, a block the fastest may end up sending again).
-pub const HELPS_FROM_SHARE: f64 = 0.03;
 /// A lane slower than the fastest holds at most what the fastest sends in this long (one block at least), so what a
 /// lost lane leaves the fastest to send again is little.
 const SLOWER_LANE_SECONDS: f64 = 1.0;
@@ -229,7 +228,7 @@ pub struct Scheduler {
     /// ADR 0019: a direct Wi-Fi lane this device's person agreed to (the boost) is kept even where direct Wi-Fi costs
     /// the Internet connection.
     direct_wifi_allowed: bool,
-    /// Degraded lanes and the alternative being tried (scheduler_health.rs).
+    /// Degraded lanes and the alternative being tried (scheduler_health.rs); a lane opened as one stays.
     group: health::GroupHealth,
     verdicts: Vec<Verdict>,
     /// Lanes that take units only in aligned groups of this many (a pull's holder asked for whole blocks of slices).

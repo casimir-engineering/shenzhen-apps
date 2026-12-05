@@ -71,7 +71,7 @@ fn a_silent_lane_loses_its_blocks_and_is_closed_after_ten_seconds() {
 }
 
 #[test]
-fn the_relay_only_when_nothing_else_works_and_bluetooth_only_beside_slow_lanes() {
+fn the_relay_only_when_nothing_else_works() {
     let mut s = Scheduler::new(Config::default());
     up(&mut s, 1, 0, RouteMethod::Relay);
     up(&mut s, 2, 1, RouteMethod::Bluetooth);
@@ -81,7 +81,10 @@ fn the_relay_only_when_nothing_else_works_and_bluetooth_only_beside_slow_lanes()
     assert!(first.iter().all(|(l, _)| *l == 2), "Bluetooth works, so not the relay: {first:?}");
     up(&mut s, 3, 2, RouteMethod::Lan);
     let next = sends(&s.take_actions());
-    assert!(!next.is_empty() && next.iter().all(|(l, _)| *l == 3), "a 40 MB/s LAN: no more Bluetooth: {next:?}");
+    assert!(
+        !next.is_empty() && next.iter().all(|(l, _)| *l == 3),
+        "beside a 40 MB/s LAN, Bluetooth would finish no block in time: {next:?}"
+    );
 }
 
 #[test]
@@ -161,9 +164,9 @@ fn finish_time_fills_the_lanes_like_water() {
 }
 
 /// ADR 0018 § 7.2: a LAN lane that falls under half its peak while it has blocks to move gets a lane beside it on
-/// another interface; that lane is kept only if the group then moves 10 % more.
+/// another interface; that lane stays whether or not the group then moves 10 % more.
 #[test]
-fn a_degraded_lane_gets_a_lane_beside_it_kept_only_if_it_helps() {
+fn a_degraded_lane_gets_a_lane_beside_it_that_stays() {
     use std::collections::VecDeque;
     let mut s = Scheduler::new(Config::default());
     up(&mut s, 1, 0, RouteMethod::Lan);
@@ -205,6 +208,6 @@ fn a_degraded_lane_gets_a_lane_beside_it_kept_only_if_it_helps() {
         .unwrap_or_else(|| panic!("a LAN lane beside the degraded one: {requests:?}"));
     assert!(*asked_at >= ms(6_000) && *asked_at <= ms(9_000), "3 s under half its peak: {asked_at:?}");
     let verdicts = s.take_verdicts();
-    assert!(verdicts.iter().any(|v| v.lane == 2 && !v.kept), "judged useless: {verdicts:?}");
-    assert!(requests.iter().any(|(_, r)| *r == LaneRequest::Close { lane: 2 }), "and closed: {requests:?}");
+    assert!(verdicts.iter().any(|v| v.lane == 2 && !v.helped), "judged useless: {verdicts:?}");
+    assert!(!requests.iter().any(|(_, r)| *r == LaneRequest::Close { lane: 2 }), "but kept: {requests:?}");
 }

@@ -112,22 +112,15 @@ impl Scheduler {
         self.transfers.iter().map(Transfer::unassigned_bytes).sum()
     }
 
-    /// Lanes that may take blocks now: working ones; the relay only when no direct lane reaches the peer (ADR 0020);
-    /// Bluetooth only alone or while the others measure below 4 MB/s together; none under 3 % of the fastest.
+    /// Lanes that may take blocks now: every working one, Bluetooth and slow ones too (each by its rate, [`pick`]);
+    /// the relay only when no direct lane reaches the peer (ADR 0020).
+    ///
+    /// [`pick`]: Self::pick
     pub(super) fn eligible(&self, now: Duration) -> Vec<LaneId> {
-        let working: Vec<(&LaneId, &Lane)> = self.lanes.iter().filter(|(_, l)| l.working()).collect();
-        let lanes = if self.direct_reaches(now) {
-            working.into_iter().filter(|(_, l)| l.route != RouteMethod::Relay).collect()
-        } else {
-            working
-        };
-        let others: f64 = lanes.iter().filter(|(_, l)| l.route != RouteMethod::Bluetooth).map(|(_, l)| l.rate).sum();
-        let only_bluetooth = lanes.iter().all(|(_, l)| l.route == RouteMethod::Bluetooth);
-        let fastest = lanes.iter().map(|(_, l)| l.rate).fold(0.0, f64::max);
-        lanes
-            .into_iter()
-            .filter(|(_, l)| l.route != RouteMethod::Bluetooth || only_bluetooth || others < BLUETOOTH_HELPS_BELOW)
-            .filter(|(_, l)| l.rate >= fastest * HELPS_FROM_SHARE)
+        let direct = self.direct_reaches(now);
+        self.lanes
+            .iter()
+            .filter(|(_, l)| l.working() && !(direct && l.route == RouteMethod::Relay))
             .map(|(id, _)| *id)
             .collect()
     }
@@ -317,8 +310,8 @@ impl Scheduler {
     /// fastest lane takes them whatever it expects to gain: it has nothing else to do, and a lane that went quiet with
     /// a block all written (in its socket's buffer, as far as this side can tell) looks on time until its silence is
     /// noticed, seconds later. So the transfer ends no later than on the fastest lane alone. Bluetooth helps here as
-    /// anywhere it is eligible (beside lanes under 4 MB/s): beside a 25 KB/s network it is the fastest, and the last
-    /// block left on the network would otherwise take 40 s while Bluetooth idles.
+    /// any lane: beside a 25 KB/s network it is the fastest, and the last block left on the network would otherwise
+    /// take 40 s while Bluetooth idles.
     pub(super) fn endgame(&mut self, eligible: &[LaneId], now: Duration) {
         let fastest =
             eligible.iter().copied().reduce(|a, b| if self.lanes[&b].rate > self.lanes[&a].rate { b } else { a });
@@ -370,8 +363,10 @@ impl Scheduler {
         }
     }
 
-    /// Bluetooth beside slow lanes; direct Wi-Fi where the group has no LAN lane and the owner's rule allows it (ADR
-    /// 0022). Never beside a LAN for speed: direct Wi-Fi beside a Wi-Fi network takes airtime from it (ADR 0021).
+    /// Bluetooth whenever the group has none (it carries beside any lane, by its rate); direct Wi-Fi where the group
+    /// has no LAN lane and the owner's rule allows it (ADR 0022). Never beside a LAN for speed: direct Wi-Fi beside a
+    /// Wi-Fi network takes airtime from it (ADR 0021). Either only while the work left would take the lanes more than
+    /// a few seconds.
     pub(super) fn ask_for_lanes(&mut self, eligible: &[LaneId], now: Duration) {
         // The work left counts what the lanes hold too: a slow network lane given the whole file before its rate was
         // known leaves nothing unassigned, and Bluetooth would never be asked for beside it.
@@ -385,7 +380,7 @@ impl Scheduler {
         let has = |route: RouteMethod| self.lanes.values().any(|l| l.route == route);
         let direct = rate_of(&|r| !matches!(r, RouteMethod::Bluetooth | RouteMethod::Relay));
         let worth = left as f64 > WORTH_A_LANE * direct;
-        let bluetooth = !has(RouteMethod::Bluetooth) && direct < BLUETOOTH_HELPS_BELOW && worth;
+        let bluetooth = !has(RouteMethod::Bluetooth) && worth;
         let direct_wifi =
             self.config.direct_wifi && !has(RouteMethod::PeerToPeerWifi) && !has(RouteMethod::Lan) && worth;
         if bluetooth {

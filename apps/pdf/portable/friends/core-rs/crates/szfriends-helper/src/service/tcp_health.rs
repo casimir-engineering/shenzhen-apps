@@ -66,7 +66,7 @@ impl State {
                     "lane {} on {} {}: the group moved {:.1} MB/s before it, {:.1} MB/s with it",
                     v.lane,
                     v.route,
-                    if v.kept { "helps, kept" } else { "did not help, closed" },
+                    if v.helped { "helps" } else { "did not help, kept" },
                     v.before / 1e6,
                     v.with / 1e6
                 );

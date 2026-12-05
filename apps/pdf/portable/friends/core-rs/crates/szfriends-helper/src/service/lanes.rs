@@ -8,9 +8,10 @@
 //! ends its lanes. `blocks.rs` spreads whole blocks over the group's live lanes.
 //!
 //! Lanes the scheduler asks for open one per route the friend's device is seen on, never the relay (the scheduler's
-//! rules: Bluetooth only while the others measure below 4 MB/s, direct Wi-Fi only where it keeps the device on its
-//! network). Another lane on the same route is never opened here: the helper decrypts on one thread, so it would add
-//! no core, and nothing reports `cpu_bound`.
+//! rules: every live route carries at once, each by its rate, so Bluetooth is asked for beside any lane while a file
+//! moves; direct Wi-Fi only where it keeps the device on its network). A lane stays until it is dead (the scheduler
+//! closes one silent 10 s) or its session ends. Another lane on the same route is never opened here: the helper
+//! decrypts on one thread, so it would add no core, and nothing reports `cpu_bound`.
 //!
 //! The sync session with another of the person's own devices forms a group too; its lanes (Bluetooth only, dialed by
 //! either side for a copy) are `own_lanes.rs`'s.
