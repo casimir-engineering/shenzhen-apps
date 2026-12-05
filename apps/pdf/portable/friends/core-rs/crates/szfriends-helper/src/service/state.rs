@@ -112,6 +112,7 @@ impl State {
             dirty: false,
             views_at: None,
             moving_shown: Vec::new(),
+            waiting_shown: Vec::new(),
             stopped: None,
         }
     }

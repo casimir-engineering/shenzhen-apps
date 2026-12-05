@@ -317,6 +317,9 @@ impl State {
         let mut done = send.slices.units_of_blocks(&geometry, &complete);
         done.extend(send.slices.have_pieces(&geometry, &pieces));
         done.sort_unstable();
+        // What the receiver has, kept past this session: the next one's bar and log start from it.
+        let acknowledged = super::meter::acknowledged_bytes(send, geometry.size);
+        self.meter.borrow_mut().reach(transfer, acknowledged);
         let now = szfriends_core::session::monotonic_now();
         if let Some(schedule) = self.sessions.groups.schedules.get_mut(&id) {
             let key = schedule.key(transfer);

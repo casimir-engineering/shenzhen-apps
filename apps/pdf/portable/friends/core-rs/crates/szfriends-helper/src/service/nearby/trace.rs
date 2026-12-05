@@ -313,7 +313,10 @@ impl State {
         for transfer in ended {
             let Some(run) = self.nearby.trace.runs.remove(&(id, transfer.clone())) else { continue };
             let record = self.store.transfer(&transfer).ok().flatten();
-            let (outcome, done) = match record.as_ref().map(|r| (r.state, r.verified_bytes)) {
+            // What the receiver has of our file is what it acknowledged; the store keeps no count of it.
+            let reached = self.meter.borrow().reached(&transfer);
+            let held = |r: &szfriends_core::store::TransferRecord| if r.outgoing { reached } else { r.verified_bytes };
+            let (outcome, done) = match record.as_ref().map(|r| (r.state, held(r))) {
                 Some((TransferState::Delivered | TransferState::Received, _)) => ("finished", run.size),
                 Some((TransferState::Cancelled, done)) => ("cancelled", done),
                 Some((TransferState::Declined, done)) => ("declined", done),
@@ -348,7 +351,15 @@ impl State {
                 continue;
             }
             let record = self.store.transfer(&transfer).ok().flatten();
-            let (size, from) = record.as_ref().map_or((0, 0), |r| (r.size, r.verified_bytes));
+            // A send that resumes starts from what the receiver was known to have (the store keeps no count of it).
+            let from = |r: &szfriends_core::store::TransferRecord| {
+                if r.outgoing {
+                    self.meter.borrow().reached(&transfer)
+                } else {
+                    r.verified_bytes
+                }
+            };
+            let (size, from) = record.as_ref().map_or((0, 0), |r| (r.size, from(r)));
             let line = format!(
                 "transfer {} {} friend {} via {} #{id}: started at {from} of {size} bytes",
                 short(&transfer),

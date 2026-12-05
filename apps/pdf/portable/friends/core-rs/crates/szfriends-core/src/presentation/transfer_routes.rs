@@ -95,7 +95,7 @@ impl SnapshotBuilder {
             let done_label = s.size_label(done);
             let amount =
                 s.text_with("transfer.amount", &[("done", &done_label), ("size", &size_label), ("percent", &percent)]);
-            if item.bytes_per_second > 0.0 {
+            if item.bytes_per_second > 0.0 && !item.waiting {
                 let rate = s.text_with("transfer.rate", &[("size", &s.size_label(item.bytes_per_second as u64))]);
                 s.text_with("transfer.amount.rate", &[("amount", &amount), ("rate", &rate)])
             } else {
@@ -104,6 +104,8 @@ impl SnapshotBuilder {
         };
         let left = if finishing {
             Some(s.text("transfer.finishing"))
+        } else if moving && item.waiting {
+            Some(s.text("transfer.waiting"))
         } else if item.seconds_left > 0.0 && done < size {
             Some(time_left(s, item.seconds_left))
         } else {
