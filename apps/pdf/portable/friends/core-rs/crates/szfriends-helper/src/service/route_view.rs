@@ -1,7 +1,10 @@
 //! What a conversation or own device shows of its routes (ADR 0027 § 2, rule 7): the routes carrying it now, fastest
 //! first, and whether a VPN (ours, theirs) stands on the path. Read by the views; evaluated afresh from the planner's
 //! inputs, so it is true even between two evaluations of the pair. Which of those routes moved file bytes in the last
-//! moments comes from the route meter (`meter.rs`): only those are drawn in their colours.
+//! moments comes from the route meter (`meter.rs`): only those are drawn in their colours. Beside them, every link up
+//! with the person or device (`live`): the carrying session's, its lanes', the sessions standing by with their other
+//! devices; each carrying while file bytes or their acknowledgements crossed it in the last 2 s, idle otherwise. A dial
+//! still running is never one of them, so attempts change nothing drawn.
 
 use szfriends_core::routes::{evaluate, Work};
 use szfriends_core::wire::RouteMethod;
@@ -19,6 +22,9 @@ pub(crate) struct RouteView {
     pub vpn: Option<RouteVpn>,
     /// The routes that moved file bytes with them in the last moments (the route meter's), and which way.
     pub moving: szfriends_core::transfer::Moving,
+    /// Every route a link is up on now, each once, and whether it carried file bytes or acknowledgements in the last
+    /// 2 s (`transfer::meter::CARRYING_SECONDS`); in no particular order (the views put them in the route order).
+    pub live: Vec<(RouteMethod, bool)>,
 }
 
 impl State {
@@ -37,8 +43,41 @@ impl State {
         let input = self.planner_input(&key, &context, Work::Idle, std::time::Instant::now());
         let plan = evaluate(&input);
         let sessions = self.sessions_of_pair(&key);
-        let moving = self.meter.borrow().moving(&sessions, szfriends_core::session::monotonic_now().as_secs_f64());
-        RouteView { carried: plan.carried, vpn: plan.vpn.filter(|v| v.ours || v.theirs), moving }
+        let now = szfriends_core::session::monotonic_now().as_secs_f64();
+        let moving = self.meter.borrow().moving(&sessions, now);
+        let links = self.live_links(&key, context.head, context.own);
+        let carrying = self.meter.borrow().carrying(&links, now);
+        let mut live: Vec<(RouteMethod, bool)> = Vec::new();
+        for (_, route) in &links {
+            if !live.iter().any(|(r, _)| r == route) {
+                live.push((*route, carrying.contains(route)));
+            }
+        }
+        RouteView { carried: plan.carried, vpn: plan.vpn.filter(|v| v.ours || v.theirs), moving, live }
+    }
+
+    /// Every link up now with a person (their conversation) or one of our devices (`own`), each with its route: the
+    /// session carrying it (`head`), the live lanes of its group, and a person's sessions standing by with their other
+    /// devices with those sessions' lanes. A dial still running, a lane being opened and a session not established
+    /// yet are none of them.
+    fn live_links(&self, key: &str, head: Option<u64>, own: bool) -> Vec<(u64, RouteMethod)> {
+        let up = |id: &u64| self.sessions.map.get(id).filter(|s| s.channel.is_established() && !s.channel.is_closed());
+        let mut firsts: Vec<u64> = head.into_iter().collect();
+        if !own {
+            firsts.extend(self.sessions.open_for(key).into_iter().filter(|id| Some(*id) != head));
+        }
+        let mut links: Vec<(u64, RouteMethod)> = Vec::new();
+        for first in firsts {
+            let lanes = self.sessions.groups.by_head.get(&first).into_iter().flat_map(|g| g.lanes.live());
+            let ids = std::iter::once(first).chain(lanes.map(|(lane, ..)| lane).filter(|lane| *lane != first));
+            for id in ids {
+                if let Some(s) = up(&id).filter(|_| !links.iter().any(|(l, _)| *l == id)) {
+                    // The route the meter counts it by.
+                    links.push((id, s.meta.race_route(&s.channel)));
+                }
+            }
+        }
+        links
     }
 
     /// Every session with a person (their conversation) or one of our devices (`dev-` and its key), lanes included:
@@ -55,6 +94,15 @@ impl State {
             .filter(|(id, s)| with(s) || self.sessions.map.get(&self.head_of(**id)).is_some_and(|head| with(head)))
             .map(|(id, _)| *id)
             .collect()
+    }
+
+    /// Every live route as the views' facts name them.
+    pub(crate) fn view_live(live: &[(RouteMethod, bool)]) -> Vec<szfriends_core::presentation::LiveRoute> {
+        let view = |(method, carrying): &(RouteMethod, bool)| szfriends_core::presentation::LiveRoute {
+            method: Self::view_route(*method),
+            carrying: *carrying,
+        };
+        live.iter().map(view).collect()
     }
 
     /// The route meter's moving set as the views' facts name the routes.

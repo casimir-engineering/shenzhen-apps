@@ -221,10 +221,29 @@ function liveMethods(route: Route | null | undefined, methods: string[] | undefi
 }
 
 /**
+ * The route's `live_routes` (PROTOCOL.md § Shared objects, Route): every route a link is up on, in the route order,
+ * each once, and whether it carries now; only on a live route, and only those this view draws. Null from a helper
+ * that does not send them.
+ */
+function liveRoutes(route: Route | null | undefined): { name: GlyphName; carrying: boolean }[] | null {
+  if (!route?.live_routes?.length) return null;
+  const routes: { name: GlyphName; carrying: boolean }[] = [];
+  if (route.kind !== "local" && route.kind !== "online") return routes;
+  for (const entry of route.live_routes) {
+    const name = entry?.method as GlyphName;
+    if (!ROUTE_GLYPHS.includes(name) || routes.some((r) => r.name === name)) continue;
+    routes.push({ name, carrying: entry.state === "carrying" });
+  }
+  return routes;
+}
+
+/**
  * The methods connected now (PROTOCOL.md § Shared objects, Route, carried and VPN), the session's first, each once;
- * only on a live route, and only those this view draws.
+ * only on a live route, and only those this view draws. With `live_routes`, every route a link is up on instead.
  */
 export function carriedMethods(route: Route | null | undefined): GlyphName[] {
+  const live = liveRoutes(route);
+  if (live) return live.map((r) => r.name);
   return liveMethods(route, route?.carried);
 }
 
@@ -241,11 +260,12 @@ export function routeTip(route: Route | null | undefined): string | null {
 
 /**
  * Each carried method, in its route colour only while it moves data (grey otherwise), the first Internet or relay one
- * with the shield when a VPN is on it.
+ * with the shield when a VPN is on it. With `live_routes`, coloured while its entry is `carrying`.
  */
 export function carriedMarks(route: Route | null | undefined): RouteMark[] {
   let shieldLeft = Boolean(route?.vpn && (route.vpn.ours || route.vpn.theirs));
-  const moving = movingMethods(route);
+  const live = liveRoutes(route);
+  const moving = live ? live.filter((r) => r.carrying).map((r) => r.name) : movingMethods(route);
   return carriedMethods(route).map((name) => {
     const shield = shieldLeft && (name === "internet" || name === "relay");
     if (shield) shieldLeft = false;

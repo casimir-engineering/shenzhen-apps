@@ -4,6 +4,7 @@
 NAMES(avatar_kinds, NULL, "animal", "image", "placeholder");
 NAMES(route_kinds, NULL, "local", "online", "offline", "none", "connecting");
 NAMES(route_methods, NULL, "lan", "p2p_wifi", "bluetooth", "internet", "relay");
+NAMES(live_states, NULL, "carrying", "idle");
 NAMES(actions, NULL, "accept_request", "decline_request", "cancel_request", "block", "unblock", "remove_friend",
       "send_request", "add_from_mention", "accept_offer", "decline_offer", "cancel_transfer", "cancel_message",
       "retry_item", "mark_verified", "accept_key_change", "dismiss_banner", "start_visibility", "stop_visibility",

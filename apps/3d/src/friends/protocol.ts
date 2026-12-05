@@ -23,6 +23,9 @@ export type Route = {
   moving?: string[];
   /** what moves now in words ("Sending over Bluetooth"), the icons' tooltip while `moving` has any */
   moving_label?: string | null;
+  /** every route a link is up on now, in the route order, carrying (file data or acknowledgements in the last 2 s) or
+   * idle; drawn instead of `carried` and `moving` when present; absent from older helpers */
+  live_routes?: { method: string; state: "carrying" | "idle" | string }[];
 };
 /** How a person nearby was found right now (client capability nearby.found): each method that sees them, in the
  * order lan, p2p_wifi, bluetooth, and the words for them ("Local network and Bluetooth"). */

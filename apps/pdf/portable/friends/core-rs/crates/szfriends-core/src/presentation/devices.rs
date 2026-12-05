@@ -40,6 +40,8 @@ pub struct DeviceFacts {
     pub vpn: Option<super::facts::RouteVpn>,
     /// The routes moving file bytes with it now, as a friend's.
     pub moving: super::facts::RouteMoving,
+    /// Every route up now with it, carrying or idle, as a friend's.
+    pub live_routes: Vec<super::facts::LiveRoute>,
 }
 
 /// A file one of the person's other computers holds and this one does not have yet.
@@ -97,7 +99,8 @@ impl SnapshotBuilder {
         let live = if device.this_computer || !device.connected {
             None
         } else {
-            let carried = Carried { methods: &device.carried, vpn: device.vpn, first: None, moving: &device.moving };
+            let (methods, moving, live) = (&device.carried, &device.moving, &device.live_routes);
+            let carried = Carried { methods, vpn: device.vpn, first: None, moving, live };
             self.route_for_live_method_found(device.route, &device.found_methods, &carried)
         };
         live.unwrap_or_else(|| self.route_for_kind(RouteKind::None, RouteMethod::None))
@@ -114,6 +117,8 @@ impl SnapshotBuilder {
         let (mut lines, mut said) = (Vec::new(), Vec::new());
         // What moves with any of them now, each computer named: "Mac mini · Sending over Bluetooth".
         let (mut moving, mut moving_lines) = (super::facts::RouteMoving::default(), Vec::new());
+        // Every route up with any of them, once each: carrying when it carries with any.
+        let mut live: Vec<super::facts::LiveRoute> = Vec::new();
         for device in &facts.computers {
             let route = self.route_for_device(device);
             let Some(label) = route["label"].as_str().filter(|l| !l.is_empty()) else { continue };
@@ -122,6 +127,7 @@ impl SnapshotBuilder {
                 worst_route = route.clone();
             }
             lines.push(s.text_with("you.route.device", &[("device", &device.name), ("route", label)]));
+            live.extend(&device.live_routes);
             let spoken = self.spoken_with_moving(s.spoken_fragment(label), &device.moving);
             said.push(s.text_with("you.route.spoken", &[("device", &device.name), ("route", &spoken)]));
             if let Some(words) = route["moving_label"].as_str() {
@@ -145,6 +151,9 @@ impl SnapshotBuilder {
                     if let Some(value) = worst_route.get(key) {
                         route.insert(key.into(), value.clone());
                     }
+                }
+                if !live.is_empty() {
+                    route.insert("live_routes".into(), super::routes::live_routes_value(&live));
                 }
                 if !moving_lines.is_empty() {
                     let mut carried: Vec<Value> =

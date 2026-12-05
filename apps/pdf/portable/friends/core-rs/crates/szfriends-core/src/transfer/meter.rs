@@ -14,6 +14,9 @@ use szfriends_wire::RouteMethod;
 /// A route carried the transfer "right now" when its last bytes are this recent (seconds). Bluetooth's 16 KiB parts
 /// come several times a second, the relay's every fraction of a second, so a route in use never blinks out.
 pub const ACTIVE_SECONDS: f64 = 1.5;
+/// A link to a person or device is drawn carrying (its icon in its route's colour, PROTOCOL.md § Shared objects, Route,
+/// live_routes) while file bytes or their acknowledgements crossed it this recently (seconds); idle (grey) otherwise.
+pub const CARRYING_SECONDS: f64 = 2.0;
 /// The speed's smoothing: an exponential average over about this many seconds, so the figure moves calmly.
 pub const RATE_SECONDS: f64 = 3.0;
 /// Samples closer together than this are folded into the next one.
@@ -76,6 +79,15 @@ pub struct Reading {
 struct Moved {
     sent: [f64; 5],
     received: [f64; 5],
+    /// When acknowledgements of file bytes (HAVE, ACK) last came on it.
+    acked: [f64; 5],
+}
+
+impl Moved {
+    /// When this session last carried file bytes or their acknowledgements over route slot `i`.
+    fn last_carried(&self, i: usize) -> f64 {
+        self.sent[i].max(self.received[i]).max(self.acked[i])
+    }
 }
 
 /// What a person's or device's sessions are moving right now (ADR 0027 § 4, PROTOCOL.md § Shared objects, Route,
@@ -132,15 +144,60 @@ impl RouteMeter {
     /// `ACTIVE_SECONDS`.
     pub fn session_carried(&mut self, session: u64, route: RouteMethod, sent: bool, now: f64) {
         let Some(i) = slot(route) else { return };
-        if !self.sessions.contains_key(&session) {
-            self.sessions.retain(|_, m| m.sent.iter().chain(&m.received).any(|at| now - at < FORGET_SECONDS));
-        }
+        self.forget_sessions(session, now);
         let moved = self.sessions.entry(session).or_default();
         if sent {
             moved.sent[i] = now;
         } else {
             moved.received[i] = now;
         }
+    }
+
+    /// Acknowledgements of file bytes (HAVE, ACK) came on `session` over `route`: its link shows carrying for
+    /// `CARRYING_SECONDS`, though nothing of the file itself crossed it.
+    pub fn session_acknowledged(&mut self, session: u64, route: RouteMethod, now: f64) {
+        let Some(i) = slot(route) else { return };
+        self.forget_sessions(session, now);
+        self.sessions.entry(session).or_default().acked[i] = now;
+    }
+
+    /// Before a new session is counted: the sessions nothing was counted for in `FORGET_SECONDS` are forgotten.
+    fn forget_sessions(&mut self, session: u64, now: f64) {
+        if !self.sessions.contains_key(&session) {
+            let recent =
+                |m: &Moved| m.sent.iter().chain(&m.received).chain(&m.acked).any(|at| now - at < FORGET_SECONDS);
+            self.sessions.retain(|_, m| recent(m));
+        }
+    }
+
+    /// The routes among `sessions` (each with the route it runs on) that carried file bytes or their
+    /// acknowledgements in the last `CARRYING_SECONDS`.
+    pub fn carrying(&self, sessions: &[(u64, RouteMethod)], now: f64) -> Vec<RouteMethod> {
+        let mut routes = Vec::new();
+        for (session, route) in sessions {
+            let (Some(i), Some(moved)) = (slot(*route), self.sessions.get(session)) else { continue };
+            let last = moved.last_carried(i);
+            if last > 0.0 && now - last <= CARRYING_SECONDS && !routes.contains(route) {
+                routes.push(*route);
+            }
+        }
+        routes
+    }
+
+    /// Every session that carried file bytes or acknowledgements in the last `CARRYING_SECONDS`, and on which route,
+    /// sorted: when it changes, the links drawn carrying change (one turns grey `CARRYING_SECONDS` after its last).
+    pub fn carrying_sessions(&self, now: f64) -> Vec<(u64, usize)> {
+        let mut carrying = Vec::new();
+        for (session, moved) in &self.sessions {
+            for i in 0..ROUTES.len() {
+                let last = moved.last_carried(i);
+                if last > 0.0 && now - last <= CARRYING_SECONDS {
+                    carrying.push((*session, i));
+                }
+            }
+        }
+        carrying.sort_unstable();
+        carrying
     }
 
     /// What `sessions` (a person's or device's) moved in the last `ACTIVE_SECONDS`; nothing when idle.

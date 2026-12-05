@@ -46,10 +46,15 @@ TYPE(static, avatar, "type.avatar", SZFriendsGtkAvatar);
 static const SZFriendsGtkField route_vpn_fields[] = {BOOL(T, ours), BOOL(T, theirs)};
 #undef T
 TYPE(static, route_vpn, NULL, SZFriendsGtkRouteVpn);
+#define T SZFriendsGtkLiveRoute
+static const SZFriendsGtkField live_route_fields[] = {ENUM(T, method, route_methods), ENUM(T, state, live_states)};
+#undef T
+TYPE(static, live_route, "type.live_route", SZFriendsGtkLiveRoute);
 #define T SZFriendsGtkRoute
 static const SZFriendsGtkField route_fields[] = {ENUM(T, kind, route_kinds), ENUM(T, method, route_methods),
                                                  STRN(T, label), STRS(T, carried), OBJN(T, vpn, route_vpn),
-                                                 STRS(T, moving), STRN(T, moving_label)};
+                                                 STRS(T, moving), STRN(T, moving_label),
+                                                 ARR(T, live_routes, live_route)};
 #undef T
 TYPE(static, route, "type.route", SZFriendsGtkRoute);
 #define T SZFriendsGtkConfirmOption
@@ -428,7 +433,7 @@ TYPE(, szfriends_gtk_type_received_snapshot, "snapshot.received", SZFriendsGtkRe
 #include "gtk/szfriends_gtk_schema_frames.h"
 
 const SZFriendsGtkType *const szfriends_gtk_named_types[] = {
-    &avatar, &route, &confirm_option, &confirm, &arm, &found, &action, &segment, &back, &footer, &empty,
+    &avatar, &live_route, &route, &confirm_option, &confirm, &arm, &found, &action, &segment, &back, &footer, &empty,
     &szfriends_gtk_type_badge_snapshot, &banner, &name_prompt, &row_action, &waiting, &list_row,
     &szfriends_gtk_type_list_snapshot, &visibility, &method_state, &alert, &note, &status, &nearby_person,
     &szfriends_gtk_type_nearby_snapshot, &header, &message_status, &file_info, &thumbnail, &mention_card, &mention,

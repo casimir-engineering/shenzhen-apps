@@ -886,6 +886,16 @@ The new computer's side of joining a person's existing profile, with the helper 
     Friends relay and your VPN"; and with lanes or ways nearby too, "Online, direct, through your VPN, and nearby over
     Bluetooth". The person's own computers and phones say "this computer’s VPN" (a phone, "this device’s VPN") and
     "its VPN", the row naming the device: "Online, direct, through its VPN".
+  - `live_routes`: every route a link is up on now with the person or device, each once, in the route order (`lan`,
+    `p2p_wifi`, `internet`, `bluetooth`, `relay`): the session carrying it, the lanes beside it, and the sessions
+    standing by with the person's other devices and their lanes (the You route: with any of the person's computers).
+    Each is `{"method": …, "state": "carrying"|"idle"}`, `carrying` while file bytes or their acknowledgements
+    (PART, CHUNK, HAVE, PROGRESS, either way) crossed it in the last 2 s. A dial still running, a lane being opened
+    and a session not yet established are never listed, so attempts change nothing drawn. Views that read it draw
+    one icon per entry, in that order, where `carried`'s icons stood, in the route's colour while `carrying` and in
+    the secondary text colour while `idle`, with no animation; the VPN shield as for `carried`. Views that do not
+    read it go on drawing `carried` and `moving`, which stay as they were. The route's `label` names these ways too
+    ("Nearby, on your network and over Bluetooth, and online, direct").
 - **Route order.** Helpers dial and keep routes in one order: `lan`, `p2p_wifi`, `internet`, `bluetooth`, `relay`.
   Direct Wi-Fi (`p2p_wifi`, and the Wi-Fi Direct boost of § Fast transfers) follows the owner's rule
   ([ADR 0022](docs/adr/0022-direct-wifi-only-off-wifi.md)): only when **neither** device is on a Wi-Fi network, or the
@@ -1952,6 +1962,13 @@ vpn.theirs: bool
 moving?: array               # the methods that moved file bytes in the last 1.5 s: the only icons in their colours
 moving[]: enum(lan,p2p_wifi,bluetooth,internet,relay)
 moving_label?: string        # "Sending over Bluetooth": the icons' tooltip while `moving` has any
+live_routes?: array          # every route a link is up on now, in the route order: one icon each
+live_routes[]: @live_route
+```
+
+```schema type.live_route
+method: enum(lan,p2p_wifi,bluetooth,internet,relay)
+state: enum(carrying,idle)   # carrying: file bytes or their acknowledgements crossed it in the last 2 s
 ```
 
 ```schema type.action
