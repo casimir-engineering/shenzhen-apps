@@ -51,6 +51,7 @@ fn blocked_why(why: szfriends_core::routes::Blocked) -> &'static str {
         NoInternetThere => "no Internet there",
         BtOffHere => "Bluetooth off here",
         BtOffThere => "Bluetooth off there",
+        MobileDataOff => "this phone is on mobile data alone, and Use mobile data is off",
     }
 }
 

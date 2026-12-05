@@ -137,6 +137,7 @@ fn input(now_ms: i64, step: &Map<String, Value>) -> PlannerInput {
         host: step.get("host").and_then(Value::as_bool).unwrap_or(true),
         bluetooth_lane_ended_ms: step.get("lane_tries").and_then(|l| l["bluetooth"]["ended_ms"].as_i64()),
         lane_wanted: step.get("event").and_then(Value::as_str) == Some("lane_wanted"),
+        mobile_data_off: false,
     }
 }
 

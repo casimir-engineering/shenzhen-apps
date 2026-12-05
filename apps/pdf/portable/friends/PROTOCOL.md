@@ -334,7 +334,7 @@ composer on the reply already shows the sent message. Field types are in § Sche
 | `boost_transfer` | `transfer_id` | Go faster on a transfer's Wi-Fi Direct question (§ Fast transfers; client capability `transfers.boost`). `stale` once the question is gone |
 | `skip_boost` | `transfer_id` | Not now on that question: it goes, and is never asked again for that transfer. `stale` once the question is gone |
 | `set_focus` | `conversation_id` | The conversation this client's focused window shows, or `null`; no notification for it (§ Notifications) |
-| `set_notifications` | `enabled?`, `preview?`, `background?` | This device's notification switches (§ Notifications) |
+| `set_notifications` | `enabled?`, `preview?`, `background?`, `mobile_data?` | This device's notification switches (§ Notifications) |
 | `allow_notifications` | — | Ask the system for permission to show notifications (macOS, iOS, Android) |
 | `test_notification_response` | `key`, `action`, `text?` | Test homes only: a click (`open`) or a reply on a notification the sink recorded |
 | `block` | `conversation_id` | Block: they cannot reconnect, send requests or offer files; turns off automatic acceptance |
@@ -1598,8 +1598,11 @@ POST_NOTIFICATIONS in the same request as Bluetooth. Windows and Linux need no p
 **Settings.** `settings.notifications`: `enabled` (Show notifications) and `preview` (Show message text) switches,
 sent back with `set_notifications`; `note` and `action` for the permission (`allow_notifications` Allow, or
 `open_settings` with `settings_target` `notifications`); on Android `background` ("Stay reachable in the
-background", clients that declare `background.reachable`) with its battery note. All of it belongs to this device and
-never syncs.
+background", clients that declare `background.reachable`) with its battery note, and on Android phones
+`mobile_data` ("Use mobile data", on by default): on, Friends carries over mobile data beside Wi-Fi too (one more lane
+of a friend's group, over the phone's cellular network, direct only); off, nothing of Friends goes over mobile data,
+and while it is the phone's only network the Internet and relay routes are blocked (`mobile_data_off`). All of it
+belongs to this device and never syncs.
 
 **Tests.** A helper in a test home (`SZFRIENDS_STATE_DIR`) never touches the system's notification service: it
 appends each request, withdrawal, ask and routed click as JSON lines to `<state dir>/notifications.jsonl`, reads its
@@ -2508,6 +2511,10 @@ data.notifications.background?: object|null  # Android hosts with `background.re
 data.notifications.background.label: string  # "Stay reachable in the background"
 data.notifications.background.note: string   # what it costs in battery
 data.notifications.background.value: bool
+data.notifications.mobile_data?: object|null  # Android phones
+data.notifications.mobile_data.label: string  # "Use mobile data"
+data.notifications.mobile_data.note: string   # "Friends also sends and receives over mobile data, even on Wi-Fi."
+data.notifications.mobile_data.value: bool
 ```
 
 ```schema snapshot.received
@@ -2706,6 +2713,7 @@ conversation_id: string|null
 enabled?: bool
 preview?: bool
 background?: bool
+mobile_data?: bool
 ```
 
 ```schema intent.allow_notifications

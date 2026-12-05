@@ -98,10 +98,10 @@ pub(crate) struct RoutesArea {
     epoch: Instant,
     pub(crate) pairs: HashMap<String, Pair>,
     /// This device's status as last gathered, without the per-session hashes.
-    local: Status,
+    pub(crate) local: Status,
     network: NetworkFacts,
     /// What the platform (or the desktop's own tables) said last.
-    platform: crate::nearby::platform_status::PlatformStatus,
+    pub(crate) platform: crate::nearby::platform_status::PlatformStatus,
     background: bool,
     gathered_at: Option<Instant>,
     /// Bumped by every network change: tries before it count as made on other inputs.
@@ -208,6 +208,7 @@ impl State {
         self.take_peer_statuses();
         self.check_iroh_bindings();
         self.gather_local_status(now);
+        self.mobile_data_pass(now);
         #[cfg(feature = "quic")]
         {
             self.follow_online_paths();

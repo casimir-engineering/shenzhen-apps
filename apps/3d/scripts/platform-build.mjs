@@ -97,13 +97,6 @@ else if (friends) {
     const manifest = 'src-tauri/gen/android/app/src/main/AndroidManifest.xml';
     const { mobile } = JSON.parse(readFileSync('src-tauri/friends/phones.conf.json', 'utf8')).plugins['deep-link'];
     writeFileSync(manifest, withLinkFilters(readFileSync(manifest, 'utf8'), mobile));
-    // The network-conditions tool's `cellular on` asks for the phone's cellular network beside Wi-Fi: that build alone
-    // holds CHANGE_NETWORK_STATE (the manifest is put back afterwards).
-    if (netsim) {
-      const permission = '<uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />';
-      const text = readFileSync(manifest, 'utf8');
-      if (!text.includes(permission)) writeFileSync(manifest, text.replace(/(<manifest[^>]*>)/, `$1\n    ${permission}`));
-    }
   }
   const command = platform === 'desktop' ? ['build'] : [platform, 'build'];
   const status = npmRun('run', 'tauri', '--', ...command, ...tauri, ...extra, '--', ...cargo);

@@ -8,7 +8,7 @@
 //     [--version-code <n>] [--out <apk>] [--netsim]
 //
 // --netsim builds a test APK with the Friends core's network-conditions tool (cargo feature netsim, the Kotlin cellular
-// binding and CHANGE_NETWORK_STATE; tools/netsim in shenzhen-pdf's Friends drives it through `adb forward`), by running
+// binding; tools/netsim in shenzhen-pdf's Friends drives it through `adb forward`), by running
 // the build with SZFRIENDS_TEST_NETSIM=1, which tools/release refuses. Never for a published build.
 //
 // --version builds the APK as another version than tauri.conf.json's (its versionCode follows, 0.2.2 → 2002), and

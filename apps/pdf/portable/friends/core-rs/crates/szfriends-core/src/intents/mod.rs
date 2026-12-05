@@ -249,6 +249,8 @@ pub enum Intent {
         enabled: Option<bool>,
         preview: Option<bool>,
         background: Option<bool>,
+        /// Phones: Friends also carries over mobile data, beside Wi-Fi.
+        mobile_data: Option<bool>,
     },
     AllowNotifications,
     /// Test homes only: a click (`reply_text` None) or a reply on a notification the sink recorded.
@@ -395,6 +397,7 @@ fn notifications(kind: &str, frame: &Value) -> Result<Intent> {
             enabled: optional_bool(frame, "enabled")?,
             preview: optional_bool(frame, "preview")?,
             background: optional_bool(frame, "background")?,
+            mobile_data: optional_bool(frame, "mobile_data")?,
         },
         "allow_notifications" => Intent::AllowNotifications,
         _ => {

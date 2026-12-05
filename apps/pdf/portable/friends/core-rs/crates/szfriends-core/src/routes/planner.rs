@@ -85,6 +85,8 @@ pub struct PlannerInput {
     pub bluetooth_lane_ended_ms: Option<i64>,
     /// The scheduler asked for a lane (this evaluation's event).
     pub lane_wanted: bool,
+    /// A phone whose only network is mobile data, with "Use mobile data" off: no Internet or relay route.
+    pub mobile_data_off: bool,
 }
 
 impl PlannerInput {
@@ -104,6 +106,8 @@ pub enum Blocked {
     NoInternetThere,
     BtOffHere,
     BtOffThere,
+    /// This phone is on mobile data alone, and its owner turned "Use mobile data" off.
+    MobileDataOff,
 }
 
 impl Blocked {
@@ -118,6 +122,7 @@ impl Blocked {
             Self::NoInternetThere => "no_internet_there",
             Self::BtOffHere => "bt_off_here",
             Self::BtOffThere => "bt_off_there",
+            Self::MobileDataOff => "mobile_data_off",
         }
     }
 }
@@ -227,7 +232,9 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
                 (sighted(route), if allowed { lan_vpn_block() } else { Some(Blocked::DirectWifiRule) })
             }
             RouteMethod::Internet => {
-                let why = if !input.host {
+                let why = if input.mobile_data_off {
+                    Some(Blocked::MobileDataOff)
+                } else if !input.host {
                     Some(Blocked::HostUnreachable)
                 } else if !local.has(flag::INTERNET) {
                     Some(Blocked::NoInternetHere)
@@ -248,6 +255,7 @@ pub fn evaluate(input: &PlannerInput) -> Plan {
                 };
                 (sighted(route) || peer_has(flag::BT_ADV), why)
             }
+            RouteMethod::Relay => (true, input.mobile_data_off.then_some(Blocked::MobileDataOff)),
             _ => (true, None),
         };
         if !candidate {

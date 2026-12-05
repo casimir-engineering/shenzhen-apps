@@ -86,6 +86,7 @@ impl State {
             session_capabilities,
             lanes,
             boost,
+            cellular: Default::default(),
             routes: Default::default(),
             route_rates: if test_home {
                 route_rates(&std::env::var(ENV_TEST_ROUTE_RATES).unwrap_or_default())

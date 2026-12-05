@@ -221,7 +221,7 @@ Where each acts:
   and the owner's direct Wi-Fi rule reads the device as off Wi-Fi, so two phones that both left meet over direct
   Wi-Fi. `rejoin-wifi` reverses it.
 - **cellular on|off** (Android): the plugin's Kotlin (`tauri/android/src/netsim/`, compiled only with
-  `SZFRIENDS_TEST_NETSIM=1`, whose manifest alone holds `CHANGE_NETWORK_STATE`) requests the phone's cellular network
+  `SZFRIENDS_TEST_NETSIM=1`) requests the phone's cellular network
   beside Wi-Fi and binds the process to it, so every socket opened from then on goes over cellular; then the network
   change. With `drop-wifi` it is a phone on cellular alone. `off` unbinds.
 

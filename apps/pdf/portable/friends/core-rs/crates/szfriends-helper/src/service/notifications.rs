@@ -605,14 +605,25 @@ impl State {
         }
     }
 
-    pub(crate) fn notify_set_prefs(&mut self, enabled: Option<bool>, preview: Option<bool>, background: Option<bool>) {
+    pub(crate) fn notify_set_prefs(
+        &mut self,
+        enabled: Option<bool>,
+        preview: Option<bool>,
+        background: Option<bool>,
+        mobile_data: Option<bool>,
+    ) {
         let prefs = &mut self.notify.prefs;
+        let mobile_data_before = prefs.mobile_data;
         prefs.enabled = enabled.unwrap_or(prefs.enabled);
         prefs.preview = preview.unwrap_or(prefs.preview);
         prefs.background = background.unwrap_or(prefs.background);
+        prefs.mobile_data = mobile_data.unwrap_or(prefs.mobile_data);
         prefs.save(self.store.state_dir());
         if !self.notify.prefs.enabled {
             self.notify.bursts.clear();
+        }
+        if self.notify.prefs.mobile_data != mobile_data_before {
+            self.mobile_data_switched();
         }
         self.changed();
     }
@@ -637,6 +648,7 @@ impl State {
             enabled: prefs.enabled,
             preview: prefs.preview,
             background: prefs.background,
+            mobile_data: crate::nearby::cellular::switch_shown().then_some(prefs.mobile_data),
             permission: self.notify.permission().into(),
             ios: cfg!(target_os = "ios"),
             windows: cfg!(windows),

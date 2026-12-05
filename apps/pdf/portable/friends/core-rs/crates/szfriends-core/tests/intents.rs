@@ -142,7 +142,7 @@ fn every_example_intent_reads_as_the_helper_reads_it() {
             Intent::SetFocus { conversation_id } => {
                 assert!(conversation_id.is_none() || conversation_id.as_deref() == Some("c_mei"))
             }
-            Intent::SetNotifications { enabled, preview, background } => {
+            Intent::SetNotifications { enabled, preview, background, .. } => {
                 assert_eq!((enabled, preview, background), (Some(true), Some(false), None))
             }
             Intent::TestNotificationResponse { key, reply_text } => {

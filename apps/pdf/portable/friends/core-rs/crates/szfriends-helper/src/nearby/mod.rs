@@ -20,6 +20,7 @@
 
 pub mod around;
 pub mod bluetooth;
+pub mod cellular;
 #[cfg(all(target_os = "linux", feature = "bluetooth"))]
 pub mod bluez;
 pub mod direct_wifi;

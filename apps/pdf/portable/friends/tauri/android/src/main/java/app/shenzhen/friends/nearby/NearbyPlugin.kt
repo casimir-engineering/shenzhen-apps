@@ -110,6 +110,11 @@ class NetsimCellularArgs {
     var on: Boolean = false
 }
 
+@InvokeArg
+class CellularPathArgs {
+    var on: Boolean = false
+}
+
 private fun bytes(hex: String): ByteArray =
     ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
@@ -153,7 +158,7 @@ open class NearbyPlugin(private val activity: Activity) : Plugin(activity) {
     /**
      * Test builds only (the core's network-conditions tool, `tools/netsim … cellular on|off`): this app on the phone's
      * real cellular network while Wi-Fi stays on. The code is in src/netsim/, which Gradle compiles only into a build
-     * made with SZFRIENDS_TEST_NETSIM=1 (whose manifest alone holds CHANGE_NETWORK_STATE); any other build refuses.
+     * made with SZFRIENDS_TEST_NETSIM=1; any other build refuses.
      */
     @Command
     fun netsimCellular(invoke: Invoke) {
@@ -169,6 +174,13 @@ open class NearbyPlugin(private val activity: Activity) : Plugin(activity) {
         val callback = kotlin.jvm.functions.Function2::class.java
         cellular.getMethod("set", Context::class.java, java.lang.Boolean.TYPE, callback)
             .invoke(null, activity.applicationContext, on, done)
+    }
+
+    /** Mobile data beside Wi-Fi (CellularPath.kt): the request held or released, and where mobile data is now. */
+    @Command
+    fun cellularPath(invoke: Invoke) {
+        val on = invoke.parseArgs(CellularPathArgs::class.java).on
+        invoke.resolve(CellularPath.want(activity.applicationContext, on))
     }
 
     @Command
