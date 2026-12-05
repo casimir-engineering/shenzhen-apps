@@ -29,6 +29,10 @@ impl OnlineRoutes {
         match *self {}
     }
 
+    pub(super) fn probe_targets(&self) -> super::probe::Targets {
+        match *self {}
+    }
+
     pub fn try_direct_now(&self, _device: [u8; 32]) {
         match *self {}
     }

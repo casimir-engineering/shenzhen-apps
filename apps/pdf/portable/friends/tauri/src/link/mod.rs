@@ -485,6 +485,13 @@ pub fn log_to(path: PathBuf) {
 
 /// The plugin's log line: stderr, and the log file once there is one.
 pub fn log(line: &str) {
+    // Phones: the helper's log, which also keeps a file the device holds on to.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        szfriends_helper::log::write(format_args!("szfriends: {line}"));
+        return;
+    }
+    #[allow(unreachable_code)]
     eprintln!("szfriends: {line}");
     if let Some(path) = LOG_FILE.get() {
         use std::io::Write;

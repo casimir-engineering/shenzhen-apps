@@ -47,6 +47,8 @@ rusqlite.workspace = true
 sha2.workspace = true
 zeroize.workspace = true
 hex.workspace = true
+# Reachability probes name the interface a packet left by (service/probe.rs).
+if-addrs = "0.15"
 szfriends-helper-sys = { path = "../szfriends-helper-sys" }
 szfriends-online = { path = "../szfriends-online", optional = true }
 szfriends-iroh = { path = "../szfriends-iroh", optional = true }

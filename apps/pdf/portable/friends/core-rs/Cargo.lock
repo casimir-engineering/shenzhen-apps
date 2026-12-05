@@ -3272,6 +3272,7 @@ dependencies = [
  "dbus",
  "futures",
  "hex",
+ "if-addrs",
  "mdns-sd",
  "rusqlite",
  "rustix",

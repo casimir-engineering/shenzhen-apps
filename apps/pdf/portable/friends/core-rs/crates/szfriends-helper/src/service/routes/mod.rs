@@ -124,6 +124,8 @@ pub(crate) struct RoutesArea {
     /// When the system last said the network changed: a phone's own status sees the same move just after, and
     /// handles it only when no system event did (`local.rs`).
     pub(crate) system_network_at: Option<Instant>,
+    /// When the reachability probes last started (`probe.rs`).
+    pub(crate) probed_at: Option<Instant>,
     lan_refreshed_at: Option<Instant>,
     bluetooth_refreshed_at: Option<Instant>,
     next_due: Option<Instant>,
@@ -151,6 +153,7 @@ impl Default for RoutesArea {
             last_peer: HashMap::new(),
             lan_left: HashMap::new(),
             system_network_at: None,
+            probed_at: None,
             lan_refreshed_at: None,
             bluetooth_refreshed_at: None,
             next_due: None,

@@ -258,6 +258,12 @@ impl OnlineRoutes {
         self.available
     }
 
+    /// What the reachability probes check: the first host's first address, and the iroh relay.
+    pub(super) fn probe_targets(&self) -> super::probe::Targets {
+        let host = self.list.entries.first().and_then(|e| e.urls.first()).map(String::as_str);
+        super::probe::Targets::from_urls(host, self.list.iroh_relay())
+    }
+
     pub fn link_origin(&self) -> Option<String> {
         self.link_origin.clone()
     }

@@ -85,6 +85,16 @@ impl State {
             || (status.flags ^ self.routes.local.flags) & (flag::WIFI | flag::ETHERNET | flag::CELLULAR) != 0
             || bare(status.vpn) != bare(self.routes.local.vpn)
             || status.vpn_interfaces != self.routes.local.vpn_interfaces;
+        // Reachability probes for the log: after a network move, and every second while the host is out of reach.
+        let offline = self.online.is_some() && !checked_in;
+        let probe_due = self.routes.probed_at.is_none_or(|at| now.saturating_duration_since(at) >= GATHER_EVERY);
+        if (network_moved && !first) || (offline && probe_due) {
+            if let Some(online) = &self.online {
+                let why = if network_moved { "network changed" } else { "no host connection" };
+                crate::service::probe::start(online.probe_targets(), why);
+            }
+            self.routes.probed_at = Some(now);
+        }
         if status != self.routes.local || network_moved {
             if network_moved {
                 self.routes.network_generation += 1;

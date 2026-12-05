@@ -51,6 +51,7 @@ mod online;
 mod online;
 mod own_lanes;
 mod pictures;
+mod probe;
 pub(crate) mod pulls;
 mod radio_pace;
 pub mod reset;
