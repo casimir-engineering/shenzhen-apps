@@ -488,6 +488,7 @@ fn run(mut state: State, inbox: Receiver<Input>) {
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
+        state.idle.pass();
         // Also while a copy's bytes never let the inbox time out (staged dials, reconsider).
         if ticked.elapsed() >= state.tick_every() || state.tick_due() {
             ticked = std::time::Instant::now();

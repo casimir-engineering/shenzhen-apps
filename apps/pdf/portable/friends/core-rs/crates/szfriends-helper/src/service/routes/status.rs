@@ -196,11 +196,19 @@ impl State {
         }
         self.routes.status_checked_at = Some(now);
         for &id in &ids {
-            let Some(mut status) = self.status_for(id) else { continue };
+            let Some(mut status) = self.status_for(id) else {
+                // Nothing to say on it now: no change waits either, or its time, once past, would hold the loop awake.
+                if let Some(sent) = self.routes.sent.get_mut(&id) {
+                    sent.due = None;
+                }
+                continue;
+            };
             let send = match self.routes.sent.get_mut(&id) {
                 None => true,
                 Some(sent) if !sent.facts.same_facts(&status) => *sent.due.get_or_insert(now + COALESCE) <= now,
                 Some(sent) => {
+                    // Back to what was sent before the change was due (a lane that came and went): nothing waits.
+                    sent.due = None;
                     !status.measured.is_empty()
                         && status.measured != sent.facts.measured
                         && now.duration_since(sent.at) >= MEASURED_EVERY

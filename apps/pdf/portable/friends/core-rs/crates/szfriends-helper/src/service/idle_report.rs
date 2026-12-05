@@ -13,6 +13,7 @@ pub(crate) const INPUTS: [&str; 5] = ["store", "sessions", "online", "nearby", "
 pub(crate) struct IdleReport {
     at: Option<Instant>,
     ticks: u32,
+    passes: u32,
     views: u32,
     pulls: u32,
     online: u32,
@@ -24,6 +25,11 @@ pub(crate) struct IdleReport {
 impl IdleReport {
     pub fn dirty(&mut self, by: &'static Location<'static>) {
         *self.dirty_by.entry(by).or_default() += 1;
+    }
+
+    /// One pass of the service's loop, whatever woke it.
+    pub fn pass(&mut self) {
+        self.passes += 1;
     }
 
     pub fn views(&mut self) {
@@ -55,8 +61,9 @@ impl IdleReport {
         let moved: Vec<String> =
             INPUTS.iter().zip(self.moved).filter(|(_, n)| *n > 0).map(|(name, n)| format!("{name} ×{n}")).collect();
         crate::log!(
-            "idle work in {} s: {} ticks, views rebuilt {} (asked by {}), pulls looked at {}, online {}; inputs moved: {}",
+            "idle work in {} s: {} loop passes, {} ticks, views rebuilt {} (asked by {}), pulls looked at {}, online {}; inputs moved: {}",
             now.duration_since(at).as_secs(),
+            self.passes,
             self.ticks,
             self.views,
             if by.is_empty() { "nothing".to_owned() } else { by.join(", ") },
