@@ -1,6 +1,6 @@
 // Test builds only (compiled in with SZFRIENDS_TEST_NETSIM=1, build.gradle.kts): the core's network-conditions tool's
 // `cellular on|off` (tools/netsim, crates/szfriends-helper/src/netsim). On: asks the system for the phone's cellular
-// network (CHANGE_NETWORK_STATE, which only such a build's manifest holds) while Wi-Fi stays on, and binds this whole
+// network (CHANGE_NETWORK_STATE, in the plugin's manifest for Use mobile data) while Wi-Fi stays on, and binds this whole
 // process to it, so every socket the core opens from then on (its own, libjuice's and quinn's included) goes out over
 // cellular; sockets already open keep their network. Off: unbinds the process and releases the request. Nothing here
 // changes a setting of the phone; the request ends with the app.

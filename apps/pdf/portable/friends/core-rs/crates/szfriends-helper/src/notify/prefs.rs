@@ -21,13 +21,15 @@ pub struct Prefs {
     pub enabled: bool,
     pub preview: bool,
     pub background: bool,
+    /// Phones: "Use mobile data", Friends carries over mobile data too, beside Wi-Fi (on by default).
+    pub mobile_data: bool,
     /// Not Now on the ask card: it never shows again (Settings keeps Allow).
     pub ask_dismissed: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { enabled: true, preview: true, background: false, ask_dismissed: false }
+        Self { enabled: true, preview: true, background: false, mobile_data: true, ask_dismissed: false }
     }
 }
 
@@ -40,13 +42,14 @@ impl Prefs {
             enabled: flag("enabled", defaults.enabled),
             preview: flag("preview", defaults.preview),
             background: flag("background", defaults.background),
+            mobile_data: flag("mobile_data", defaults.mobile_data),
             ask_dismissed: flag("ask_dismissed", defaults.ask_dismissed),
         }
     }
 
     pub fn save(&self, state_dir: &Path) {
         let value = json!({"enabled": self.enabled, "preview": self.preview, "background": self.background,
-                           "ask_dismissed": self.ask_dismissed});
+                           "mobile_data": self.mobile_data, "ask_dismissed": self.ask_dismissed});
         write_json(&state_dir.join(SETTINGS_FILE), &value);
     }
 }

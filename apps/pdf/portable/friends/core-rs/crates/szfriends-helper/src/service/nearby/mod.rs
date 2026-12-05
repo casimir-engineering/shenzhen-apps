@@ -253,6 +253,7 @@ impl State {
     /// Exit or handover: nothing more is advertised, dialed or accepted.
     pub fn stop_nearby(&mut self) {
         self.nearby.shut_down = true;
+        self.mobile_data_stop();
         for adapter in &mut self.nearby.adapters {
             adapter.stop();
         }

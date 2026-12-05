@@ -38,6 +38,8 @@ object RouteStatus {
         if (activeCaps != null) {
             out.put("validated", activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
             out.put("metered", !activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+            // The system's default network is mobile data (none other, or a Wi-Fi it does not use for the Internet).
+            out.put("defaultCellular", activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
             out.put("cellular", networks.any { (_, c) ->
                 c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
                     c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)

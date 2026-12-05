@@ -16,6 +16,7 @@
 //! thread of the core stays on std threads and channels. What this crate hands out blocks the calling thread.
 
 mod around;
+pub mod cellular;
 mod config;
 mod congestion;
 #[cfg(feature = "netsim")]
@@ -266,20 +267,24 @@ pub fn set_relay(relay: Option<&str>) {
         }
         *slot = relay.map(str::to_owned);
     }
+    let wanted = relay.and_then(|r| r.parse::<RelayUrl>().ok());
+    cellular::set_relay(wanted.clone());
     let Ok(shared) = shared() else { return };
     let endpoint = shared.endpoint.clone();
-    let wanted = relay.and_then(|r| r.parse::<RelayUrl>().ok());
-    shared.handle.block_on(async move {
-        let current: Vec<RelayUrl> = endpoint.addr().relay_urls().cloned().collect();
-        for url in current.iter().filter(|u| Some(*u) != wanted.as_ref()) {
-            endpoint.remove_relay(url).await;
-        }
-        if let Some(url) = wanted {
-            endpoint.insert_relay(url.clone(), Arc::new(RelayConfig::from(url))).await;
-        }
-        // A new relay map is only probed (and a home relay picked) on iroh's next report: ask for one now.
-        endpoint.network_change().await;
-    });
+    shared.handle.block_on(async move { apply_relay(&endpoint, wanted).await });
+}
+
+/// `endpoint` uses `wanted` alone as its relay from now on.
+pub(crate) async fn apply_relay(endpoint: &Endpoint, wanted: Option<RelayUrl>) {
+    let current: Vec<RelayUrl> = endpoint.addr().relay_urls().cloned().collect();
+    for url in current.iter().filter(|u| Some(*u) != wanted.as_ref()) {
+        endpoint.remove_relay(url).await;
+    }
+    if let Some(url) = wanted {
+        endpoint.insert_relay(url.clone(), Arc::new(RelayConfig::from(url))).await;
+    }
+    // A new relay map is only probed (and a home relay picked) on iroh's next report: ask for one now.
+    endpoint.network_change().await;
 }
 
 /// The physical interface the endpoint goes around this side's VPN on, by index (`None`: no VPN to go around, or one

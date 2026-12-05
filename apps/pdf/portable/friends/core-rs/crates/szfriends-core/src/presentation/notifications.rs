@@ -35,6 +35,8 @@ pub struct NotificationFacts {
     pub preview: bool,
     /// Android: "Stay reachable in the background".
     pub background: bool,
+    /// Android: "Use mobile data" (beside Wi-Fi), where the phone can; `None` elsewhere, and Settings leaves it out.
+    pub mobile_data: Option<bool>,
     pub permission: NotifyPermission,
     /// An iPhone or iPad, which gets messages only while the app is open: Settings says so.
     pub ios: bool,
@@ -52,6 +54,7 @@ impl Default for NotificationFacts {
             enabled: true,
             preview: true,
             background: false,
+            mobile_data: None,
             permission: NotifyPermission::NotNeeded,
             ios: false,
             windows: false,
@@ -223,6 +226,13 @@ impl SnapshotBuilder {
                 "label": s.text("settings.notifications.background.label"),
                 "note": s.text_with("settings.notifications.background.note", &[("app", &app)]),
                 "value": facts.background,
+            });
+        }
+        if let Some(value) = facts.mobile_data {
+            block["mobile_data"] = json!({
+                "label": s.text("settings.notifications.mobile_data.label"),
+                "note": s.text("settings.notifications.mobile_data.note"),
+                "value": value,
             });
         }
         block

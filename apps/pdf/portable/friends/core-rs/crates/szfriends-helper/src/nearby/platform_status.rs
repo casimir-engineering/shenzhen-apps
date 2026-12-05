@@ -15,6 +15,8 @@ pub struct PlatformStatus {
     pub wifi: Option<bool>,
     pub ethernet: Option<bool>,
     pub cellular: Option<bool>,
+    /// The system's default network is mobile data (Android): none other, or a Wi-Fi it does not use for the Internet.
+    pub default_cellular: Option<bool>,
     /// The system validated the default network's Internet.
     pub validated: Option<bool>,
     pub metered: Option<bool>,
@@ -33,10 +35,10 @@ pub struct PlatformStatus {
 }
 
 impl PlatformStatus {
-    /// The plugin's `route` object: `{"wifi", "ethernet", "cellular", "validated", "metered", "lowPower", "background",
-    /// "charging": bool, "battery": 0-100, "vpn": {"kind": "full"|"split"|"proxy", "bypassable", "lanBlocked",
-    /// "excluded": bool, "interfaces": "tun0", "around": "en0", "aroundIndex": 4}, "lan4": {"address", "prefix",
-    /// "gateway"}, "lan6": "2001:db8::1", "ssid": hex, "route4", "route6": "utun6"}`.
+    /// The plugin's `route` object: `{"wifi", "ethernet", "cellular", "defaultCellular", "validated", "metered",
+    /// "lowPower", "background", "charging": bool, "battery": 0-100, "vpn": {"kind": "full"|"split"|"proxy",
+    /// "bypassable", "lanBlocked", "excluded": bool, "interfaces": "tun0", "around": "en0", "aroundIndex": 4},
+    /// "lan4": {"address", "prefix", "gateway"}, "lan6": "2001:db8::1", "ssid": hex, "route4", "route6": "utun6"}`.
     pub fn from_json(value: &Value) -> Option<Self> {
         let object = value.as_object()?;
         let flag = |key: &str| object.get(key).and_then(Value::as_bool);
@@ -76,6 +78,7 @@ impl PlatformStatus {
             wifi: flag("wifi"),
             ethernet: flag("ethernet"),
             cellular: flag("cellular"),
+            default_cellular: flag("defaultCellular"),
             validated: flag("validated"),
             metered: flag("metered"),
             low_power: flag("lowPower"),

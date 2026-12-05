@@ -578,13 +578,14 @@ export function SettingsBody() {
   );
 }
 
-type NotificationField = "enabled" | "preview" | "background";
+type NotificationField = "enabled" | "preview" | "background" | "mobile_data";
 /** Settings' Notifications switches the helper sent, in order, each with its note (the iPhone has no background). */
 export function notificationSwitches(notifications: NotificationSettings) {
   const all: [NotificationField, NotificationSettings["background"]][] = [
     ["enabled", { note: "", ...notifications.enabled }],
     ["preview", notifications.preview],
     ["background", notifications.background],
+    ["mobile_data", notifications.mobile_data],
   ];
   return all.flatMap(([field, item]) =>
     item && typeof item.value === "boolean" && item.label

@@ -65,13 +65,16 @@ impl State {
     }
 
     /// Friends protocol 3: each session over iroh, once its handshake authenticated the peer, is checked against the
-    /// endpoint bound to that identity in the book; one whose iroh peer is another endpoint is closed.
+    /// endpoint bound to that identity in the book; one whose iroh peer is another endpoint is closed. Lanes are not:
+    /// the group's token proves them, and one over mobile data comes from a second endpoint (`cellular.rs`).
     pub(super) fn check_iroh_bindings(&mut self) {
         let due: Vec<(u64, [u8; 32], [u8; 32])> = self
             .sessions
             .map
             .iter()
-            .filter(|(_, s)| !s.meta.iroh_checked && s.channel.is_established())
+            // A lane proved itself with its group's token: one over mobile data comes from an endpoint of its own.
+            .filter(|(_, s)| !s.meta.iroh_checked && s.channel.is_established() && s.channel.presented_lane().is_none())
+            .filter(|(id, s)| !(s.meta.purpose == crate::service::nearby::Purpose::Lane && self.is_cellular_lane(**id)))
             .filter_map(|(id, s)| Some((*id, s.meta.iroh_peer?, *s.channel.remote_identity()?)))
             .collect();
         for (id, peer, identity) in due {

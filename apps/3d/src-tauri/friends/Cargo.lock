@@ -5520,6 +5520,7 @@ name = "szfriends-helper"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "if-addrs",
  "mdns-sd",
  "rusqlite",
  "rustix",

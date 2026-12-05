@@ -362,6 +362,31 @@ pub fn init<R: Runtime>(config: Config<R>) -> TauriPlugin<R> {
             match phone::native::Native::register(&_api) {
                 Ok(native) => {
                     nearby::install(native.handle());
+                    // "Use mobile data" beside Wi-Fi: the Kotlin half holds the request for the cellular network and
+                    // says its handle (CellularPath.kt); the core binds its own sockets to it.
+                    #[cfg(target_os = "android")]
+                    {
+                        use szfriends_helper::nearby::cellular::{install, Answer, CellularNetwork};
+                        let handle = native.handle();
+                        install(Box::new(move |on| {
+                            let answer = handle
+                                .run_mobile_plugin::<serde_json::Value>("cellularPath", serde_json::json!({ "on": on }));
+                            let answer = match answer {
+                                Ok(answer) => answer,
+                                Err(error) => return Answer::Refused(error.to_string()),
+                            };
+                            if let Some(why) = answer["refused"].as_str() {
+                                return Answer::Refused(why.to_owned());
+                            }
+                            match answer["network"].as_str().and_then(|n| n.parse::<u64>().ok()) {
+                                Some(network) => Answer::Up(CellularNetwork {
+                                    handle: network,
+                                    interface: answer["interface"].as_str().map(str::to_owned),
+                                }),
+                                None => Answer::None,
+                            }
+                        }));
+                    }
                     // A test build's network-conditions tool: `cellular on|off` binds the app to the phone's cellular
                     // network through the Kotlin half (NearbyPlugin.netsimCellular).
                     #[cfg(all(target_os = "android", feature = "netsim"))]

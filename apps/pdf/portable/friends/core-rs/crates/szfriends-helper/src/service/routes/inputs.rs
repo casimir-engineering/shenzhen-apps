@@ -168,6 +168,7 @@ impl State {
             host: self.online.as_ref().is_some_and(|o| o.is_available()),
             bluetooth_lane_ended_ms,
             lane_wanted: false,
+            mobile_data_off: self.mobile_data_off(),
         }
     }
 

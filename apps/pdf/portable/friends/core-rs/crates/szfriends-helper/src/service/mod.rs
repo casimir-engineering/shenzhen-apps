@@ -27,6 +27,7 @@
 mod again;
 mod blocks;
 mod boost;
+mod cellular;
 mod device_files;
 mod devices;
 mod direct_wifi;
@@ -387,6 +388,8 @@ pub(crate) struct State {
     pub(crate) routes: routes::RoutesArea,
     /// ADR 0019: the Wi-Fi Direct boost (`boost.rs`).
     pub(crate) boost: boost::BoostArea,
+    /// Mobile data: beside Wi-Fi on Android, or kept off by Settings' "Use mobile data" (`cellular.rs`).
+    pub(crate) cellular: cellular::CellularArea,
     /// Get again and own-device copies asked for by blocks on fast sessions (ADR 0018 § 4), which both helpers
     /// answer. Served by blocks whenever asked; asked for by offset only in a test home that says so
     /// (`SZFRIENDS_TEST_COPIES_BY_BLOCKS=0`).

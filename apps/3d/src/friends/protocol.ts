@@ -464,6 +464,8 @@ export type NotificationSettings = {
   action: Action | null;
   /** Android hosts with background.reachable: Stay reachable in the background. */
   background?: (NotificationSwitch & { note: string }) | null;
+  /** Android phones: Use mobile data (beside Wi-Fi too; off, never over mobile data). */
+  mobile_data?: (NotificationSwitch & { note: string }) | null;
 };
 export type JoinData = {
   state: string;

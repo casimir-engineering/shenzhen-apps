@@ -180,8 +180,8 @@ impl State {
                 self.notify_set_focus(client, conversation_id);
                 Ok(json!({}))
             }
-            Intent::SetNotifications { enabled, preview, background } => {
-                self.notify_set_prefs(enabled, preview, background);
+            Intent::SetNotifications { enabled, preview, background, mobile_data } => {
+                self.notify_set_prefs(enabled, preview, background, mobile_data);
                 Ok(json!({}))
             }
             Intent::AllowNotifications => {

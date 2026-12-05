@@ -50,4 +50,6 @@ pub(super) const NOTIFICATIONS: &[(&str, &str)] = &[
     ("settings.notifications.note.ios", "An iPhone gets messages and files only while {app} is open. Friends has no server that could wake it."),
     ("settings.notifications.background.label", "Stay reachable in the background"),
     ("settings.notifications.background.note", "Keeps Friends running while {app} is closed, so messages and files still arrive. This uses more battery all day, because your phone keeps looking for friends nearby and stays connected."),
+    ("settings.notifications.mobile_data.label", "Use mobile data"),
+    ("settings.notifications.mobile_data.note", "Friends also sends and receives over mobile data, even on Wi-Fi."),
 ];

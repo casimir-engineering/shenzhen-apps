@@ -370,6 +370,10 @@ impl State {
         }
         // Our other devices with no session better than a direct Internet connection (nearby/own.rs).
         wanted.extend(self.own_devices_to_reach_online());
+        // Mobile data alone with Use mobile data off: nobody is reached over the Internet or the relay (cellular.rs).
+        if self.mobile_data_off() {
+            wanted.clear();
+        }
         let own_devices = self.own_devices_online();
         let me = self.identity.public_key();
         if let Some(online) = self.online.as_mut() {
@@ -484,6 +488,10 @@ impl State {
         route: szfriends_online::transport::Route,
         initiator: bool,
     ) {
+        if self.mobile_data_off() {
+            log!("online: a session with a friend refused: Use mobile data is off, and it is the only network");
+            return;
+        }
         let known = self.online.as_ref().map(|o| o.directory.lock().unwrap_or_else(|e| e.into_inner()).friends.clone());
         let known = known.and_then(|f| f.get(&friend).cloned());
         let channel = match (initiator, known) {
