@@ -171,6 +171,18 @@ pub fn run(line: &str) -> Result<(String, Effect), String> {
                 Effect { network_changed: true },
             ))
         }
+        "leave-wifi" => {
+            update(|c| c.wifi_left = true);
+            let closed = close_links(|kind| kind == Kind::Lan);
+            Ok((
+                format!("left the Wi-Fi network (radio on): {closed} LAN link(s) ended; network change sent"),
+                Effect { network_changed: true },
+            ))
+        }
+        "rejoin-wifi" => {
+            update(|c| c.wifi_left = false);
+            Ok(("rejoined the Wi-Fi network; network change sent".into(), Effect { network_changed: true }))
+        }
         "restore-wifi" => {
             update(|c| c.wifi_dropped = false);
             Ok(("wifi restored; network change sent".into(), Effect { network_changed: true }))
@@ -189,7 +201,7 @@ pub fn run(line: &str) -> Result<(String, Effect), String> {
         "restore" => {
             let (wifi, cellular) = {
                 let c = super::conditions();
-                (c.wifi_dropped, c.cellular)
+                (c.wifi_dropped || c.wifi_left, c.cellular)
             };
             if cellular {
                 super::control::cellular(false)?;
@@ -198,6 +210,7 @@ pub fn run(line: &str) -> Result<(String, Effect), String> {
                 c.shapes = [[Shape::CLEAR; 2]; 5];
                 c.blocked = [None; 5];
                 c.wifi_dropped = false;
+                c.wifi_left = false;
                 c.cellular = false;
             });
             let changed = wifi || cellular;
@@ -206,7 +219,8 @@ pub fn run(line: &str) -> Result<(String, Effect), String> {
         }
         "help" => Ok((
             "rate|delay|loss <kind|all> [up|down|both] <value|off>, delay … [jitter <time>], block <kind> \
-             [close <time>], unblock <kind>, drop-wifi, restore-wifi, cellular on|off, status, restore"
+             [close <time>], unblock <kind>, drop-wifi, restore-wifi, leave-wifi, rejoin-wifi, cellular on|off, status, \
+             restore"
                 .into(),
             none,
         )),
@@ -281,7 +295,13 @@ fn status() -> String {
     let c = super::conditions();
     let mut out = format!(
         "wifi={} cellular={} {facts}",
-        if c.wifi_dropped { "dropped" } else { "up" },
+        if c.wifi_dropped {
+            "dropped"
+        } else if c.wifi_left {
+            "left"
+        } else {
+            "up"
+        },
         if c.cellular { "on" } else { "off" }
     );
     for kind in KINDS {

@@ -19,6 +19,9 @@
 #   unblock <kind|all>
 #   drop-wifi                                          as if Wi-Fi vanished: LAN and direct Wi-Fi end, network change
 #   restore-wifi
+#   leave-wifi                                         off the Wi-Fi network with the radio on: LAN gone, direct
+#                                                      Wi-Fi allowed (the owner's rule reads it as off Wi-Fi)
+#   rejoin-wifi
 #   cellular on|off                                    Android: bind the app to the phone's real cellular network
 #   status                                             conditions, live links, bytes carried per kind
 #   restore                                            everything back as it was

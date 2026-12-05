@@ -17,6 +17,9 @@
 //! - `drop-wifi`: LAN and direct Wi-Fi are gone: their links end at once, their dials and datagrams fail, the local
 //!   STATUS says no Wi-Fi and carries no network hashes ([`mask_status`]), and the service hears a network change as
 //!   from the system. `restore-wifi` gives it all back with another network change.
+//! - `leave-wifi`: off every Wi-Fi network with the radio on. The LAN goes as with `drop-wifi`, direct Wi-Fi stays,
+//!   and the owner's direct Wi-Fi rule reads this device as off Wi-Fi (`service/direct_wifi.rs`), so two devices that
+//!   both left meet over direct Wi-Fi. `rejoin-wifi` reverses it.
 
 pub mod command;
 pub mod control;
@@ -128,6 +131,9 @@ pub(crate) struct Conditions {
     pub shapes: [[Shape; 2]; 5],
     pub blocked: [Option<u64>; 5],
     pub wifi_dropped: bool,
+    /// Off every Wi-Fi network with the radio on (`leave-wifi`): the LAN is gone, direct Wi-Fi is not, and the
+    /// owner's direct Wi-Fi rule reads this device as off Wi-Fi.
+    pub wifi_left: bool,
     pub cellular: bool,
     /// Counts every block, so a block's close timer knows it is still the same block.
     pub blocks: u64,
@@ -137,6 +143,7 @@ pub(crate) static CONDITIONS: RwLock<Conditions> = RwLock::new(Conditions {
     shapes: [[Shape::CLEAR; 2]; 5],
     blocked: [None; 5],
     wifi_dropped: false,
+    wifi_left: false,
     cellular: false,
     blocks: 0,
 });
@@ -164,6 +171,7 @@ pub(crate) fn update(change: impl FnOnce(&mut Conditions)) {
     let mut conditions = CONDITIONS.write().unwrap_or_else(|e| e.into_inner());
     change(&mut conditions);
     let active = conditions.wifi_dropped
+        || conditions.wifi_left
         || conditions.blocked.iter().any(Option::is_some)
         || conditions.shapes.iter().flatten().any(|s| !s.is_clear());
     ACTIVE.store(active, Ordering::SeqCst);
@@ -178,7 +186,7 @@ pub fn gate(kind: Kind) -> Gate {
         return Gate::Open;
     }
     let conditions = conditions();
-    if conditions.wifi_dropped && kind.on_wifi() {
+    if (conditions.wifi_dropped && kind.on_wifi()) || (conditions.wifi_left && kind == Kind::Lan) {
         Gate::Down
     } else if conditions.blocked[kind.index()].is_some() {
         Gate::Blocked
@@ -341,7 +349,11 @@ pub fn dial(address: SocketAddr) -> std::io::Result<()> {
 /// What the local STATUS reads while Wi-Fi is dropped: no Wi-Fi, no network facts unless a cable still carries
 /// them, and no validated Internet unless a cable or cellular does.
 pub fn mask_status(mut status: PlatformStatus) -> PlatformStatus {
-    if !conditions().wifi_dropped {
+    let off_wifi = {
+        let c = conditions();
+        c.wifi_dropped || c.wifi_left
+    };
+    if !off_wifi {
         return status;
     }
     let ethernet = status.ethernet == Some(true);

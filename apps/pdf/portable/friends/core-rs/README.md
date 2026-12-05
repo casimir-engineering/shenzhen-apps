@@ -187,6 +187,7 @@ loss <kind|all> [up|down|both] <percent|off>
 block <kind|all> [close <time>]                    links end after <time>, 30s by default
 unblock <kind|all>
 drop-wifi | restore-wifi
+leave-wifi | rejoin-wifi                           off the Wi-Fi network, radio on (direct Wi-Fi allowed)
 cellular on|off                                    Android test builds
 status                                             conditions, local STATUS facts, live links, bytes per kind
 restore                                            everything back
@@ -216,6 +217,9 @@ Where each acts:
   service gets the network change a system notification gives (`network changed: …` in the log). Internet and relay
   sessions go on, as over a phone's cellular. `restore-wifi` reverses it with another network change. A Mac's loopback
   test homes read no local facts at all; there the STATUS says just no Wi-Fi and no Internet while it is dropped.
+- **leave-wifi**: off every Wi-Fi network with the radio on: the LAN goes as with `drop-wifi`, direct Wi-Fi stays,
+  and the owner's direct Wi-Fi rule reads the device as off Wi-Fi, so two phones that both left meet over direct
+  Wi-Fi. `rejoin-wifi` reverses it.
 - **cellular on|off** (Android): the plugin's Kotlin (`tauri/android/src/netsim/`, compiled only with
   `SZFRIENDS_TEST_NETSIM=1`, whose manifest alone holds `CHANGE_NETWORK_STATE`) requests the phone's cellular network
   beside Wi-Fi and binds the process to it, so every socket opened from then on goes over cellular; then the network

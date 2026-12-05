@@ -21,7 +21,13 @@ use crate::log;
 impl State {
     /// This device's side of the rule now, from the platform; `None` where it cannot say.
     pub(crate) fn direct_wifi_standing(&self) -> Option<WifiStanding> {
-        crate::nearby::platform::installed().and_then(|platform| platform.wifi_standing())
+        let standing = crate::nearby::platform::installed().and_then(|platform| platform.wifi_standing());
+        // A test build that left its Wi-Fi network (`netsim leave-wifi`) is off Wi-Fi for the rule.
+        #[cfg(feature = "netsim")]
+        if crate::netsim::conditions().wifi_left {
+            return standing.map(|s| WifiStanding { on_wifi: false, ..s });
+        }
+        standing
     }
 
     fn direct_wifi_here(&self) -> bool {
