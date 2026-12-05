@@ -187,7 +187,8 @@ impl SnapshotBuilder {
         } else {
             0
         };
-        let timed = moving && item.bytes_per_second > 0.0;
+        // No time left while waiting or at a trickle: hours of it say nothing (2026-12-04).
+        let timed = moving && !item.waiting && item.bytes_per_second >= crate::transfer::meter::TIMED_BYTES_PER_SECOND;
         // On the relay the time left never assumes more than the relay allows.
         let rate = s.estimate_bytes_per_second(item.bytes_per_second, item.transfer_route);
         let verb = if state == TransferState::Sending { "sending" } else { "receiving" };

@@ -46,6 +46,8 @@ pub(super) const TRANSFERS_AND_CONVERSATIONS: &[(&str, &str)] = &[
     ("transfer.progress.receiving", "Receiving, {percent} percent"),
     // Every block arrived; the whole file is checked before it is saved (PROTOCOL.md § Fast transfers).
     ("transfer.finishing", "Finishing…"),
+    // Sending or receiving, but nothing moved for a few seconds (a route changing): where the time left goes.
+    ("transfer.waiting", "Waiting…"),
     ("transfer.progress.finishing", "Finishing"),
     // Progress by route (PROTOCOL.md § Fast transfers), for views that declared transfers.progress: the routes' names
     // on their icons and in "Via …", the amount and speed under the bar, the time left beside it, and the notes.

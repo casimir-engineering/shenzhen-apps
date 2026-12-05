@@ -421,6 +421,9 @@ pub(crate) struct State {
     /// The sessions moving file bytes when the views last heard (the route meter's): the route icons are coloured
     /// while they move, and turn grey once they stop, without waiting for another change.
     pub moving_shown: Vec<(u64, usize)>,
+    /// The transfers waiting when the views last heard (nothing moved for a few seconds): their cards say so, and
+    /// drop the speed and time left, without waiting for another change.
+    pub waiting_shown: Vec<String>,
     /// Answered once the thread has closed the store (shutdown).
     stopped: Option<Sender<()>>,
 }
@@ -482,6 +485,11 @@ fn run(mut state: State, inbox: Receiver<Input>) {
         let moving_now = state.meter.borrow().moving_sessions(szfriends_core::session::monotonic_now().as_secs_f64());
         if moving_now != state.moving_shown {
             state.moving_shown = moving_now;
+            state.changed();
+        }
+        let waiting_now = state.meter.borrow().waiting(szfriends_core::session::monotonic_now().as_secs_f64());
+        if waiting_now != state.waiting_shown {
+            state.waiting_shown = waiting_now;
             state.changed();
         }
         state.look_at_shown_files();

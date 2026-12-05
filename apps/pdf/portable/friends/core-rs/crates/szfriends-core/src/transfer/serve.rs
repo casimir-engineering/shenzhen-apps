@@ -45,6 +45,10 @@ pub struct BlockServe {
     queue: BTreeSet<u32>,
     in_flight: BTreeSet<u32>,
     acknowledged: BlockSet,
+    /// Blocks a WANT named, whole or by pieces, and whether any was: what the receiver misses, as far as this serve
+    /// knows (a session resuming is asked only for those).
+    asked: BlockSet,
+    was_asked: bool,
     current: Option<Current>,
     /// Pieces asked of blocks not queued whole, by block.
     pieces: BTreeMap<u32, BTreeSet<u32>>,
@@ -61,6 +65,8 @@ impl BlockServe {
             id: id.to_vec(),
             geometry,
             acknowledged: BlockSet::new(geometry.blocks),
+            asked: BlockSet::new(geometry.blocks),
+            was_asked: false,
             leaves,
             queue: BTreeSet::new(),
             in_flight: BTreeSet::new(),
@@ -91,8 +97,10 @@ impl BlockServe {
         if !self.acknowledged.fits(ranges) {
             return Err(ServeError::OutOfRange);
         }
+        self.was_asked |= !ranges.is_empty();
         for &(first, count) in ranges {
             for block in first..first + count {
+                self.asked.insert(block);
                 self.in_flight.remove(&block);
                 self.acknowledged.remove(block);
                 self.pieces.remove(&block);
@@ -152,9 +160,11 @@ impl BlockServe {
         if pieces.iter().any(|&(first, count)| u64::from(first) + u64::from(count) > u64::from(all)) {
             return Err(ServeError::OutOfRange);
         }
+        self.was_asked |= !pieces.is_empty();
         for &(first, count) in pieces {
             for piece in first..first + count {
                 let block = self.block_of_piece(piece);
+                self.asked.insert(block);
                 self.acknowledged.remove(block);
                 if !self.queue.contains(&block) {
                     self.pieces.entry(block).or_default().insert(piece);
@@ -227,6 +237,22 @@ impl BlockServe {
     pub fn remaining_bytes(&self) -> u64 {
         let acknowledged: u64 = self.acknowledged.iter().map(|block| self.geometry.span(block).1 as u64).sum();
         self.geometry.size.saturating_sub(acknowledged)
+    }
+
+    /// Bytes of the file the receiver holds as far as this serve knows: all but the blocks asked for and not
+    /// acknowledged since. A session that resumes a send is asked only for what the receiver misses, so this counts
+    /// what earlier sessions delivered too (a block asked by pieces counts as missing whole). None before any WANT.
+    pub fn held_bytes(&self) -> Option<u64> {
+        if !self.was_asked {
+            return None;
+        }
+        let missing: u64 = self
+            .asked
+            .iter()
+            .filter(|&block| !self.acknowledged.contains(block))
+            .map(|block| self.geometry.span(block).1 as u64)
+            .sum();
+        Some(self.geometry.size.saturating_sub(missing))
     }
 
     /// Every block acknowledged.

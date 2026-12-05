@@ -336,6 +336,9 @@ pub struct ItemFacts {
     pub active_routes: Vec<RouteMethod>,
     /// Seconds left at the smoothed speed, counting down steadily; 0 when unknown.
     pub seconds_left: f64,
+    /// Sending or receiving, but nothing came or went for a few seconds (a route changing, a session starting
+    /// again): "Waiting…" where the time left goes, and no speed.
+    pub waiting: bool,
     /// How many devices it comes from at once (a copy pulled from several holders), and how many of them are the
     /// person's own computers; under 2 says nothing.
     pub holders: u32,

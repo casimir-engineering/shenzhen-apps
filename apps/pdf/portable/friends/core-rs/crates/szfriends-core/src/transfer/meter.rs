@@ -24,6 +24,12 @@ const FIRST_RATE_SECONDS: f64 = 1.0;
 const LEFT_TOLERANCE: f64 = 0.25;
 /// A transfer nothing was counted for in this long is forgotten.
 const FORGET_SECONDS: f64 = 120.0;
+/// Nothing counted for a transfer in this long: it is waiting (a route changing, a session starting again). It shows
+/// no speed and no time left, and its speed starts afresh with its next bytes instead of decaying towards zero, which
+/// gave hundreds of hours left (2026-12-04).
+pub const WAITING_SECONDS: f64 = 3.0;
+/// Below this speed no time left is worth showing: a trickle of a few hundred bytes a second gave tens of hours.
+pub const TIMED_BYTES_PER_SECOND: f64 = 1000.0;
 
 const ROUTES: [RouteMethod; 5] =
     [RouteMethod::Lan, RouteMethod::PeerToPeerWifi, RouteMethod::Internet, RouteMethod::Bluetooth, RouteMethod::Relay];
@@ -51,6 +57,8 @@ struct Meter {
 /// One transfer's counts as a snapshot shows them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
+    /// Moving, but nothing was counted for `WAITING_SECONDS`: no speed and no time left.
+    pub waiting: bool,
     /// Bytes each route carried, in the routes' fixed order (same Wi-Fi, direct Wi-Fi, Internet, Bluetooth, relay);
     /// routes that carried nothing are left out.
     pub route_bytes: Vec<(RouteMethod, u64)>,
@@ -58,7 +66,8 @@ pub struct Reading {
     pub active: Vec<RouteMethod>,
     /// Smoothed; 0 until a second of bytes was counted.
     pub bytes_per_second: f64,
-    /// Seconds left at that speed, counting down steadily; 0 when unknown.
+    /// Seconds left at that speed, counting down steadily; 0 when unknown, waiting or slower than
+    /// `TIMED_BYTES_PER_SECOND`.
     pub seconds_left: f64,
 }
 
@@ -84,6 +93,10 @@ pub struct Moving {
 pub struct RouteMeter {
     transfers: HashMap<String, Meter>,
     sessions: HashMap<u64, Moved>,
+    /// The most of each of our files its receiver was known to have in this run of the helper. A new session's
+    /// acknowledgements start again from nothing, and the sender's bar dropped to 0 when a route changed although the
+    /// receiver kept what it had (2026-12-04).
+    reached: HashMap<String, u64>,
 }
 
 impl RouteMeter {
@@ -102,6 +115,10 @@ impl RouteMeter {
             self.transfers.insert(transfer.to_owned(), Meter { began: now, sample_at: now, ..Meter::default() });
         }
         let m = self.transfers.get_mut(transfer).expect("inserted");
+        if m.total > 0 && now - m.touched > WAITING_SECONDS {
+            // Moving again after waiting: the speed is measured afresh.
+            (m.began, m.sample_at, m.sample_total, m.rate, m.left) = (now, now, m.total, 0.0, None);
+        }
         if m.bytes[i] == 0 || now - m.last[i] > ACTIVE_SECONDS {
             m.first[i] = now;
         }
@@ -165,6 +182,15 @@ impl RouteMeter {
         moving
     }
 
+    /// The transfers counted in this run that nothing was counted for in `WAITING_SECONDS`, sorted: when it changes,
+    /// the cards that say "Waiting…" change.
+    pub fn waiting(&self, now: f64) -> Vec<String> {
+        let mut waiting: Vec<String> =
+            self.transfers.iter().filter(|(_, m)| now - m.touched > WAITING_SECONDS).map(|(t, _)| t.clone()).collect();
+        waiting.sort_unstable();
+        waiting
+    }
+
     /// Bytes each route carried for `transfer` in this run of the helper, in the routes' fixed order, without touching
     /// its speed; empty when nothing was counted for it.
     pub fn route_bytes(&self, transfer: &str) -> Vec<(RouteMethod, u64)> {
@@ -175,13 +201,31 @@ impl RouteMeter {
     /// The transfer is over (saved, cancelled, failed): its counts go.
     pub fn forget(&mut self, transfer: &str) {
         self.transfers.remove(transfer);
+        self.reached.remove(transfer);
+    }
+
+    /// The receiver of our `transfer` has `bytes` of it as far as this session knows; returns the most it was known
+    /// to have, which a sender's progress never drops below.
+    pub fn reach(&mut self, transfer: &str, bytes: u64) -> u64 {
+        let reached = self.reached.entry(transfer.to_owned()).or_default();
+        *reached = (*reached).max(bytes);
+        *reached
+    }
+
+    /// The most the receiver of our `transfer` was known to have; 0 when nothing was acknowledged in this run.
+    pub fn reached(&self, transfer: &str) -> u64 {
+        self.reached.get(transfer).copied().unwrap_or(0)
     }
 
     /// The counts of `transfer`, with `remaining` bytes still to go; None when nothing was counted for it.
     pub fn reading(&mut self, transfer: &str, remaining: u64, now: f64) -> Option<Reading> {
         let m = self.transfers.get_mut(transfer)?;
+        let waiting = now - m.touched > WAITING_SECONDS;
+        if waiting {
+            (m.rate, m.left) = (0.0, None);
+        }
         let dt = now - m.sample_at;
-        if dt >= SAMPLE_SECONDS && now - m.began >= FIRST_RATE_SECONDS {
+        if !waiting && dt >= SAMPLE_SECONDS && now - m.began >= FIRST_RATE_SECONDS {
             let instant = (m.total - m.sample_total) as f64 / dt;
             if m.rate > 0.0 {
                 m.rate += (1.0 - (-dt / RATE_SECONDS).exp()) * (instant - m.rate);
@@ -191,7 +235,7 @@ impl RouteMeter {
             m.sample_at = now;
             m.sample_total = m.total;
         }
-        let mut reading = Reading { bytes_per_second: m.rate, ..Reading::default() };
+        let mut reading = Reading { waiting, bytes_per_second: m.rate, ..Reading::default() };
         for (i, route) in ROUTES.iter().enumerate() {
             if m.bytes[i] == 0 {
                 continue;
@@ -205,7 +249,7 @@ impl RouteMeter {
                 reading.active.push(*route);
             }
         }
-        if m.rate > 0.0 && remaining > 0 {
+        if m.rate >= TIMED_BYTES_PER_SECOND && remaining > 0 {
             let estimate = remaining as f64 / m.rate;
             let kept = m.left.map(|(at, said)| said - (now - at)).filter(|predicted| {
                 *predicted > 0.0 && (estimate - predicted).abs() <= (predicted * LEFT_TOLERANCE).max(2.0)
