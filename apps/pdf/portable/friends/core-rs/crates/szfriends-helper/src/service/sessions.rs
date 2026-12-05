@@ -55,8 +55,17 @@ impl Sessions {
     /// What a new link `id` for `conversation` meets: nothing (adopt it), a live link with another device of the same
     /// person (both stay, neither supersedes the other: ADR 0016), or one with the same device (settle the race).
     pub fn rival(&self, conversation: &str, id: u64) -> Rival {
-        let Some(current) = self.live_for(conversation).filter(|c| *c != id) else { return Rival::None };
         let remote = |id: u64| self.map.get(&id).and_then(|s| s.channel.remote_identity().copied());
+        // The same device first, whether its session carries the conversation or stands by beside another of the
+        // person's: a second session with a phone that stands by was compared with the Mac's, so both stayed, the
+        // phone's lanes found neither and a dead one went on receiving (2026-12-05).
+        if let Some(device) = remote(id) {
+            let same = self.open_for(conversation).into_iter().filter(|o| *o != id && remote(*o) == Some(device));
+            if let Some(same) = same.min_by_key(|o| !self.map[o].meta.adopted) {
+                return Rival::Same(same);
+            }
+        }
+        let Some(current) = self.live_for(conversation).filter(|c| *c != id) else { return Rival::None };
         match (remote(id), remote(current)) {
             (Some(new), Some(old)) if new != old => Rival::OtherDevice,
             _ => Rival::Same(current),
@@ -80,7 +89,11 @@ impl Sessions {
     /// there. The one carrying the conversation when that device is not known; none while that device has no session.
     pub fn for_transfer(&self, conversation_id: &str, transfer_id: &str) -> Option<u64> {
         let Some(device) = self.offer_devices.get(transfer_id) else { return self.live_for(conversation_id) };
-        self.open_for(conversation_id).into_iter().find(|id| self.map[id].channel.remote_identity() == Some(device))
+        let with_device = self
+            .open_for(conversation_id)
+            .into_iter()
+            .filter(|id| self.map[id].channel.remote_identity() == Some(device));
+        with_device.min_by_key(|id| !self.map[id].meta.adopted)
     }
 
     /// Every open session with the person: the one carrying the conversation and those standing by with their other
