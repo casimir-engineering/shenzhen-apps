@@ -62,9 +62,9 @@ fn both_sides_ping_while_a_transfer_waits_and_nobody_closes() {
 }
 
 #[test]
-fn a_silent_route_closes_after_eight_seconds_and_bluetooth_after_twelve() {
+fn a_silent_route_closes_after_three_seconds_and_bluetooth_after_twelve() {
     for (route, limit) in
-        [(RouteMethod::Lan, 8_000), (RouteMethod::PeerToPeerWifi, 8_000), (RouteMethod::Bluetooth, 12_000)]
+        [(RouteMethod::Lan, 3_000), (RouteMethod::PeerToPeerWifi, 3_000), (RouteMethod::Bluetooth, 12_000)]
     {
         let mut pipe = pair(route);
         let now = pipe.now;
@@ -95,7 +95,7 @@ fn the_driver_wakes_the_channel_in_time() {
             break;
         }
     }
-    assert_eq!(pipe.now - started, Duration::from_secs(8));
+    assert_eq!(pipe.now - started, Duration::from_secs(3));
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn only_a_watching_session_closes_on_silence() {
     // Watching starts the count afresh, whatever came before.
     let now = pipe.now;
     pipe.initiator.set_liveness(true, true, now);
-    assert_eq!(initiator_alone(&mut pipe, Duration::from_secs(30), STEP), Some(Duration::from_secs(8)));
+    assert_eq!(initiator_alone(&mut pipe, Duration::from_secs(30), STEP), Some(Duration::from_secs(3)));
 }
 
 #[test]
@@ -118,8 +118,8 @@ fn this_side_stalling_is_not_the_peer_s_silence() {
     pipe.initiator.set_liveness(true, true, now);
     // Twenty seconds without running (a long disk operation, sleep): the bytes the peer sent may still be unread.
     assert_eq!(initiator_alone(&mut pipe, Duration::from_secs(20), Duration::from_secs(20)), None);
-    // Still nothing afterwards: closed eight seconds later.
-    assert_eq!(initiator_alone(&mut pipe, Duration::from_secs(30), STEP), Some(Duration::from_secs(8)));
+    // Still nothing afterwards: closed three seconds later.
+    assert_eq!(initiator_alone(&mut pipe, Duration::from_secs(30), STEP), Some(Duration::from_secs(3)));
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn a_released_peer_s_own_traffic_keeps_the_session_open() {
     pipe.initiator.set_liveness(true, true, now);
     for i in 0..60u8 {
         pipe.advance(Duration::from_millis(500));
-        if i % 6 == 0 {
+        if i % 4 == 0 {
             pipe.send(Side::Responder, &message("progress", i));
         }
     }
