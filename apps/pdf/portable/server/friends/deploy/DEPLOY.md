@@ -399,12 +399,15 @@ directly. Everything online: publish a list without `turn_uris`, set `FRIENDS_M2
 
 Helpers that both speak protocol 3 meet over iroh (ADR 0028 § 2) and fall back on an `iroh-relay` of the same iroh
 version as theirs. It runs as its own stack beside the host, stateless and without logs: `iroh-relay/` holds its
-`docker-compose.yml` (the official image pinned by digest), `iroh-relay.toml` (plain HTTP on the edge network, a
-5 Mbit/s cap per client, QUIC address discovery off) and the ingress block (`nginx-friends-iroh.conf`, appended to
-`http.conf` like the host's). Copy the two files to `/opt/stacks/friends-iroh`, `docker compose up -d`, append the
-block, `nginx -t`, reload. Helpers find it through the signed list: the host entry's
-`"iroh_relay": "https://friends-iroh.<domain>/"`. When the helpers move to a new iroh version, move the image's digest
-with them.
+`docker-compose.yml` (the official image pinned by digest), `iroh-relay.toml` and the ingress block
+(`nginx-friends-iroh.conf`, appended to `http.conf` like the host's). The relay terminates its own TLS with the
+server's wildcard certificate (mounted read-only from the ingress's `custom_ssl`, reloaded when renewed) on
+8443/tcp, and answers iroh's QUIC address discovery on 7842/udp, both published on the public IPv4; a 10 Mbit/s cap
+per client. The ingress block keeps `https://friends-iroh.<domain>/` working by proxying 443 to the relay's TLS port
+over the `edge` network. Copy the two files to `/opt/stacks/friends-iroh`, `docker compose up -d`, append the block,
+`nginx -t`, reload. Helpers find it through the signed list: the host entry's
+`"iroh_relay": "https://friends-iroh.<domain>:8443/"` (list v3, 2026-12-05). When the helpers move to a new iroh
+version, move the image's digest with them.
 
 ## Data and backups
 

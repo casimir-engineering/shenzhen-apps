@@ -1,10 +1,13 @@
 # friends-iroh — Shenzhen Friends protocol 3 relay (iroh-relay 1.6.0, n0computer/iroh-relay:v1.6.0 amd64, pinned by
 # digest). Added 2026-12-05.
 #
-# No public ports. The ingress proxies https://friends-iroh.meerkat.orgabots.com -> friends-iroh:3340 over the
-# `edge` network (a server block in /opt/stacks/ingress/data/nginx/custom/http.conf). Stateless: nothing to back up.
-# No logs (ADR 0005 § Privacy: no client address in any log).
+# Since 2026-12-05 (later) it terminates its own TLS: 8443/tcp (the relay) and 7842/udp (QUIC address discovery) are
+# published on the public IPv4, with the meerkat wildcard read from the ingress's custom_ssl/npm-2 (read-only, reloaded
+# when renewed). The ingress block for https://friends-iroh.meerkat.orgabots.com still proxies 443 to friends-iroh:8443
+# over the `edge` network. Stateless: nothing to back up. No logs (ADR 0005 § Privacy: no client address in any log).
 # Upgrade: change the digest to the new iroh version's (the helpers' iroh version), `docker compose up -d`.
+# Undo the TLS change: restore docker-compose.yml.bak-20261205-tls and iroh-relay.toml.bak-20261205-tls here and the
+# ingress http.conf.bak-friends-iroh-tls-20261205, then `docker compose up -d` and nginx -t + reload.
 name: friends-iroh
 services:
   relay:
@@ -20,6 +23,10 @@ services:
       RUST_LOG: "error"
     volumes:
       - ./iroh-relay.toml:/config/iroh-relay.toml:ro
+      - /opt/stacks/ingress/data/custom_ssl/npm-2:/certs:ro
+    ports:
+      - "191.222.216.16:8443:8443/tcp"
+      - "191.222.216.16:7842:7842/udp"
     networks: [edge]
     mem_limit: 96m
     logging:
