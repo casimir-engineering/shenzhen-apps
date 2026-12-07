@@ -97,6 +97,30 @@ sync_persistent() { # linux|windows, VM name, guest root, extra vm-sync.py argum
     return "$status"
 }
 
+# A guest command again while Parallels fails it before it reaches the guest (exit 255, "PrlJob_…"); uses the
+# caller's exec array.
+guest_retry() {
+    local out attempt
+    for attempt in 1 2 3 4; do
+        if out=$("${exec[@]}" "$@" 2>&1); then printf '%s\n' "$out"; return 0; fi
+        case "$out" in *PrlJob_*) sleep 2 ;; *) printf '%s\n' "$out"; return 1 ;; esac
+    done
+    printf '%s\n' "$out"
+    return 1
+}
+
+# Waits up to 90 minutes for the guest file $1, asking with the command $2 (%s is the path; it prints "done").
+guest_wait() {
+    local file=$1 ask=$2 waited=0 command
+    # shellcheck disable=SC2059
+    command=$(printf "$ask" "$file")
+    until "${exec[@]}" $([ "${ask%% *}" = cmd ] && echo cmd /c) "${command#cmd /c }" 2>/dev/null | grep -q done; do
+        [ "$waited" -lt 5400 ] || { echo "guest: $file did not appear in 90 minutes" >&2; return 1; }
+        sleep 10
+        waited=$((waited + 10))
+    done
+}
+
 # The installers with Friends, as tauri-package-check.ps1 builds them, by a batch file cmd.exe runs: the Rust helper
 # for the target, the animal set, the acknowledgements, then NSIS and MSI. The bundles come back as base64 that
 # certutil writes and cmd's type prints.
@@ -134,10 +158,14 @@ windows_installers() { # guest dir, Rust target, guest node.exe; uses $vm's exec
     rm -f "$batch"
     "${exec[@]}" cmd /c "certutil -f -decode $dir\\build.b64 $dir\\build.cmd >nul && del $dir\\build.b64" >/dev/null
     # The build's output goes to a log in the guest, whose last lines come back. Only a batch that reached its end
-    # writes "installers built" (cmd expands %ERRORLEVEL% before the line runs, so it cannot say).
-    "${exec[@]}" cmd /c "$dir\\build.cmd > $dir\\build.log 2>&1" >/dev/null 2>&1 || true
+    # writes "installers built" (cmd expands %ERRORLEVEL% before the line runs, so it cannot say). build.done says
+    # the batch ended: Parallels sometimes ends the call early ("PrlJob_GetRetCode: Invalid argument") while the
+    # build goes on in the guest, so the log is read once that file is there.
+    "${exec[@]}" cmd /c "del $dir\\build.done 2>nul & $dir\\build.cmd > $dir\\build.log 2>&1 & echo done> \
+$dir\\build.done" >/dev/null 2>&1 || true
+    guest_wait "$dir\\build.done" 'cmd /c if exist %s echo done' || return 1
     local log
-    log=$("${exec[@]}" cmd /c "type $dir\\build.log" | tr -d '\r')
+    log=$(guest_retry cmd /c "type $dir\\build.log" | tr -d '\r')
     printf '%s\n' "$log" | tail -40
     printf '%s\n' "$log" | grep -q '^installers built' ||
         { echo "windows-vm: the installers did not build" >&2; return 1; }
@@ -272,9 +300,15 @@ cd $dir/3d/src-tauri && cargo check --features $features --config \"$patch\" 2>&
     elif [ "$mode" = package ]; then
         local cli=${SZF_VM_TAURI_CLI:?set SZF_VM_TAURI_CLI to a guest node_modules holding @tauri-apps/cli}
         # A guest clock that has run off confuses incremental builds' timestamps: never incremental here.
-        "${exec[@]}" "$setup export CARGO_HOME=$dir/cargo-home CARGO_INCREMENTAL=0 ${SZF_VM_VENDOR:+CARGO_NET_OFFLINE=true}; \
-bash $dir/3d/scripts/friends/tauri-package-check.sh \
-$dir $cli $helper_version $helper_build 2>&1" || status=$?
+        # The check's output and status go to files in the guest, read once the status is there: Parallels sometimes
+        # ends a long call early ("PrlJob_GetRetCode: Invalid argument") while the build goes on in the guest.
+        "${exec[@]}" "rm -f $dir/package.status; ($setup export CARGO_HOME=$dir/cargo-home CARGO_INCREMENTAL=0 \
+${SZF_VM_VENDOR:+CARGO_NET_OFFLINE=true}; bash $dir/3d/scripts/friends/tauri-package-check.sh \
+$dir $cli $helper_version $helper_build) > $dir/package.log 2>&1; echo \$? > $dir/package.status" >/dev/null 2>&1 || true
+        guest_wait "$dir/package.status" 'test -f %s && echo done' || return 1
+        guest_retry "cat $dir/package.log"
+        status=$(guest_retry "cat $dir/package.status" | tr -dc 0-9)
+        [ -n "$status" ] || status=1
         if [ "$status" = 0 ] && [ -n "${SZF_VM_KEEP:-}" ]; then
             local arch
             arch=$("${exec[@]}" "uname -m")
