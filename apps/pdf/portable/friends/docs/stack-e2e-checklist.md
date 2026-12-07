@@ -78,3 +78,7 @@ interface, which cut them off from the Mac's other local networks (a VM's bridge
 fell back to TCP. Each private local network now gets its own socket on iroh's port, and iroh routes to it by prefix
 (`szfriends-iroh/src/subnets.rs`; `vendor/iroh/src/szf.rs`, change 8). With the tablet over Wi-Fi, sessions still
 come up LAN over iroh (a transfer with the tablet was not re-run on this build).
+
+Row 4 re-run on build 26120462, after change 8: the tablet on APK 2271, both sessions LAN over iroh, protocol 3.
+Mac to tablet 80 MB at 21.8 MB/s, tablet to Mac 80 MB at 19.3 MB/s, longest pause 0.26 s
+(`transfer c5a1de85 to friend c55a930e via LAN #0: finished after 4.2 s, … 18.0 MB/s`).
