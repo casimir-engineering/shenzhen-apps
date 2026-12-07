@@ -155,6 +155,11 @@
       "name": "chunk_ignores_part_fields",
       "ok": 1,
       "type": 17
+    },
+    {
+      "input": "21",
+      "name": "share_without_its_field",
+      "ok": 0
     }
   ],
   "encode": [
@@ -450,6 +455,16 @@
       },
       "name": "boost_decline",
       "type": 32
+    },
+    {
+      "encoded": "213a00257b226f70223a22726f6f7473222c2271223a2235633165396130623764336634653236227d",
+      "fields": {
+        "58": [
+          "7b226f70223a22726f6f7473222c2271223a2235633165396130623764336634653236227d"
+        ]
+      },
+      "name": "share_roots",
+      "type": 33
     }
   ],
   "handshake_payloads": [

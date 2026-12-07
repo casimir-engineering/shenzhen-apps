@@ -160,3 +160,8 @@ and 0007 (search no longer holds mentions' IDs and keys).
   under the same Noise sessions, with migration on network change; peers keyed by a hash of their static key, STATUS
   as the announce over every route. Friends protocol 3 (handshake bit 10) negotiates it; protocols 1 and 2 keep TCP
   and data channels until the owner retires them (stage 4).
+- [0029 Shared folders](0029-shared-folders.md) (Proposed): a person shares chosen folders (or an app's list of
+  files and folders, such as "Unified Download") with a friend, read-only and revocable, kept per friend on this
+  device only. SHARE (frame 33, capability bit 12, session minor 4) carries roots/list/stat/fetch between helpers that
+  both set the bit; a fetch makes the owner offer each file as an ordinary OFFER with a SHARE field, so the bytes use
+  the usual routes and lanes. Paths stay inside the granted folder's real path. Client family `folders.share`.

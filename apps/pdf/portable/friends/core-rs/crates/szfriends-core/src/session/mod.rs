@@ -214,7 +214,7 @@ pub type PublicProfile = Fields;
 /// Time since an arbitrary origin that keeps counting while the device sleeps: `CLOCK_BOOTTIME` on Linux and
 /// Android, `CLOCK_MONOTONIC` on Apple systems (which counts sleep there), the performance counter on Windows.
 /// The capability bits this build sets in its handshakes (ADR 0018 § 1): none without fast transfers; with them, bit 0,
-/// bit 8 (Friends protocol 2, ADR 0024), bit 9 (piece asks in pulls, § 9.6), bits 1 and 7 where this processor has hardware AES (§ 9.2), bit 3, pieces
+/// bit 8 (Friends protocol 2, ADR 0024), bit 9 (piece asks in pulls, § 9.6), bit 12 (shared folders, ADR 0029), bits 1 and 7 where this processor has hardware AES (§ 9.2), bit 3, pieces
 /// (§ 3), and the compressed parts it reads (§ 9.4): bit 2 (zstd) and bit 4 (LZ4), or bit 4 alone on Android. A test home plays a peer without AES lanes, AES
 /// sessions or compression with `SZFRIENDS_TEST_AES_LANES=0`, `SZFRIENDS_TEST_AES_SESSION=0` or
 /// `SZFRIENDS_TEST_COMPRESSED_PARTS=0`, and a holder from before piece asks with `SZFRIENDS_TEST_PIECE_ASKS=0`: the helper and the interop peer read them and clear those bits in
@@ -228,6 +228,7 @@ pub fn local_capabilities(fast_transfers: bool) -> u32 {
         | consts::CAPABILITY_PROTOCOL_2
         | consts::CAPABILITY_PIECE_ASKS
         | consts::CAPABILITY_ALL_ROUTES
+        | consts::CAPABILITY_SHARED_FOLDERS
         | crate::transfer::compress::capabilities();
     if szfriends_crypto::noise::hardware_aes() {
         bits |= consts::CAPABILITY_AES_LANES | consts::CAPABILITY_AES_SESSION;

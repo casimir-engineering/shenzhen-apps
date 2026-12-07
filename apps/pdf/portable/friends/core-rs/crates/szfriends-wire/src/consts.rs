@@ -60,6 +60,10 @@ pub const CAPABILITY_PROTOCOL_3: u32 = 1 << 10;
 /// fast session; a helper without it races a second session as before (ADR 0001 § Session race), and this side then
 /// races it the same way. Set with fast transfers.
 pub const CAPABILITY_ALL_ROUTES: u32 = 1 << 11;
+/// Bit 12: shared folders (ADR 0029): this side browses and serves folders a person shares with a friend. SHARE
+/// (frame 33) and OFFER's SHARE field go only to a peer that sets it; a helper without it is never asked. Set with fast
+/// transfers.
+pub const CAPABILITY_SHARED_FOLDERS: u32 = 1 << 12;
 
 /// Every Noise message, handshake or transport, including the 16-byte tag.
 pub const NOISE_MESSAGE_MAX: usize = 65_535;
@@ -80,6 +84,9 @@ pub const FRAME_CHAIN_MAX: usize = 64_000;
 pub const FRAME_JOIN_MAX: usize = 1_000;
 pub const FRAME_SYNC_MAX: usize = 64_000;
 pub const FRAME_AGAIN_MAX: usize = 64_000;
+/// SHARE's JSON body (ADR 0029), and the smaller one an OFFER of a copy carries.
+pub const FRAME_SHARE_MAX: usize = 64_000;
+pub const OFFER_SHARE_MAX: usize = 4_096;
 pub const ATTESTATION_MAX: usize = 512;
 
 /// Data per CHUNK on LAN, peer-to-peer Wi-Fi and the Internet routes.

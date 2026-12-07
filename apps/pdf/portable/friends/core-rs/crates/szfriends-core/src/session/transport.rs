@@ -58,6 +58,10 @@ impl SecureChannel {
         if frame_type == FrameType::Boost && !self.direct_wifi_boost() {
             return false;
         }
+        // ADR 0029: SHARE only to a peer that set the shared-folders bit.
+        if frame_type == FrameType::Share && !self.shared_folders() {
+            return false;
+        }
         let encoded = if !fast && frame.fields.keys().any(|t| tag::is_fast_transfers(*t)) {
             let mut plain = frame.clone();
             plain.fields.retain(|t, _| !tag::is_fast_transfers(*t));
@@ -355,6 +359,7 @@ impl SecureChannel {
         if !type_allowed(frame_type, self.pattern, !self.is_initiator())
             || (is_fast_transfer_frame(frame_type) && !self.fast_transfers())
             || (frame_type == FrameType::Boost && !self.direct_wifi_boost())
+            || (frame_type == FrameType::Share && !self.shared_folders())
         {
             self.protocol_failure(SessionError::Protocol);
             return;

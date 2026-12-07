@@ -3,8 +3,8 @@
 
 use crate::consts::{
     ATTESTATION_MAX, BOOST_NETWORK_MAX, BOOST_PASSPHRASE_MAX, BOOST_PASSPHRASE_MIN, CHUNK_BYTES_WIFI, FRAME_AGAIN_MAX,
-    FRAME_CHAIN_MAX, FRAME_JOIN_MAX, FRAME_PICTURE_MAX, FRAME_SYNC_MAX, FRAME_TEXT_MAX, FRAME_THUMBNAIL_MAX,
-    HASHES_PER_FRAME, LEAF_BYTES, PART_BYTES_MAX, RANGES_PER_FIELD,
+    FRAME_CHAIN_MAX, FRAME_JOIN_MAX, FRAME_PICTURE_MAX, FRAME_SHARE_MAX, FRAME_SYNC_MAX, FRAME_TEXT_MAX,
+    FRAME_THUMBNAIL_MAX, HASHES_PER_FRAME, LEAF_BYTES, OFFER_SHARE_MAX, PART_BYTES_MAX, RANGES_PER_FIELD,
 };
 use crate::types::{tag, FrameType};
 
@@ -100,6 +100,7 @@ const OFFER: &[FieldRule] = &[
     rule(tag::BLOCK_SHIFT, 1, 1, 0),
     rule(tag::DOCUMENT, 1, NAME_MAX, 0),
     rule(tag::DOCUMENT_PARTS, 12, 12, 0),
+    rule(tag::SHARE, 1, OFFER_SHARE_MAX, 0),
 ];
 const OFFER_REPLY: &[FieldRule] =
     &[ID, rule(tag::ACCEPT, 1, 1, REQUIRED | BOOLEAN), rule(tag::OFFSET, 8, 8, 0), rule(tag::BLOCKS, 1, 1, BOOLEAN)];
@@ -117,6 +118,7 @@ const CHAIN: &[FieldRule] = &[rule(tag::CHAIN, 3, FRAME_CHAIN_MAX, REQUIRED)];
 const JOIN: &[FieldRule] = &[rule(tag::JOIN, 1, FRAME_JOIN_MAX, REQUIRED)];
 const SYNC: &[FieldRule] = &[rule(tag::SYNC, 1, FRAME_SYNC_MAX, REQUIRED)];
 const AGAIN: &[FieldRule] = &[rule(tag::AGAIN, 1, FRAME_AGAIN_MAX, REQUIRED)];
+const SHARE: &[FieldRule] = &[rule(tag::SHARE, 1, FRAME_SHARE_MAX, REQUIRED)];
 const RANGES_MAX: usize = RANGES_PER_FIELD * 8;
 const HASHES: &[FieldRule] = &[
     ID,
@@ -213,6 +215,7 @@ pub fn for_type(frame_type: FrameType) -> &'static [FieldRule] {
         Part => PART,
         Have => HAVE,
         Boost => BOOST,
+        Share => SHARE,
     }
 }
 

@@ -158,6 +158,11 @@ impl SecureChannel {
         self.fast_with(szfriends_wire::consts::CAPABILITY_ALL_ROUTES)
     }
 
+    /// ADR 0029: SHARE may go to this peer and come from it (both set capability bit 12 on a fast session).
+    pub fn shared_folders(&self) -> bool {
+        self.fast_with(szfriends_wire::consts::CAPABILITY_SHARED_FOLDERS)
+    }
+
     /// ADR 0019: BOOST may go to this peer and come from it (both set capability bit 5 on a fast session).
     pub fn direct_wifi_boost(&self) -> bool {
         self.fast_with(szfriends_wire::consts::CAPABILITY_DIRECT_WIFI_BOOST)
