@@ -94,6 +94,8 @@ pub struct LinkMeta {
     pub transport: Option<&'static str>,
     /// The peer's address on the direct path an iroh session or a data channel takes now.
     pub iroh_path: Option<crate::nearby::stream::PathWatch>,
+    /// Every path of its iroh connection and the bytes each carried (`path_meter.rs`).
+    pub iroh_paths: Option<crate::nearby::stream::PathsWatch>,
     /// What counts the datagrams its iroh connection received (`repeated.rs`, probing a session the peer lost).
     pub iroh_rx: Option<crate::nearby::stream::RxWatch>,
     /// The datagrams its iroh connection had received when the silence watch last looked (`sessions.rs`).

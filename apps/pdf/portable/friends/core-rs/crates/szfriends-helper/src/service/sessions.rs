@@ -205,6 +205,7 @@ impl State {
         meta.transport = stream.transport();
         meta.iroh_peer = stream.iroh_peer();
         meta.iroh_path = stream.path_watch();
+        meta.iroh_paths = stream.paths_watch();
         meta.iroh_rx = stream.rx_watch();
         let bluetooth = route == szfriends_core::wire::RouteMethod::Bluetooth;
         let fast =

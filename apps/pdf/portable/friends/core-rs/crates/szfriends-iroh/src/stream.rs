@@ -61,7 +61,6 @@ impl QuicStream {
         Self { handle, connection, send, recv }
     }
 
-
     /// The peer's iroh endpoint id, which iroh's handshake proved.
     pub fn remote_id(&self) -> EndpointId {
         *self.connection.remote_id().as_bytes()
@@ -90,6 +89,26 @@ impl QuicStream {
     pub fn watcher(&self) -> impl Fn() -> Option<Via> + Send + Sync + 'static {
         let connection = self.connection.clone();
         move || via_of(&connection)
+    }
+
+    /// What reads every path the connection has now: the peer's address on it (`None` on the relay) and the bytes it
+    /// carried both ways so far (several carry at once, ADR 0028 § 2).
+    pub fn paths_watcher(&self) -> impl Fn() -> Vec<(Option<SocketAddr>, u64)> + Send + Sync + 'static {
+        let connection = self.connection.clone();
+        move || {
+            let paths = connection.paths();
+            let mut out = Vec::new();
+            for path in paths.iter() {
+                let at = match path.remote_addr() {
+                    TransportAddr::Ip(address) => Some(*address),
+                    TransportAddr::Relay(_) => None,
+                    _ => continue,
+                };
+                let stats = path.stats();
+                out.push((at, stats.udp_tx.bytes + stats.udp_rx.bytes));
+            }
+            out
+        }
     }
 
     /// What counts the datagrams the connection has received so far: a live peer acknowledges whatever we send
