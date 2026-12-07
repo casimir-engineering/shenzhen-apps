@@ -44,6 +44,29 @@ mod exports {
         env.get_string(value).ok().map(Into::into)
     }
 
+    /// Gives `ndk_context` the JavaVM and the application, once: crates the core uses read them on Android (iroh's
+    /// DNS resolver, netdev's interfaces) and abort without them. Tauri's runtime sets them in a Tauri app.
+    fn android_context(env: &mut JNIEnv) -> Option<()> {
+        static SET: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        if SET.get().is_some() {
+            return Some(());
+        }
+        let vm = env.get_java_vm().ok()?;
+        let app = env
+            .call_static_method("android/app/ActivityThread", "currentApplication", "()Landroid/app/Application;", &[])
+            .and_then(|v| v.l())
+            .ok()
+            .filter(|o| !o.is_null())?;
+        let app = env.new_global_ref(app).ok()?;
+        SET.get_or_init(|| {
+            // SAFETY: both pointers stay valid for the life of the process: the VM, and a global reference to the
+            // application that is never released.
+            unsafe { ndk_context::initialize_android_context(vm.get_java_vm_pointer().cast(), app.as_obj().as_raw().cast()) };
+            std::mem::forget(app);
+        });
+        Some(())
+    }
+
     /// Starts Friends once per process (later calls after `stop` connect again); answers at once, the core starts on
     /// a thread of its own. `config`: `{"appName", "linkScheme", "testHome"?}`; `bridge`: the facade's bridge object.
     #[no_mangle]
@@ -54,6 +77,9 @@ mod exports {
         bridge: JObject<'local>,
     ) -> jboolean {
         let Some(config) = text(&mut env, &config) else { return JNI_FALSE };
+        if android_context(&mut env).is_none() {
+            return JNI_FALSE;
+        }
         let started = (|| {
             let vm = env.get_java_vm().ok()?;
             let bridge = env.new_global_ref(bridge).ok()?;

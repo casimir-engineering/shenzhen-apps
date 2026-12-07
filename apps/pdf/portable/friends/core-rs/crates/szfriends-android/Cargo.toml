@@ -25,6 +25,9 @@ netsim = ["szfriends-helper/netsim"]
 # Everything is Android's: on other hosts the workspace builds this crate as an empty library.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
+# The JavaVM and app context that crates below read on Android (iroh's DNS resolver, netdev), which Tauri's runtime
+# sets in a Tauri app and this library sets in start.
+ndk-context = "0.1"
 base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
