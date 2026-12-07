@@ -119,7 +119,7 @@
       },
       "background": {
         "label": "Stay reachable in the background",
-        "note": "Keeps Friends running while Shenzhen 3D is closed, so messages and files still arrive. This uses more battery all day, because your phone keeps looking for friends nearby and stays connected.",
+        "note": "Keeps Friends running while Shenzhen 3D is closed, so messages and files still arrive. This uses more battery all day, because your device keeps looking for friends nearby and stays connected.",
         "value": false
       }
     },

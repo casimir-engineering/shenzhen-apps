@@ -431,10 +431,15 @@ impl State {
         }
         let name = person.name.clone().unwrap_or_default();
         let at = Instant::now();
+        let waits_for = conversation.clone();
         let asked = Asked { conversation, message, reply, audience, name, sent: false, at, entries: Vec::new(), paged };
         self.shares.asked.insert(q, asked);
-        // Sent at once when a session is up; else the friend is dialed for it (has_deliverable).
+        // Sent at once when a session is up; else the friend is dialed for it (has_deliverable), nearby and online
+        // alike, now: the request leaves the store as it was, so the tick's online pass would wait up to 30 s.
         self.shares_tick();
-        self.schedule_reconsider();
+        if self.shares.waiting_for(&waits_for) {
+            self.schedule_reconsider();
+            self.reach_online();
+        }
     }
 }

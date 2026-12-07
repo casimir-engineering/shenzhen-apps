@@ -29,7 +29,7 @@ pub(super) const NOTIFICATIONS: &[(&str, &str)] = &[
     ("notify.channel.background", "Reachable in the background"),
     ("notify.background.title", "Friends is reachable"),
     ("notify.background.body", "Messages and files still arrive while {app} is closed."),
-    ("notify.background.restart.title", "Friends stopped when your phone restarted"),
+    ("notify.background.restart.title", "Friends stopped when your device restarted"),
     ("notify.background.restart.body", "Open {app} to get messages and files again."),
     ("banner.notifications.text", "Get a notification when friends send you a message or a file."),
     ("banner.notifications.allow", "Turn On"),
@@ -49,7 +49,7 @@ pub(super) const NOTIFICATIONS: &[(&str, &str)] = &[
     ("settings.notifications.note.unavailable", "This computer has no notification service running, so Friends can’t show notifications."),
     ("settings.notifications.note.ios", "An iPhone gets messages and files only while {app} is open. Friends has no server that could wake it."),
     ("settings.notifications.background.label", "Stay reachable in the background"),
-    ("settings.notifications.background.note", "Keeps Friends running while {app} is closed, so messages and files still arrive. This uses more battery all day, because your phone keeps looking for friends nearby and stays connected."),
+    ("settings.notifications.background.note", "Keeps Friends running while {app} is closed, so messages and files still arrive. This uses more battery all day, because your device keeps looking for friends nearby and stays connected."),
     ("settings.notifications.mobile_data.label", "Use mobile data"),
     ("settings.notifications.mobile_data.note", "Friends also sends and receives over mobile data, even on Wi-Fi."),
 ];

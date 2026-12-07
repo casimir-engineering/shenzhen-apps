@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(payload["title"], "Friends is reachable");
         assert_eq!(payload["body"], "Messages and files still arrive while Shenzhen 3D is closed.");
         assert_eq!(payload["url"], "shenzhen3d://friends");
-        assert_eq!(payload["restartTitle"], "Friends stopped when your phone restarted");
+        assert_eq!(payload["restartTitle"], "Friends stopped when your device restarted");
         assert_eq!(payload["restartBody"], "Open Shenzhen 3D to get messages and files again.");
     }
 }
