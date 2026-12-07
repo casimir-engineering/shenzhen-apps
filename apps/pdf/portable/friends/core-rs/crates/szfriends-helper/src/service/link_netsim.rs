@@ -2,9 +2,11 @@
 //! direct Wi-Fi while Wi-Fi is dropped, is refused. Over TCP, a platform's stream (Bluetooth, a Mac's or a phone's own
 //! connections) and a data channel, the bytes each way go through a pacer and a line: the pacer holds them while the
 //! kind is blocked and carries them at its rate, the line hands them on after the delay and jitter, in order. Loss is
-//! not applied to these reliable streams. Over iroh the endpoint's transport shapes the datagrams themselves (`szfriends-iroh`'s
-//! `netsim`), so the link only notes its peer's kind for them. Every link can be ended from outside, as a lost route
-//! ends it: drop-wifi ends LAN and direct Wi-Fi links at once, a block ends its kind's links after its close time.
+//! not applied to these reliable streams. Every such link can be ended from outside, as a lost route ends it: drop-wifi
+//! ends LAN and direct Wi-Fi links at once, a block ends its kind's links after its close time. An iroh link is none of
+//! that: its connection runs on every path at once, whatever route it was dialed on, so the endpoint's sockets judge
+//! each datagram by its own address (`szfriends-iroh`'s `netsim`), and a path a condition takes away is abandoned while
+//! the connection goes on over the others, as on a real network.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -55,24 +57,17 @@ impl Link {
                     let _ = tcp.shutdown(std::net::Shutdown::Both);
                 }) as Box<dyn Fn() + Send + Sync>
             }),
-            #[cfg(feature = "quic")]
-            LinkStream::Quic(quic) => {
-                netsim::note_peer(quic.remote_address(), kind);
-                Some(Box::new(quic.closer()))
-            }
             _ => None,
         };
+        if quic_like(&stream) {
+            return Self::start_plain(id, stream, events, wrap, emulated, flags);
+        }
         let closed = Arc::new(AtomicBool::new(false));
-        let mut link = if !quic_like(&stream) {
-            let (proxy, from_link) = channel::<LinkEvent>();
-            let mut link = Self::start_plain(id, stream, proxy, |e| e, emulated, flags)?;
-            receive_side(kind, closed.clone(), from_link, events.clone(), wrap);
-            let writer = std::mem::replace(&mut link.writer, channel().0);
-            link.writer = send_side(kind, closed.clone(), writer);
-            link
-        } else {
-            Self::start_plain(id, stream, events.clone(), wrap, emulated, flags)?
-        };
+        let (proxy, from_link) = channel::<LinkEvent>();
+        let mut link = Self::start_plain(id, stream, proxy, |e| e, emulated, flags)?;
+        receive_side(kind, closed.clone(), from_link, events.clone(), wrap);
+        let writer = std::mem::replace(&mut link.writer, channel().0);
+        link.writer = send_side(kind, closed.clone(), writer);
         let events = Mutex::new(events);
         let close = Arc::new(move || {
             closed.store(true, Ordering::SeqCst);
@@ -86,7 +81,7 @@ impl Link {
     }
 }
 
-/// iroh is shaped at its transport, not here.
+/// iroh is shaped at its sockets, not here.
 fn quic_like(stream: &LinkStream) -> bool {
     #[cfg(feature = "quic")]
     if matches!(stream, LinkStream::Quic(_)) {

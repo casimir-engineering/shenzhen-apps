@@ -9,6 +9,9 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "tools/embedded-size", "tools/nat-peer"]
+# iroh 1.6.0 and noq-proto 1.6.0 with our marked changes (`vendor/iroh/src/szf.rs` lists them), built through [patch]
+# below.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -127,3 +130,10 @@ opt-level = 3
 inherits = "release"
 opt-level = "z"
 lto = "fat"
+
+# iroh 1.6.0 and noq-proto 1.6.0 as published, with a few changes of ours, each marked `szf:` (`vendor/iroh/src/szf.rs`
+# lists them): every path of a connection carries data and a dead path's data is sent again at once (ADR 0028 § 2),
+# and test builds shape iroh's own IP sockets. Moving to a newer iroh means carrying them over.
+[patch.crates-io]
+iroh = { path = "vendor/iroh" }
+noq-proto = { path = "vendor/noq-proto" }

@@ -13,7 +13,7 @@ use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt, WriteError};
 use iroh::TransportAddr;
 use tokio::runtime::Handle;
 
-use crate::{EndpointId, Near};
+use crate::EndpointId;
 
 /// Which path a connection's datagrams take now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +30,6 @@ pub struct QuicStream {
     connection: Connection,
     send: SendStream,
     recv: RecvStream,
-    near: Near,
 }
 
 impl std::fmt::Debug for QuicStream {
@@ -39,7 +38,7 @@ impl std::fmt::Debug for QuicStream {
     }
 }
 
-/// The path the connection sends on now, else its first open one.
+/// The connection's first selected path (it sends on every open one: `select.rs`), else its first open one.
 pub(crate) fn via_of(connection: &Connection) -> Option<Via> {
     let paths = connection.paths();
     let mut chosen = None;
@@ -47,11 +46,6 @@ pub(crate) fn via_of(connection: &Connection) -> Option<Via> {
         let via = match path.remote_addr() {
             TransportAddr::Ip(address) => Via::Direct(*address),
             TransportAddr::Relay(_) => Via::Relay,
-            #[cfg(feature = "netsim")]
-            TransportAddr::Custom(custom) => match crate::netsim::address_of(custom) {
-                Some(address) => Via::Direct(address),
-                None => continue,
-            },
             _ => continue,
         };
         if path.is_selected() {
@@ -63,14 +57,10 @@ pub(crate) fn via_of(connection: &Connection) -> Option<Via> {
 }
 
 impl QuicStream {
-    pub(crate) fn new(handle: Handle, connection: Connection, send: SendStream, recv: RecvStream, near: Near) -> Self {
-        Self { handle, connection, send, recv, near }
+    pub(crate) fn new(handle: Handle, connection: Connection, send: SendStream, recv: RecvStream) -> Self {
+        Self { handle, connection, send, recv }
     }
 
-    /// Which congestion controller the connection's data follows: the helper says whether its path is near.
-    pub fn near(&self) -> Near {
-        self.near.clone()
-    }
 
     /// The peer's iroh endpoint id, which iroh's handshake proved.
     pub fn remote_id(&self) -> EndpointId {

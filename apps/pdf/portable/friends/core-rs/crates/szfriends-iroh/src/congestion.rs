@@ -1,73 +1,62 @@
-//! Which congestion controller a connection's data follows (owner's rule, 2026-12-04): CUBIC on a LAN and direct
-//! Wi-Fi, BBR where it helps, on Internet paths, direct and relayed. On Wi-Fi noq's BBR v3 held a tablet's uploads over
-//! the LAN to 5-6 MB/s where TCP made 16 and CUBIC 17.6 (2026-12-05, Boox to Mac, 200 MB each, neither side short of
-//! CPU); across the Internet, loss that is not congestion and a long round trip are what BBR is for.
+//! Which congestion controller each path of a connection follows (owner's rule, 2026-12-04; per path since
+//! 2026-12-07): CUBIC on a near path (a LAN, direct Wi-Fi), BBR on a far one (the Internet, direct or relayed). On Wi-Fi
+//! noq's BBR v3 held a tablet's uploads over the LAN to 5-6 MB/s where TCP made 16 and CUBIC 17.6 (2026-12-05, Boox to
+//! Mac, 200 MB each, neither side short of CPU); across the Internet, loss that is not congestion and a long round
+//! trip are what BBR is for.
 //!
-//! noq builds one controller per path, but its factory hears nothing about the path (only the time and the MTU), so
-//! each connection gets a factory of its own, sharing one flag with the helper: whether the path the connection
-//! carries its data on now is near (LAN, direct Wi-Fi) or far. Every path's controller runs both algorithms on every
-//! event, so whichever the flag names is warm, and answers with that one's window and pacing. The helper sets the flag
-//! from the session's selected path at once and again at every status pass (`service/routes/local.rs`), so a
-//! connection that moves from Wi-Fi to cellular moves from CUBIC to BBR with it.
+//! A connection's data goes over all its paths at once (`vendor/iroh/src/szf.rs`, change 1), so each path needs its
+//! own choice. noq builds one controller per path but tells its factory nothing about the path (only the time and the
+//! MTU), and gives it the remote only as iroh's mapped address; so each controller decides from its own path's round
+//! trips: near once its shortest is under [`NEAR_RTT`], far until then. Both algorithms see every event from the start,
+//! so the one that counts is warm when it takes over.
 
 use std::any::Any;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use noq_proto::congestion::{Bbr3Config, Controller, ControllerFactory, ControllerMetrics, CubicConfig};
 use noq_proto::RttEstimator;
 
-/// One connection's choice: `true` while its data goes over a near path.
-#[derive(Clone, Debug)]
-pub struct Near(Arc<AtomicBool>);
+/// A path whose first round trip is shorter is near (a LAN or direct Wi-Fi link answers within a few milliseconds;
+/// the nearest relay and a public path across a city take tens).
+pub const NEAR_RTT: Duration = Duration::from_millis(10);
 
-impl Near {
-    pub(crate) fn new(near: bool) -> Self {
-        Self(Arc::new(AtomicBool::new(near)))
-    }
-
-    pub fn set(&self, near: bool) {
-        self.0.store(near, Ordering::Relaxed);
-    }
-
-    pub fn get(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
-    }
-}
-
-/// The factory a connection's paths build their controllers with.
+/// The factory a connection's paths build their controllers with. `far`: every path is far whatever its round trip
+/// (a phone's cellular endpoint).
 #[derive(Debug)]
 pub(crate) struct ByPath {
-    near: Near,
+    far: bool,
     cubic: Arc<CubicConfig>,
     bbr: Arc<Bbr3Config>,
 }
 
 impl ByPath {
-    pub(crate) fn new(near: Near, initial_window: u64) -> Self {
+    pub(crate) fn new(far: bool, initial_window: u64) -> Self {
         let mut cubic = CubicConfig::default();
         cubic.initial_window(initial_window);
         let mut bbr = Bbr3Config::default();
         bbr.initial_window(initial_window);
-        Self { near, cubic: Arc::new(cubic), bbr: Arc::new(bbr) }
+        Self { far, cubic: Arc::new(cubic), bbr: Arc::new(bbr) }
     }
 }
 
 impl ControllerFactory for ByPath {
     fn build(self: Arc<Self>, now: Instant, current_mtu: u16) -> Box<dyn Controller> {
         Box::new(Both {
-            near: self.near.clone(),
+            far: self.far,
+            near: false,
             cubic: self.cubic.clone().build(now, current_mtu),
             bbr: self.bbr.clone().build(now, current_mtu),
         })
     }
 }
 
-/// Both algorithms on one path; the flag says whose window and pacing count.
+/// Both algorithms on one path; `near` (its shortest round trip so far is under [`NEAR_RTT`]) says whose window and
+/// pacing count.
 #[derive(Debug)]
 struct Both {
-    near: Near,
+    far: bool,
+    near: bool,
     cubic: Box<dyn Controller>,
     bbr: Box<dyn Controller>,
 }
@@ -91,7 +80,7 @@ fn forced() -> Option<bool> {
 
 impl Both {
     fn active(&self) -> &dyn Controller {
-        if forced().unwrap_or_else(|| self.near.get()) {
+        if forced().unwrap_or(self.near) {
             self.cubic.as_ref()
         } else {
             self.bbr.as_ref()
@@ -116,6 +105,9 @@ impl Controller for Both {
     }
 
     fn on_ack(&mut self, now: Instant, sent: Instant, bytes: u64, pn: u64, app_limited: bool, rtt: &RttEstimator) {
+        if !self.near && !self.far && rtt.min() < NEAR_RTT {
+            self.near = true;
+        }
         self.cubic.on_ack(now, sent, bytes, pn, app_limited, rtt);
         self.bbr.on_ack(now, sent, bytes, pn, app_limited, rtt);
     }
@@ -167,7 +159,7 @@ impl Controller for Both {
     }
 
     fn clone_box(&self) -> Box<dyn Controller> {
-        Box::new(Both { near: self.near.clone(), cubic: self.cubic.clone_box(), bbr: self.bbr.clone_box() })
+        Box::new(Both { far: self.far, near: self.near, cubic: self.cubic.clone_box(), bbr: self.bbr.clone_box() })
     }
 
     fn initial_window(&self) -> u64 {

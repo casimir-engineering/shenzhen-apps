@@ -21,6 +21,9 @@ pub(super) struct Liveness {
     watch: bool,
     sent_at: Duration,
     heard_at: Duration,
+    /// When something else of this peer last delivered (another path of the session's connection, another session or
+    /// lane of theirs): the silence limit counts from the later of this and `heard_at`.
+    elsewhere_at: Duration,
     /// When a frame other than PING last went either way: until `keepalive_idle` after it, PINGs stay a second apart.
     pub(super) active_at: Duration,
     /// When the timers last ran: a longer gap is this side's own stall (a busy loop, sleep), not the peer's silence.
@@ -71,6 +74,18 @@ impl SecureChannel {
         self.liveness.watch
     }
 
+    /// Something else of this peer delivered at `at`: another path of the session's connection, or another session or
+    /// lane of theirs. While anything of theirs still delivers, the silence limit does not end the session; it ends
+    /// only once everything went quiet (owner's design, 2026-12-07).
+    pub fn heard_elsewhere(&mut self, at: Duration) {
+        self.liveness.elsewhere_at = self.liveness.elsewhere_at.max(at);
+    }
+
+    /// When the peer last sent this session anything.
+    pub fn last_heard(&self) -> Duration {
+        self.liveness.heard_at
+    }
+
     /// How long the peer has said nothing while the session watches for silence; `None` while it does not watch.
     /// A route that went this quiet in the middle of a transfer is on its way out: no lane is tied to it, and a new
     /// session on another route wins the race against it.
@@ -104,7 +119,8 @@ impl SecureChannel {
         let live = &self.liveness;
         let ping = live.keepalive.then(|| live.sent_at + self.ping_every(live.sent_at + self.config.keepalive));
         // While watching, wake at least every keepalive, so a long gap between runs means this side stalled.
-        let silence = live.watch.then(|| (live.heard_at + self.silence_limit()).min(self.timer_floor()));
+        let heard = live.heard_at.max(live.elsewhere_at);
+        let silence = live.watch.then(|| (heard + self.silence_limit()).min(self.timer_floor()));
         ping.into_iter().chain(silence).min()
     }
 
@@ -140,7 +156,7 @@ impl SecureChannel {
                 live.heard_at = live.heard_at.max(now);
             }
             live.checked_at = Some(now);
-            if now.saturating_sub(live.heard_at) >= limit {
+            if now.saturating_sub(live.heard_at.max(live.elsewhere_at)) >= limit {
                 self.terminate(Some(SessionError::Silent), None);
                 return;
             }

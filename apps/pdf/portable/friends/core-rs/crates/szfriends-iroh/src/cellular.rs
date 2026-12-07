@@ -24,7 +24,7 @@ use iroh::endpoint::{presets, BindOpts, ConnectOptions};
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayUrl, SecretKey, TransportAddr};
 
 use crate::stream::via_of;
-use crate::{config, other, relay_mode, runtime, Near, PeerAddr, QuicStream, Via, ALPN, OPENING};
+use crate::{config, other, relay_mode, runtime, PeerAddr, QuicStream, Via, ALPN, OPENING};
 
 /// How often a new connection's path is looked at while it waits for a direct one.
 const DIRECT_POLL: Duration = Duration::from_millis(50);
@@ -52,7 +52,7 @@ async fn bind(secret: &[u8; 32], port: u16) -> io::Result<Endpoint> {
         .secret_key(SecretKey::from_bytes(secret))
         // Dials only: an endpoint with no protocol takes no connection.
         .alpns(Vec::new())
-        .transport_config(config::transport(Near::new(false)))
+        .transport_config(config::transport(true))
         .relay_mode(relay_mode(relay.as_deref()))
         .clear_ip_transports()
         .bind_addr((Ipv4Addr::UNSPECIFIED, port))
@@ -131,8 +131,7 @@ pub fn connect(peer: &PeerAddr, timeout: Duration) -> io::Result<QuicStream> {
     let handle = cellular.handle.clone();
     let deadline = Instant::now() + timeout;
     cellular.handle.block_on(async move {
-        let near = Near::new(false);
-        let options = ConnectOptions::new().with_transport_config(config::transport(near.clone()));
+        let options = ConnectOptions::new().with_transport_config(config::transport(true));
         let connecting =
             async { endpoint.connect_with_opts(addr, ALPN, options).await.map_err(other)?.await.map_err(other) };
         let connection = tokio::time::timeout(timeout, connecting)
@@ -147,6 +146,6 @@ pub fn connect(peer: &PeerAddr, timeout: Duration) -> io::Result<QuicStream> {
         }
         let (mut send, recv) = connection.open_bi().await.map_err(other)?;
         send.write_all(&[OPENING]).await.map_err(other)?;
-        Ok(QuicStream::new(handle, connection, send, recv, near))
+        Ok(QuicStream::new(handle, connection, send, recv))
     })
 }

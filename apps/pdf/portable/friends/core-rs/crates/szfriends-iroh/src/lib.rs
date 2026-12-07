@@ -21,6 +21,7 @@ mod config;
 mod congestion;
 #[cfg(feature = "netsim")]
 pub mod netsim;
+mod select;
 mod stream;
 
 use std::collections::HashMap;
@@ -39,7 +40,6 @@ pub use around::{
 };
 pub use around::{note_try as note_around_try, relay_around, relay_news, CAN_GO_AROUND};
 pub use config::{IDLE_TIMEOUT, KEEP_ALIVE};
-pub use congestion::Near;
 pub use stream::{QuicReader, QuicStream, QuicWriter, Via};
 
 /// An iroh endpoint id: the device's iroh public key.
@@ -153,23 +153,16 @@ async fn bind(config: &Config, port: u16) -> io::Result<Endpoint> {
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(SecretKey::from_bytes(&config.secret))
         .alpns(vec![ALPN.to_vec()])
-        .transport_config(config::transport(Near::new(true)))
+        .transport_config(config::transport(false))
         .relay_mode(relay_mode(config.relay.as_deref()))
         .clear_ip_transports();
     // Our relay is reached through our own proxy, which can dial it around this side's VPN (`around.rs`).
     if around::CAN_GO_AROUND && !config.loopback && !n0_relays() {
         builder = builder.proxy_url(around::proxy().await?);
     }
-    #[cfg(feature = "netsim")]
-    let netsim = netsim::enabled();
-    #[cfg(not(feature = "netsim"))]
-    let netsim = false;
-    if netsim {
-        #[cfg(feature = "netsim")]
-        {
-            builder = builder.add_custom_transport(netsim::transport(config.loopback, port)?);
-        }
-    } else if config.loopback {
+    // Every path of a connection carries its data at once (`select.rs`).
+    builder = builder.path_selector(Arc::new(select::EveryPath));
+    if config.loopback {
         builder = builder.bind_addr((Ipv4Addr::LOCALHOST, port)).map_err(other)?;
     } else {
         builder = builder.bind_addr((Ipv4Addr::UNSPECIFIED, port)).map_err(other)?;
@@ -200,8 +193,6 @@ pub fn start(config: Config, on_stream: OnStream) -> io::Result<u16> {
         }
     })?;
     let port = endpoint.bound_sockets().first().map_or(wanted, SocketAddr::port);
-    #[cfg(feature = "netsim")]
-    let port = if netsim::enabled() { netsim::port().unwrap_or(port) } else { port };
     let accepting = handle.spawn(accept_loop(endpoint.clone(), Arc::new(on_stream), handle.clone()));
     *SHARED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shared { handle, endpoint, accepting, port }));
     Ok(port)
@@ -240,11 +231,6 @@ pub fn port() -> Option<u16> {
 pub fn direct_addresses() -> Vec<SocketAddr> {
     let Ok(shared) = shared() else { return Vec::new() };
     let addr = shared.endpoint.addr();
-    // A test build's direct paths go over the netsim transport, whose addresses iroh's EndpointAddr never lists.
-    #[cfg(feature = "netsim")]
-    if netsim::enabled() {
-        return netsim::addresses();
-    }
     addr.ip_addrs().copied().collect()
 }
 
@@ -323,19 +309,24 @@ pub fn around_index() -> Option<u32> {
 /// this crate does not make).
 pub fn udp_ports() -> Vec<u16> {
     let Ok(shared) = shared() else { return Vec::new() };
-    #[allow(unused_mut)]
     let mut ports: Vec<u16> = shared.endpoint.bound_sockets().iter().map(SocketAddr::port).collect();
-    #[cfg(feature = "netsim")]
-    ports.extend(netsim::port());
     ports.sort_unstable();
     ports.dedup();
     ports
 }
 
-/// The network changed (interfaces, default route): iroh probes its paths again at once.
+/// The network changed (interfaces, default route): iroh probes its paths again at once, and abandons at once those
+/// whose interface is gone, so their share of the data moves to the others. A test build's conditions may take a path
+/// away while the interfaces stay (a dropped Wi-Fi): there the change is forced (a minor one: the sockets stay as they
+/// are, since no interface changed), and the shaper says which paths went.
 pub fn network_changed() {
     let Ok(shared) = shared() else { return };
     let endpoint = shared.endpoint.clone();
+    #[cfg(feature = "netsim")]
+    if netsim::enabled() {
+        shared.handle.spawn(async move { endpoint.force_network_change(false).await });
+        return;
+    }
     shared.handle.spawn(async move { endpoint.network_change().await });
 }
 
@@ -351,11 +342,6 @@ fn endpoint_addr(peer: &PeerAddr) -> io::Result<EndpointAddr> {
     let id = PublicKey::from_bytes(&peer.id).map_err(other)?;
     let mut addrs: Vec<TransportAddr> = Vec::new();
     for address in &peer.direct {
-        #[cfg(feature = "netsim")]
-        if netsim::enabled() {
-            addrs.push(TransportAddr::Custom(netsim::custom_address(*address)));
-            continue;
-        }
         addrs.push(TransportAddr::Ip(*address));
     }
     if let Some(url) = peer.relay.as_deref().and_then(|u| u.parse::<RelayUrl>().ok()) {
@@ -373,13 +359,12 @@ pub fn connect(peer: &PeerAddr, timeout: Duration) -> io::Result<QuicStream> {
     let handle = shared.handle.clone();
     shared.handle.block_on(async move {
         let opened = tokio::time::timeout(timeout, async {
-            let near = Near::new(true);
-            let options = ConnectOptions::new().with_transport_config(config::transport(near.clone()));
+            let options = ConnectOptions::new().with_transport_config(config::transport(false));
             let connection =
                 endpoint.connect_with_opts(addr, ALPN, options).await.map_err(other)?.await.map_err(other)?;
             let (mut send, recv) = connection.open_bi().await.map_err(other)?;
             send.write_all(&[OPENING]).await.map_err(other)?;
-            Ok::<_, io::Error>(QuicStream::new(handle, connection, send, recv, near))
+            Ok::<_, io::Error>(QuicStream::new(handle, connection, send, recv))
         });
         opened.await.unwrap_or_else(|_| Err(io::Error::new(io::ErrorKind::TimedOut, "no iroh connection in time")))
     })
@@ -442,11 +427,10 @@ async fn accept_loop(endpoint: Endpoint, on_stream: Arc<OnStream>, handle: tokio
         }
         pending.fetch_add(1, Ordering::SeqCst);
         let (pending, on_stream, handle) = (pending.clone(), on_stream.clone(), handle.clone());
-        // A transport config of its own, whose congestion controllers follow this connection's flag.
-        let near = Near::new(true);
+        // A transport config of its own; each path picks its congestion controller (`congestion.rs`).
         let server = endpoint
             .create_server_config_builder(vec![ALPN.to_vec()])
-            .set_transport_config(config::transport(near.clone()))
+            .set_transport_config(config::transport(false))
             .build();
         tokio::spawn(async move {
             let accepted = tokio::time::timeout(ACCEPT_TIMEOUT, async {
@@ -454,7 +438,7 @@ async fn accept_loop(endpoint: Endpoint, on_stream: Arc<OnStream>, handle: tokio
                 let (send, mut recv) = connection.accept_bi().await.ok()?;
                 let mut opening = [0u8; 1];
                 recv.read_exact(&mut opening).await.ok().filter(|_| opening[0] == OPENING)?;
-                Some(QuicStream::new(handle, connection, send, recv, near))
+                Some(QuicStream::new(handle, connection, send, recv))
             });
             let accepted = accepted.await.ok().flatten();
             pending.fetch_sub(1, Ordering::SeqCst);

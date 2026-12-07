@@ -86,10 +86,12 @@ with `szfriends-helper` in stages, and since stage 1a that helper runs on macOS 
   fingerprint rules; download links served to the link page in a browser. Mirrors `service/online/` and
   `service/links/`. `resources/` holds copies of `../service/host/resources/` (a test checks they are the same).
 - - `szfriends-iroh` (ADR 0028 § 2): Friends sessions over iroh (1.6, rustls on ring), the one transport for every IP
-  path of protocol 3: LAN, direct Wi-Fi, Internet direct (iroh's hole punching) and our own iroh relay, with QUIC
-  multipath moving a connection between paths. One endpoint per helper run, keyed by the device's iroh secret key
-  (`iroh.key` in the state directory, never shown), ALPN `szf/3`, CUBIC on a LAN and direct Wi-Fi and BBR v3 on the
-  Internet and the relay, one bidirectional stream per connection carrying the Noise session as TCP does. No n0 DNS or
+  path of protocol 3: LAN, direct Wi-Fi, Internet direct (iroh's hole punching) and our own iroh relay, all open at
+  once under QUIC multipath, with each connection's data striped over every path by what it delivers (iroh and noq-proto
+  1.6.0 with our marked changes, `vendor/iroh/src/szf.rs`; a dead path's in-flight data is sent again on the others at
+  once). One endpoint per helper run, keyed by the device's iroh secret key
+  (`iroh.key` in the state directory, never shown), ALPN `szf/3`, CUBIC on a near path (round trip under 10 ms) and
+  BBR v3 on the others, chosen per path, one bidirectional stream per connection carrying the Noise session as TCP does. No n0 DNS or
   pkarr: addresses come only from DNS-SD (`q=<port>`), STATUS (endpoint id and addresses, bound per identity in
   `iroh-peers`; a connection from another endpoint id is closed) and the host's signalling (the Iroh item). n0's public
   relays only in netsim test builds with `SZFRIENDS_TEST_N0_RELAYS=1`. iroh's tokio runs on one thread of its own inside
@@ -195,13 +197,16 @@ restore                                            everything back
 
 Where each acts:
 
-- **iroh** (every IP path of protocol 3): on every datagram of the iroh endpoint, which a netsim build binds as a
-  custom transport (`szfriends-iroh`'s `netsim`) instead of iroh's own UDP sockets, so hole punching and the relay are
-  not shaped there. Loss drops datagrams; a rate queues them behind each other (about 100 ms of queue, then
+- **iroh** (every IP path of protocol 3): on every datagram of the iroh endpoint's own UDP sockets, through a hook of
+  our vendored iroh (`vendor/iroh/src/szf.rs`), so iroh's hole punching runs as in a release and only the blocked kinds
+  are blocked; the relay is iroh's own transport and is not shaped. At a network change the tool sends (`drop-wifi`,
+  `leave-wifi`), iroh abandons at once the paths whose kind went with it. Loss drops datagrams; a rate queues them behind each other (about 100 ms of queue, then
   tail drops); delay and jitter hold them (jitter keeps their order). BBR, loss recovery, path validation and the 30 s
-  idle timeout meet the real thing. A datagram's kind is its peer's session's route once a session runs, else a guess
-  from the address: 192.168.49.0/24 (Android's Wi-Fi Direct group) is `p2p_wifi`, loopback, private, link-local and
-  unique-local addresses `lan` (an AWDL peer's fe80:: address too until its session says), anything else `internet`.
+  idle timeout meet the real thing. A datagram's kind follows its own address (a connection runs on every path at
+  once): 192.168.49.0/24 (Android's Wi-Fi Direct group) is `p2p_wifi`, loopback, private, link-local and unique-local
+  addresses `lan` (an AWDL peer's fe80:: address too), anything else `internet`. An iroh session is never ended by the
+  tool: `drop-wifi` and a block's close time end TCP, Bluetooth and data-channel links, while an iroh connection loses
+  only the paths of that kind and goes on over the others.
   Conditions set during a QUIC session meet BBR's 10-second minimum-RTT window: a delay added mid-transfer keeps the
   congestion window at the old round trip's size (a few kilobytes) until BBR probes again, as a real path change would;
   set delays before the session to measure a steady path.

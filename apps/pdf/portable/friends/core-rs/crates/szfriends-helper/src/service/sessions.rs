@@ -206,7 +206,6 @@ impl State {
         meta.iroh_peer = stream.iroh_peer();
         meta.iroh_path = stream.path_watch();
         meta.iroh_rx = stream.rx_watch();
-        meta.iroh_near = stream.near_switch();
         let bluetooth = route == szfriends_core::wire::RouteMethod::Bluetooth;
         let fast =
             matches!(route, szfriends_core::wire::RouteMethod::Lan | szfriends_core::wire::RouteMethod::PeerToPeerWifi);
@@ -281,6 +280,29 @@ impl State {
         self.routes_pass();
     }
 
+    /// While a session watches for silence: when something else of its peer last delivered, so that the silence
+    /// limit never ends it while anything of theirs still does (owner's design, 2026-12-07): another path of its iroh
+    /// connection (the datagrams it received moved), or another live session or lane of the same peer.
+    fn delivered_elsewhere(&mut self, id: u64, now: std::time::Duration) -> Option<std::time::Duration> {
+        let s = self.sessions.map.get_mut(&id)?;
+        s.channel.silent_for(now)?;
+        let mut at = None;
+        if let Some(rx) = s.meta.iroh_rx.as_ref() {
+            let received = (rx.0)();
+            if s.meta.iroh_rx_seen.is_some_and(|seen| received > seen) {
+                at = Some(now);
+            }
+            s.meta.iroh_rx_seen = Some(received);
+        }
+        let peer = s.channel.remote_identity().copied()?;
+        for (other, o) in &self.sessions.map {
+            if *other != id && o.channel.is_established() && o.channel.remote_identity() == Some(&peer) {
+                at = at.max(Some(o.channel.last_heard()));
+            }
+        }
+        at
+    }
+
     pub(super) fn service(&mut self, id: u64) {
         let now = monotonic_now();
         // What a friend's session brings now is handled in one store batch (ADR 0018 § 9.3: offers, answers, files),
@@ -293,6 +315,11 @@ impl State {
             let pulled = self.pull_awaits(id);
             let s = self.sessions.map.get_mut(&id).expect("looked up");
             s.channel.set_liveness(keepalive || blocks, watch || owed || pulled, now);
+            if let Some(at) = self.delivered_elsewhere(id, now) {
+                let s = self.sessions.map.get_mut(&id).expect("looked up");
+                s.channel.heard_elsewhere(at);
+            }
+            let s = self.sessions.map.get_mut(&id).expect("looked up");
             s.channel.handle_timeout(now);
         }
         while let Some(s) = self.sessions.map.get_mut(&id) {

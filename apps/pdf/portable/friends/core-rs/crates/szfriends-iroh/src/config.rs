@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use iroh::endpoint::{IdleTimeout, QuicTransportConfig, VarInt};
 
-use crate::congestion::{ByPath, Near};
+use crate::congestion::ByPath;
 
 /// One stream's receive window, which bounds what a sender keeps in flight: 4 MiB carries about 100 Mbit/s over
 /// 300 ms, 2 GB/s at 1 ms (stage 2b's measurements with netsim found nothing more to gain on direct paths).
@@ -36,11 +36,11 @@ fn windows() -> (u32, u32, u64) {
 }
 
 /// Every connection's: the peer may open the session's one stream (a dialler's peer opens none, so it never asks).
-/// Its paths' congestion controllers follow `near` (`congestion.rs`).
-pub(crate) fn transport(near: Near) -> QuicTransportConfig {
+/// Each of its paths picks its congestion controller (`congestion.rs`); `far`: every path is far (a cellular endpoint).
+pub(crate) fn transport(far: bool) -> QuicTransportConfig {
     let (stream, connection, send) = windows();
     QuicTransportConfig::builder()
-        .congestion_controller_factory(Arc::new(ByPath::new(near, INITIAL_WINDOW)))
+        .congestion_controller_factory(Arc::new(ByPath::new(far, INITIAL_WINDOW)))
         .max_concurrent_bidi_streams(VarInt::from_u32(1))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
         .stream_receive_window(VarInt::from_u32(stream))

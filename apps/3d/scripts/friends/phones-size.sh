@@ -17,7 +17,9 @@ targets=("${@:-aarch64-linux-android}")
 here=$(cd "$(dirname "$0")/../.." && pwd)
 budget=5000000
 : "${NDK_HOME:?NDK_HOME names the Android NDK}"
-config=$(cd "$here" && node scripts/friends/setup-tauri-friends.mjs --print-config)
+# One --config per line the setup prints (the plugin's patch, the core's iroh and noq-proto).
+configs=()
+while IFS= read -r line; do configs+=(--config "$line"); done < <(cd "$here" && node scripts/friends/setup-tauri-friends.mjs --print-config)
 plugin=$(cd "$here" && node scripts/friends/setup-tauri-friends.mjs --print-plugin)
 bin=$(ls -d "$NDK_HOME"/toolchains/llvm/prebuilt/*/bin | head -1)
 work=$(mktemp -d "${TMPDIR:-/tmp}/szf-phones-size.XXXXXX")
@@ -46,7 +48,7 @@ for target in "${targets[@]}"; do
     cp "$here/src-tauri/friends/Cargo.lock" "$here/src-tauri/Cargo.lock"
     for features in "" "--features friends-online"; do
         # shellcheck disable=SC2086
-        cargo rustc --release --locked --lib --crate-type cdylib --quiet --target "$target" $features --config "$config" \
+        cargo rustc --release --locked --lib --crate-type cdylib --quiet --target "$target" $features "${configs[@]}" \
             --config "$here/src-tauri/friends/phones-profile.toml" --config "$plugin/../core-rs/phone.toml" \
             --manifest-path "$here/src-tauri/Cargo.toml"
         "$bin/llvm-strip" -o "$work/stripped.so" "$CARGO_TARGET_DIR/$target/release/libapp_lib.so"

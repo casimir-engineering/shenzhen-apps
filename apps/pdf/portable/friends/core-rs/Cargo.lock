@@ -1442,8 +1442,6 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 [[package]]
 name = "iroh"
 version = "1.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b47ccc5094758ea037a2b87086a36f8f1964b64a0088b3e7e01533f290f7b6ad"
 dependencies = [
  "backon",
  "blake3",
@@ -2089,8 +2087,6 @@ dependencies = [
 [[package]]
 name = "noq-proto"
 version = "1.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "caa60875afd25ee7507525f76707a88aa2c2d05a0da0bd06f53d82317847450a"
 dependencies = [
  "aes-gcm",
  "bytes",
@@ -3342,11 +3338,7 @@ name = "szfriends-iroh"
 version = "0.1.0"
 dependencies = [
  "iroh",
- "iroh-base",
- "n0-watcher",
- "netwatch",
  "noq-proto",
- "noq-udp",
  "socket2",
  "tokio",
  "tracing",

@@ -1,12 +1,13 @@
-//! What the iroh endpoint's netsim transport asks about each datagram (`szfriends-iroh`'s `netsim`): its kind (from its
-//! peer's address), then that kind's conditions in its direction.
+//! What the iroh endpoint's IP sockets ask about each datagram (`szfriends-iroh`'s `netsim`): its kind (from its peer's
+//! address), then that kind's conditions in its direction; and, at a network change, whether a path's kind went with
+//! it (a dropped Wi-Fi), so iroh abandons that path at once.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use szfriends_iroh::netsim::{PathKind, Shaper, Verdict};
+use szfriends_iroh::netsim::{Shaper, Verdict};
 
-use super::{count, datagram, kind_of_address, Dir, Kind};
+use super::{count, datagram, gate, kind_of_address, Dir, Gate};
 
 struct Conditions;
 
@@ -15,27 +16,21 @@ impl Shaper for Conditions {
         super::active()
     }
 
-    fn datagram(&self, peer: SocketAddr, path: Option<PathKind>, outgoing: bool, len: usize) -> Verdict {
+    fn datagram(&self, peer: SocketAddr, outgoing: bool, len: usize) -> Verdict {
         let dir = if outgoing { Dir::Up } else { Dir::Down };
-        match datagram(kind_of(peer, path), dir, len) {
+        match datagram(kind_of_address(peer), dir, len) {
             super::Verdict::Pass => Verdict::Pass,
             super::Verdict::Drop => Verdict::Drop,
             super::Verdict::At(at) => Verdict::At(at),
         }
     }
 
-    fn passed(&self, peer: SocketAddr, path: Option<PathKind>, outgoing: bool, bytes: usize) {
-        count(kind_of(peer, path), if outgoing { Dir::Up } else { Dir::Down }, bytes);
+    fn passed(&self, peer: SocketAddr, outgoing: bool, bytes: usize) {
+        count(kind_of_address(peer), if outgoing { Dir::Up } else { Dir::Down }, bytes);
     }
-}
 
-/// An online path's socket is its own kind (a loopback test's Internet and relay paths share one address); a LAN
-/// socket's datagram takes its peer's.
-fn kind_of(peer: SocketAddr, path: Option<PathKind>) -> Kind {
-    match path {
-        Some(PathKind::Internet) => Kind::Internet,
-        Some(PathKind::Relay) => Kind::Relay,
-        None => kind_of_address(peer),
+    fn recoverable(&self, peer: SocketAddr) -> bool {
+        gate(kind_of_address(peer)) != Gate::Down
     }
 }
 

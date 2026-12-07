@@ -61,17 +61,6 @@ impl std::fmt::Debug for RxWatch {
     }
 }
 
-/// Tells a session's iroh connection whether the path its data takes is near (LAN, direct Wi-Fi: CUBIC) or far
-/// (Internet, relay: BBR), `szfriends-iroh/src/congestion.rs`.
-#[derive(Clone)]
-pub struct NearSwitch(pub std::sync::Arc<dyn Fn(bool) + Send + Sync>);
-
-impl std::fmt::Debug for NearSwitch {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("NearSwitch")
-    }
-}
-
 /// Reads the peer's address on the path a session's connection takes now.
 #[derive(Clone)]
 pub struct PathWatch(pub std::sync::Arc<dyn Fn() -> Option<std::net::SocketAddr> + Send + Sync>);
@@ -137,18 +126,6 @@ impl LinkStream {
         match self {
             #[cfg(feature = "quic")]
             Self::Quic(stream) => Some(RxWatch(std::sync::Arc::new(stream.received()))),
-            _ => None,
-        }
-    }
-
-    /// What switches an iroh connection's congestion controller between near and far paths.
-    pub fn near_switch(&self) -> Option<NearSwitch> {
-        match self {
-            #[cfg(feature = "quic")]
-            Self::Quic(stream) => {
-                let near = stream.near();
-                Some(NearSwitch(std::sync::Arc::new(move |on| near.set(on))))
-            }
             _ => None,
         }
     }

@@ -114,9 +114,15 @@ const friends = path.join(checkout, "portable/friends");
 const plugin = path.join(friends, "tauri");
 if (!fs.existsSync(path.join(plugin, "Cargo.toml")))
   fail(`${plugin} has no tauri-plugin-szfriends`);
-const configLine = `patch.szfriends-pinned.tauri-plugin-szfriends.path=${JSON.stringify(plugin.replaceAll("\\", "/"))}`;
+// The pinned plugin, and the core's iroh and noq-proto (1.6.0 with Friends' changes, core-rs/vendor/iroh/src/szf.rs):
+// a patch applies only from the workspace being built, so the app's needs it too. One cargo --config each, per line.
+const configLines = [
+  `patch.szfriends-pinned.tauri-plugin-szfriends.path=${JSON.stringify(plugin.replaceAll("\\", "/"))}`,
+  `patch.crates-io.iroh.path=${JSON.stringify(path.join(friends, "core-rs/vendor/iroh").replaceAll("\\", "/"))}`,
+  `patch.crates-io.noq-proto.path=${JSON.stringify(path.join(friends, "core-rs/vendor/noq-proto").replaceAll("\\", "/"))}`,
+];
 if (flag("print-config")) {
-  console.log(configLine);
+  console.log(configLines.join("\n"));
   process.exit(0);
 }
 if (flag("print-plugin")) {
@@ -231,7 +237,7 @@ const friendsConfig = target.includes("apple")
   : "src-tauri/friends/tauri.conf.json";
 log(
   `build with: npm run tauri build -- --features friends --config ${friendsConfig} ` +
-    `-- --config '${configLine}'`,
+    `-- ${configLines.map((line) => `--config '${line}'`).join(" ")}`,
 );
 log("or: node scripts/platform-build.mjs desktop --friends");
 

@@ -228,7 +228,6 @@ impl State {
         #[cfg(feature = "quic")]
         {
             self.follow_online_paths();
-            self.steer_congestion();
         }
         self.send_statuses(now);
         let signature = self.routes_signature();

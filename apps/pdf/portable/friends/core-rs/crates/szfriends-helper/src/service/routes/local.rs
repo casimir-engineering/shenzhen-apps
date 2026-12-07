@@ -157,36 +157,6 @@ impl State {
         }
     }
 
-    /// Each iroh session's congestion controller, from the path its data takes now (owner's rule, 2026-12-04;
-    /// `szfriends-iroh/src/congestion.rs`): CUBIC on a near path (an address on this side's LAN, link-local, or over a
-    /// direct Wi-Fi link), BBR on a far one (the Internet, the relay). Where the platform says nothing of its LAN, the
-    /// session's route decides.
-    #[cfg(feature = "quic")]
-    pub(super) fn steer_congestion(&mut self) {
-        let platform = &self.routes.platform;
-        for (id, session) in self.sessions.map.iter_mut() {
-            let (Some(switch), Some(path)) = (session.meta.iroh_near.as_ref(), session.meta.iroh_path.as_ref()) else {
-                continue;
-            };
-            let address = (path.0)();
-            let near = address.is_some_and(|address| {
-                crate::nearby::quic::on_direct_link(address)
-                    || on_our_lan(platform, address.ip()).unwrap_or_else(|| {
-                        matches!(
-                            session.meta.race_route(&session.channel),
-                            RouteMethod::Lan | RouteMethod::PeerToPeerWifi
-                        )
-                    })
-            });
-            if session.meta.near_now != Some(near) {
-                (switch.0)(near);
-                session.meta.near_now = Some(near);
-                let path = address.map_or_else(|| "the relay".to_owned(), |a| a.to_string());
-                crate::log!("session #{id}: {} on its path to {path}", if near { "CUBIC" } else { "BBR" });
-            }
-        }
-    }
-
     /// Each online iroh session's route follows the path its connection takes now: Internet once iroh moved it off
     /// the relay onto a direct path, Relay when it fell back. Without this a direct path stayed "Relay", and a
     /// Bluetooth dial counted as faster replaced it. A session dialed over the LAN whose path runs off this side's LAN

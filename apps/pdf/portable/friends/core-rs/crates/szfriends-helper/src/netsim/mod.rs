@@ -318,16 +318,12 @@ pub(crate) fn pace(kind: Kind, dir: Dir, bytes: usize) -> (Instant, Instant) {
     (carried, carried + delay_of(&shape))
 }
 
-/// The route kind of a datagram's or a dial's peer: the kind its session runs on once one did ([`note_peer`]), else
-/// a guess from the address: Android's Wi-Fi Direct group (192.168.49.0/24) is direct Wi-Fi; loopback, private,
-/// link-local and unique-local addresses are the LAN (an AWDL peer's fe80:: address too, until its session says);
-/// anything else is the Internet.
+/// The route kind of a datagram's or a dial's peer, from its address (an iroh connection runs on every path at once,
+/// so each datagram is judged by its own): Android's Wi-Fi Direct group (192.168.49.0/24) is direct Wi-Fi; loopback,
+/// private, link-local and unique-local addresses are the LAN (an AWDL peer's fe80:: address too); anything else is
+/// the Internet.
 pub fn kind_of_address(address: SocketAddr) -> Kind {
-    let ip = address.ip().to_canonical();
-    if let Some(kind) = PEERS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(a, _)| *a == ip) {
-        return kind.1;
-    }
-    match ip {
+    match address.ip().to_canonical() {
         IpAddr::V4(v4) if v4.octets()[..3] == [192, 168, 49] => Kind::P2pWifi,
         IpAddr::V4(v4) if v4.is_loopback() || v4.is_private() || v4.is_link_local() => Kind::Lan,
         IpAddr::V6(v6)
@@ -337,18 +333,6 @@ pub fn kind_of_address(address: SocketAddr) -> Kind {
         }
         _ => Kind::Internet,
     }
-}
-
-/// Peers' addresses and the kind their sessions run on, newest first.
-static PEERS: Mutex<Vec<(IpAddr, Kind)>> = Mutex::new(Vec::new());
-
-/// A session over `kind` runs with a peer at `address`: its datagrams are that kind's.
-pub fn note_peer(address: SocketAddr, kind: Kind) {
-    let ip = address.ip().to_canonical();
-    let mut peers = PEERS.lock().unwrap_or_else(|e| e.into_inner());
-    peers.retain(|(a, _)| *a != ip);
-    peers.insert(0, (ip, kind));
-    peers.truncate(64);
 }
 
 /// A dial to `address` over the network (TCP on LAN or direct Wi-Fi): refused while its kind is blocked or gone.

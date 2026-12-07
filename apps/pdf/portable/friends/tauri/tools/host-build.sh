@@ -45,6 +45,10 @@ stage_app() {
     [ -f "$app/build.rs" ] && cp "$app/build.rs" "$stage/app/"
     [ -d "$app/src" ] && cp -R "$app/src" "$stage/app/src"
     printf '\n[patch.szfriends-pinned]\ntauri-plugin-szfriends = { path = "%s" }\n' "$plugin" >>"$stage/app/Cargo.toml"
+    # The core's iroh and noq-proto are 1.6.0 with our changes (core-rs/vendor/iroh/src/szf.rs); a patch applies only
+    # from the workspace being built, so the app's needs it too.
+    printf '\n[patch.crates-io]\niroh = { path = "%s/vendor/iroh" }\nnoq-proto = { path = "%s/vendor/noq-proto" }\n' \
+        "$core" "$core" >>"$stage/app/Cargo.toml"
 }
 
 # cargo from the temporary directory, so no .cargo/config.toml of the app's repository or of this one applies.
@@ -85,6 +89,8 @@ vendor)
     ;;
 config)
     printf 'patch.szfriends-pinned.tauri-plugin-szfriends.path="%s"\n' "$plugin"
+    printf 'patch.crates-io.iroh.path="%s/vendor/iroh"\n' "$core"
+    printf 'patch.crates-io.noq-proto.path="%s/vendor/noq-proto"\n' "$core"
     ;;
 *)
     die "usage: host-build.sh lock|check|vendor|config …"

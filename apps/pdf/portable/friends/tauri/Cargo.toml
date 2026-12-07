@@ -90,3 +90,9 @@ missing_debug_implementations = "warn"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# The core's iroh and noq-proto, 1.6.0 with Friends' changes (`core-rs/vendor/iroh/src/szf.rs`); a patch applies only
+# from the workspace being built.
+[patch.crates-io]
+iroh = { path = "../core-rs/vendor/iroh" }
+noq-proto = { path = "../core-rs/vendor/noq-proto" }

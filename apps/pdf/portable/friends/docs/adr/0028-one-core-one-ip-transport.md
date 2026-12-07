@@ -78,6 +78,19 @@ public relays only in netsim test builds. Gone: `szfriends-quic` (quinn), the ce
 for QUIC and VPN-around binding. Direct Wi-Fi boost lanes stay on TCP (iroh picks one path per peer). The text below is
 the original decision, kept for its reasoning.
 
+**Amended 2026-12-07 (the owner's design): every path at once.** A connection's LAN, direct Internet and relay paths
+stay open together and all carry its data: noq sends on each up to its congestion window, so blocks are striped by what
+each delivers. When one dies its share moves to the others within a round trip or two, on the same connection and the
+same session; what was in flight on it is resent from what the receiver acknowledged. At a network change iroh abandons
+at once the paths whose interface went, without waiting for loss detection. A session's 8 s silence limit never ends it
+while any path of its connection, or any other session or lane of the same peer, still delivers. Congestion control is
+chosen per path: CUBIC once a path's shortest round trip is under 10 ms, BBR otherwise (noq tells a controller nothing
+of its path). iroh 1.6 sends on one selected path per peer, so we build it and noq-proto from `core-rs/vendor` with a
+few marked changes (`vendor/iroh/src/szf.rs`): several selected paths; a dead path's in-flight data declared lost when
+the path is abandoned, not three PTOs later (that wait stalled a stream 3.8 s with its window full); and for test
+builds a shaper on iroh's own IP sockets, so netsim keeps iroh's hole punching. Measured on 2026-12-07 before the change: a dropped Wi-Fi mid-transfer stalled 13 s and ended
+the session as silent.
+
 A new crate `szfriends-quic`: quinn (quinn-proto with quinn's runtime on one tokio thread inside the crate, so the
 rest of the core stays on its threads and channels), rustls with ring, quinn's CUBIC controller. A session runs over
 one bidirectional QUIC stream exactly as over TCP today: the Noise session, the frames, lanes, the scheduler and the
@@ -192,5 +205,5 @@ Stages 1 and 2 are independent in code (2 is new Rust; the phones get QUIC first
   noq's BBR v3 held a tablet's uploads over the LAN to 5-6 MB/s where TCP made 16 and CUBIC 17.6 (2026-12-05); BBR on
   the Internet and the relay, where with 80 ms each way and 1% loss it carried 0.84 MB/s and CUBIC 0.13 (2026-12-05,
   netsim, one run each). noq builds a controller per path without saying which path, so every path runs both on every
-  event and the helper's flag per connection, set at each status pass from the path the data takes, says whose window
-  and pacing count.
+  event and its own round trips say whose window and pacing count: CUBIC once its shortest is under 10 ms
+  (2026-12-07; before, one flag per connection followed the path the data took, which striping made meaningless).

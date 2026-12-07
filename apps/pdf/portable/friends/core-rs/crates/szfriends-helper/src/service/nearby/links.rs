@@ -96,11 +96,10 @@ pub struct LinkMeta {
     pub iroh_path: Option<crate::nearby::stream::PathWatch>,
     /// What counts the datagrams its iroh connection received (`repeated.rs`, probing a session the peer lost).
     pub iroh_rx: Option<crate::nearby::stream::RxWatch>,
+    /// The datagrams its iroh connection had received when the silence watch last looked (`sessions.rs`).
+    pub iroh_rx_seen: Option<u64>,
     /// A probe under way: when we sent it and the datagrams received by then.
     pub liveness_probe: Option<(std::time::Instant, u64)>,
-    /// What picks its iroh connection's congestion controller, and whether its path was near when last said.
-    pub iroh_near: Option<crate::nearby::stream::NearSwitch>,
-    pub near_now: Option<bool>,
     /// A first session the peer left (it restarted: no answer to a probe, `repeated.rs`) while its group has other live
     /// links: the one that carries on asks again for what this side was receiving (`lanes.rs`).
     pub peer_left: bool,

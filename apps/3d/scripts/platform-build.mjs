@@ -36,7 +36,8 @@ function friendsArguments() {
     process.stderr.write(check.stderr);
     process.exit(1);
   }
-  const config = setup('--print-config').stdout.trim();
+  // One --config per line the setup prints (the plugin's patch, the core's iroh and noq-proto).
+  const config = setup('--print-config').stdout.trim().split('\n').flatMap((line) => ['--config', line]);
   const plugin = setup('--print-plugin').stdout.trim();
   if (!existsSync(friendsLock)) {
     console.error(`error: ${friendsLock} is missing: make it with ${plugin}/tools/host-build.sh lock src-tauri ${friendsLock}`);
@@ -59,13 +60,13 @@ function friendsArguments() {
     // Absolute: cargo runs from the Android or Xcode project, and takes a path it cannot find for a key.
     // SHENZHEN_FAST_TEST_BUILD=1: a test APK without fat LTO (phones-profile-test.toml); releases never set it.
     const profile = process.env.SHENZHEN_FAST_TEST_BUILD === '1' ? 'phones-profile-test.toml' : 'phones-profile.toml';
-    const cargo = ['--locked', '--config', config, '--config', resolve(`src-tauri/friends/${profile}`)];
+    const cargo = ['--locked', ...config, '--config', resolve(`src-tauri/friends/${profile}`)];
     return { tauri, cargo: [...cargo, '--config', resolve(plugin, '../core-rs/phone.toml')] };
   }
   // A Mac embeds the Objective-C helper in Contents/Helpers; Windows and Linux carry the Rust helper beside the app.
   const conf = process.platform === 'darwin' ? 'src-tauri/friends/mac.conf.json' : 'src-tauri/friends/tauri.conf.json';
   const tauri = ['--features', 'friends', '--config', conf];
-  return { tauri, cargo: ['--locked', '--config', config] };
+  return { tauri, cargo: ['--locked', ...config] };
 }
 if (platform === 'web') run('run', 'build');
 else if (friends) {
