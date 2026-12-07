@@ -115,6 +115,10 @@ with `szfriends-helper` in stages, and since stage 1a that helper runs on macOS 
 - `tools/nat-peer/`: test-only. The Rust core as one side of the NAT emulator's punching matrix (`szfnat-rust-peer`).
 - `../tauri/`: `tauri-plugin-szfriends` (its own workspace, so this one builds without Tauri): the Friends bridge for
   Tauri apps, in client mode on desktops and embedded mode on phones (ADR 0015 § 4).
+- `szfriends-android`: the Tauri plugin's phone service for a plain Android app (no Tauri), as
+  `libszfriends_android.so`: it compiles the plugin's own `phone/`, `link/`, `nearby.rs` and `streams.rs` and reaches
+  the same Kotlin classes over JNI (`../android/`, `../docs/android-embedding.md`); `tools/android-so.sh` builds it.
+  Empty on other hosts.
 - `fuzz/`: cargo-fuzz targets for every decoder a peer or a client feeds, its own workspace, seeded with the helper's
   frame corpus (`../service/thumbnails/fuzz/corpus/frame`, which `szfriends-wire`'s suite also replays).
 - `tools/embedded-size/`: not shipped. The helper's service behind its protocol server, as the Tauri plugin's embedded
