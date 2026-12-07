@@ -97,7 +97,8 @@ class FolderArgs {
 /** "Send to a friend" in the system's share sheet (AndroidManifest.xml): the files go to the app's own activity,
  * which may read them, and Friends opens on the list to choose who receives them. Any app can share here, so an
  * item this activity may not read is left out: passing it on would ask the system to grant a permission this app
- * does not have, which threw and closed the whole app. When nothing is left, the person is told in a toast. */
+ * does not have, which threw and closed the whole app. What was left out, or a share with no file in it (text, a
+ * link), is said in a toast. */
 class ShareActivity : Activity() {
   override fun onCreate(savedInstanceState: android.os.Bundle?) {
     super.onCreate(savedInstanceState)
@@ -121,11 +122,13 @@ class ShareActivity : Activity() {
         false
       }
     }
-    if (!sent && shared.isNotEmpty()) {
-      val text = if (shared.size == 1) "That file couldn’t be opened, so it wasn’t sent."
-      else "Those files couldn’t be opened, so they weren’t sent."
-      Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
+    // Text or a link shared here carries no file; anything left out is said, so a share never ends in nothing.
+    val text = when {
+      shared.isEmpty() -> "Only files can be sent to a friend."
+      !sent -> unopenedText(shared.size, shared.size)
+      else -> unopenedText(shared.size - uris.size, shared.size)
     }
+    text?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show() }
     finish()
   }
 
@@ -142,6 +145,15 @@ class ShareActivity : Activity() {
   } catch (e: RuntimeException) {
     false
   }
+}
+
+/** What the person is told when `missed` of the `total` files they shared could not be read; null when none. */
+internal fun unopenedText(missed: Int, total: Int): String? = when {
+  missed <= 0 -> null
+  missed == total && total == 1 -> "That file couldn’t be opened, so it wasn’t sent."
+  missed == total -> "Those files couldn’t be opened, so they weren’t sent."
+  missed == 1 -> "One file couldn’t be opened and was left out."
+  else -> "$missed files couldn’t be opened and were left out."
 }
 
 /** What ShareActivity hands the app's activity. */
@@ -286,11 +298,13 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
 
   /**
    * Each of `uris` copied into `folder/<n>/<name>` as it is read, in 64 KiB pieces (a large file never sits whole in
-   * memory), and answered as `{files: [{path}]}`; a file that cannot be read is left out.
+   * memory), and answered as `{files: [{path}]}`; a file that cannot be read is left out, and with `tell` the person
+   * is told so (a share's item the system let through but its app no longer serves: gone, offline, its app stopped).
    */
-  private fun copyInto(invoke: Invoke, folder: File, uris: List<Uri>) {
+  private fun copyInto(invoke: Invoke, folder: File, uris: List<Uri>, tell: Boolean = false) {
     Thread {
       val files = app.tauri.plugin.JSArray()
+      var missed = 0
       uris.forEachIndexed { index, uri ->
         val directory = File(folder, index.toString())
         val target = File(directory, plainName(displayName(uri)))
@@ -309,10 +323,17 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
             true
           } ?: false
           if (copied) files.put(JSObject().put("path", target.absolutePath))
-          else directory.deleteRecursively()
+          else {
+            directory.deleteRecursively()
+            missed++
+          }
         } catch (e: Exception) {
           directory.deleteRecursively()
+          missed++
         }
+      }
+      if (tell) unopenedText(missed, uris.size)?.let { text ->
+        activity.runOnUiThread { Toast.makeText(activity.applicationContext, text, Toast.LENGTH_LONG).show() }
       }
       invoke.resolve(JSObject().put("files", files))
     }.start()
@@ -349,7 +370,7 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     val folder = File(invoke.parseArgs(FolderArgs::class.java).folder)
     val uris = synchronized(shared) { ArrayList(shared).also { shared.clear() } }
     if (uris.isEmpty()) return invoke.resolve(JSObject())
-    copyInto(invoke, folder, uris)
+    copyInto(invoke, folder, uris, tell = true)
   }
 
   @Command
