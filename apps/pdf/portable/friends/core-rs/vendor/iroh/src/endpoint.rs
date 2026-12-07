@@ -460,10 +460,12 @@ impl Builder {
         let addr = addr.to_socket_addr().map_err(Into::into)?;
         match addr {
             SocketAddr::V4(addr) => {
-                if self
-                    .transports
-                    .iter()
-                    .any(|t| t.is_ipv4_default() && t.is_user_defined())
+                // szf: only a second default is refused; sockets for a subnet join the default (change 8).
+                if opts.is_default_route()
+                    && self
+                        .transports
+                        .iter()
+                        .any(|t| t.is_ipv4_default() && t.is_user_defined())
                 {
                     bail!(InvalidSocketAddr::DuplicateDefaultAddr);
                 }
@@ -481,10 +483,12 @@ impl Builder {
                 });
             }
             SocketAddr::V6(addr) => {
-                if self
-                    .transports
-                    .iter()
-                    .any(|t| t.is_ipv6_default() && t.is_user_defined())
+                // szf: only a second default is refused; sockets for a subnet join the default (change 8).
+                if opts.is_default_route()
+                    && self
+                        .transports
+                        .iter()
+                        .any(|t| t.is_ipv6_default() && t.is_user_defined())
                 {
                     bail!(InvalidSocketAddr::DuplicateDefaultAddr);
                 }

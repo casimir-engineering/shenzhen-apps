@@ -23,6 +23,7 @@ mod congestion;
 pub mod netsim;
 mod select;
 mod stream;
+mod subnets;
 
 use std::collections::HashMap;
 use std::io;
@@ -41,6 +42,7 @@ pub use around::{
 pub use around::{note_try as note_around_try, relay_around, relay_news, CAN_GO_AROUND};
 pub use config::{IDLE_TIMEOUT, KEEP_ALIVE};
 pub use stream::{QuicReader, QuicStream, QuicWriter, Via};
+pub use subnets::on_local_network;
 
 /// An iroh endpoint id: the device's iroh public key.
 pub type EndpointId = [u8; 32];
@@ -165,11 +167,20 @@ async fn bind(config: &Config, port: u16) -> io::Result<Endpoint> {
     // Every path of a connection carries its data at once (`select.rs`).
     builder = builder.path_selector(Arc::new(select::EveryPath));
     if config.loopback {
+        subnets::set_bound(&[]);
         builder = builder.bind_addr((Ipv4Addr::LOCALHOST, port)).map_err(other)?;
     } else {
+        // A Mac's other local networks each get a socket on the same port (`subnets.rs`), bound after these.
+        let subnets = subnets::local();
+        subnets::set_bound(&subnets);
+        let port = if port == 0 && !subnets.is_empty() { free_port(0, false) } else { port };
         builder = builder.bind_addr((Ipv4Addr::UNSPECIFIED, port)).map_err(other)?;
         let v6 = BindOpts::default().set_is_required(false);
         builder = builder.bind_addr_with_opts((Ipv6Addr::UNSPECIFIED, port), v6).map_err(other)?;
+        for (ip, prefix) in subnets {
+            let opts = BindOpts::default().set_prefix_len(prefix).set_is_default_route(false).set_is_required(false);
+            builder = builder.bind_addr_with_opts((ip, port), opts).map_err(other)?;
+        }
     }
     builder.bind().await.map_err(other)
 }

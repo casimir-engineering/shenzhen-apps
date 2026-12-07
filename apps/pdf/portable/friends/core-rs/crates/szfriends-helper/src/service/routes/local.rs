@@ -179,7 +179,10 @@ impl State {
             }
             let address = (path.0)();
             let off_lan = address.filter(|a| {
-                !on_lan.contains(id) && !crate::nearby::quic::on_direct_link(*a) && off_our_lan(platform, a.ip())
+                !on_lan.contains(id)
+                    && !crate::nearby::quic::on_direct_link(*a)
+                    && !szfriends_iroh::on_local_network(a.ip())
+                    && off_our_lan(platform, a.ip())
             });
             if let Some(to) = off_lan.filter(|_| session.channel.initiator_route() == RouteMethod::Lan) {
                 session.channel.leave_lan_for_internet();

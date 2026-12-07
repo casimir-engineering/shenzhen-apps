@@ -29,5 +29,9 @@ noq-proto = { version = "=1.6.0", default-features = false }
 # The relay connection's socket bound to the physical interface around a VPN (`IP_BOUND_IF`).
 socket2 = { version = "0.6", features = ["all"] }
 
+# A Mac's other local networks, each with a socket of its own (`src/subnets.rs`).
+[target.'cfg(target_os = "macos")'.dependencies]
+if-addrs = "0.15"
+
 [lints]
 workspace = true

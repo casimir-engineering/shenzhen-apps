@@ -63,18 +63,22 @@ fn udp_sockets(ports: &[u16]) -> Vec<(i32, bool)> {
         if named != 0 {
             continue;
         }
-        let (port, ipv6) = match libc::c_int::from(address.ss_family) {
-            // SAFETY: the family says which layout the kernel wrote; sockaddr_storage is large and aligned enough.
+        // A socket on one interface's own address (a Mac's other local network, szfriends-iroh's `subnets.rs`) stays
+        // as it is: only the unspecified ones go around.
+        let (port, ipv6, unspecified) = match libc::c_int::from(address.ss_family) {
             libc::AF_INET => {
-                (u16::from_be(unsafe { *(&address as *const _ as *const libc::sockaddr_in) }.sin_port), false)
+                // SAFETY: the family says which layout the kernel wrote; sockaddr_storage is large and aligned enough.
+                let v4 = unsafe { *(&address as *const _ as *const libc::sockaddr_in) };
+                (u16::from_be(v4.sin_port), false, v4.sin_addr.s_addr == 0)
             }
-            // SAFETY: as above.
             libc::AF_INET6 => {
-                (u16::from_be(unsafe { *(&address as *const _ as *const libc::sockaddr_in6) }.sin6_port), true)
+                // SAFETY: as above.
+                let v6 = unsafe { *(&address as *const _ as *const libc::sockaddr_in6) };
+                (u16::from_be(v6.sin6_port), true, v6.sin6_addr.s6_addr == [0; 16])
             }
             _ => continue,
         };
-        if ports.contains(&port) {
+        if ports.contains(&port) && unspecified {
             found.push((fd, ipv6));
         }
     }

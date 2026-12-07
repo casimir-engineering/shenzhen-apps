@@ -189,6 +189,10 @@ version = "1.0.1"
 [dependencies.netwatch]
 version = "0.20.3"
 
+# szf: SO_REUSEADDR on an interface's own socket (`src/szf.rs`, change 8).
+[dependencies.socket2]
+version = "0.6"
+
 [dependencies.noq]
 version = "1.6.0"
 features = ["rustls"]

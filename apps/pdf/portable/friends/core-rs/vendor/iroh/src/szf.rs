@@ -35,6 +35,12 @@
 //! 7. **A blockable relay for test builds** ([`IpShaper::relay_datagram`], `socket/transports/relay.rs`): the shaper
 //!    sees every relay datagram, counts it, and may drop it, so a check can leave Bluetooth alone. Nothing is
 //!    installed in a release.
+//! 8. **A socket per local network beside the default** (`endpoint.rs`, `socket/transports/ip.rs`): the builder takes
+//!    sockets for a subnet beside the default one (it refused any second socket of a family), and on Apple platforms
+//!    every IP socket but loopback is bound with `SO_REUSEADDR`, so a socket on one interface's own address shares the
+//!    default socket's port, whichever is bound first (a network change binds them again). A Mac going around its VPN
+//!    binds its default sockets to the physical interface, which cut it off from its other local networks
+//!    (szfriends-iroh's `subnets.rs`).
 
 use std::{
     net::{IpAddr, SocketAddr},
