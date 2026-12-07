@@ -1,0 +1,18 @@
+# tools/szfriends-send's client: offers a file through the person's running Friends helper, as a client app does.
+# Its own workspace, so it never changes core-rs's lock; tools/szfriends-send starts its Cargo.lock (not committed)
+# from core-rs's, so both build the same versions. The helper crate without its networking features is enough for
+# the client side (connect with the platform's checks, hello).
+[package]
+name = "szfriends-send-client"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde_json = "1"
+
+[dependencies.szfriends-helper]
+path = "../../apps/pdf/portable/friends/core-rs/crates/szfriends-helper"
+default-features = false
+
+[workspace]
