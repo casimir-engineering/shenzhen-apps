@@ -165,6 +165,10 @@ impl Store {
     /// Publishes now, or at the batch's end when one is open (then `Ok` of an empty path: the caller waits for
     /// [`Store::end_batch`] to acknowledge it).
     pub(super) fn publish_or_defer(&mut self, record: &TransferRecord, partial: &Path) -> Result<PathBuf> {
+        // A copy into a folder of its own publishes now: the batch publishes into one folder (ADR 0029).
+        if self.publish_folders.contains_key(&record.transfer_id) {
+            return self.publish_now(record, partial);
+        }
         match self.batch.as_mut() {
             Some(batch) => {
                 batch.pending.push((record.clone(), partial.to_path_buf()));

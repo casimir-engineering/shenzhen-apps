@@ -34,6 +34,27 @@ impl Store {
         })
     }
 
+    /// Publishes `transfer_id`, once checked, into `folder` (made when missing) rather than the received folder: a copy
+    /// from a friend's shared folder (ADR 0029). Never replaces anything there, as everywhere.
+    pub fn set_publish_folder(&mut self, transfer_id: &str, folder: PathBuf) {
+        self.publish_folders.insert(transfer_id.to_owned(), folder);
+    }
+
+    /// Where `transfer_id` publishes: its own folder (`set_publish_folder`), else the received folder's places.
+    pub(crate) fn places_for(&self, transfer_id: &str) -> Places {
+        match self.publish_folders.get(transfer_id) {
+            Some(folder) => {
+                let _ = fs::create_dir_all(folder);
+                Places {
+                    chosen: Some(folder.clone()),
+                    defaults: ReceivedDefaults::default(),
+                    own: self.state_dir().join("received"),
+                }
+            }
+            None => self.places(),
+        }
+    }
+
     pub(crate) fn places(&self) -> Places {
         Places {
             chosen: self.chosen_received_folder(),

@@ -243,7 +243,7 @@ impl Store {
     }
 
     fn publish(&mut self, record: &TransferRecord, partial: &Path) -> Result<PathBuf> {
-        let places = self.places();
+        let places = self.places_for(&record.transfer_id);
         let id = record.transfer_id.clone();
         let (location, _) = places.publish(partial, &record.file_name, &mut |claimed| {
             let claimed = claimed.map(str::to_owned);

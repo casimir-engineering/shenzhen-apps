@@ -164,6 +164,9 @@ pub struct Store {
     received_defaults: destination::ReceivedDefaults,
     /// An open batch (`batch.rs`): writes are savepoints in its one transaction.
     pub(crate) batch: Option<batch::Batch>,
+    /// Transfers published into a folder of their own instead of the received folder: copies from a friend's shared
+    /// folder (ADR 0029), by transfer id. Kept by the helper, given again at every start.
+    pub(crate) publish_folders: std::collections::HashMap<String, PathBuf>,
 }
 
 impl fmt::Debug for Store {
@@ -226,6 +229,7 @@ impl Store {
             search_uses_index,
             receiving: Default::default(),
             batch: None,
+            publish_folders: std::collections::HashMap::new(),
             received_defaults,
         };
         store.recover_transfers()?;
