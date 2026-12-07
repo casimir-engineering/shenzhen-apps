@@ -8,7 +8,7 @@ use super::{person, required, Intent, IntentError, IntentState, Result};
 
 /// Folders one friend may be given at once, and items in one list folder ("Unified Download").
 pub const SHARED_FOLDERS_MAX: usize = 64;
-pub const LIST_ITEMS_MAX: usize = 20_000;
+pub const LIST_ITEMS_MAX: usize = 100_000;
 /// A path as the app gives it, and a path inside a shared folder as a friend asks for it.
 const PATH_MAX: usize = 4096;
 const NAME_MAX: usize = 200;
@@ -77,7 +77,11 @@ pub(super) fn parse_shares(kind: &str, frame: &Value, state: &dyn IntentState) -
                 None | Some(Value::Null) => None,
                 Some(_) => Some(folder_id(frame)?),
             };
-            Intent::BrowseShared { conversation_id, folder_id, path: inside_path(frame)? }
+            let from = match frame.get("from") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(value.as_u64().ok_or_else(|| IntentError::field("invalid_field", "from"))?),
+            };
+            Intent::BrowseShared { conversation_id, folder_id, path: inside_path(frame)?, from }
         }
         "stat_shared" => {
             let (conversation_id, _) = person(frame, state)?;

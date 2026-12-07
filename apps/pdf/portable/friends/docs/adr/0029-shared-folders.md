@@ -49,8 +49,11 @@ carry `q`, a random 16-hex id; answers carry `re`, the request's `q`.
 `not_found`) any component that is empty, `.`, `..`, or holds `\` or NUL, resolves the result to its real path and
 serves it only when that still lies inside the granted folder's real path, so a symbolic link can never lead outside.
 Listings and folder copies leave symbolic links and anything but regular files and folders out. A list folder's top
-level is its items by name (a repeated name gets " (2)", in the list's order); below that, paths resolve inside the
-item. A listing page holds what fits in one frame; `from` asks for the next (at most 20,000 entries in all).
+level is its items by name (a repeated name gets " (2)"), listed in the list's order; below that, paths resolve
+inside the item. A listing page holds what fits in one frame; `from` asks for the next. The owner reads a listing when
+asked from 0 and serves the next pages from it for a minute. The client asks for everything (the friend's helper
+gathers pages, at most 20,000 entries) or, with `browse_shared`'s `from`, one page at a time with no limit, so a long
+folder shows its first page in one round trip.
 
 **Bytes go as ordinary files.** `fetch` makes the owner offer each file to the friend through the outbox
 (`offer_file`, as `send_files` does): the same OFFER, fast transfers, lanes, resume and route planner as any file,

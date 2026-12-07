@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -25,6 +26,8 @@ const ANSWER_WAIT: Duration = Duration::from_secs(15);
 const PAGE_BUDGET: usize = 56_000;
 /// Staging a copy's files takes at most this long per pass of the loop.
 const STAGE_BUDGET: Duration = Duration::from_millis(100);
+/// A listing is read once and its next pages served from it for this long (a page is asked from 0 to read it again).
+const LISTING_KEPT: Duration = Duration::from_secs(60);
 /// Copies asked for are remembered this long for their offers.
 const FETCH_KEPT_SECONDS: f64 = 7.0 * 24.0 * 3600.0;
 /// The owner's copies offered (transfer → copy), and the friend's copies asked and where their files go.
@@ -41,6 +44,8 @@ struct Asked {
     sent: bool,
     at: Instant,
     entries: Vec<Value>,
+    /// A listing the app asked for page by page: each page is answered as it comes.
+    paged: bool,
 }
 
 /// One file of a copy still to stage, as the owner.
@@ -62,6 +67,8 @@ pub struct SharesArea {
     asked: HashMap<String, Asked>,
     fetches: BTreeMap<String, (String, Option<PathBuf>, f64)>,
     copies: BTreeMap<String, PathBuf>,
+    /// As the owner: listings being paged through, by (conversation, folder id, path), and when each was read.
+    listings: HashMap<(String, String, String), (Instant, Arc<Vec<Value>>)>,
 }
 
 impl std::fmt::Debug for SharesArea {
@@ -187,8 +194,22 @@ impl State {
         let Some(target) = shares_fs::resolve(&grant, path, &state_dir) else { return error("not_found") };
         match op {
             "list" => {
-                let Some(entries) = shares_fs::list(&grant, &target, &shares_fs::home(&state_dir)) else { return error("not_found") };
                 let from = body["from"].as_u64().unwrap_or(0) as usize;
+                let key = (conversation.to_owned(), root.to_owned(), path.to_owned());
+                let listings = &mut self.shares.listings;
+                listings.retain(|_, (at, _)| at.elapsed() < LISTING_KEPT);
+                let kept = listings.get(&key).filter(|_| from > 0).map(|(_, entries)| entries.clone());
+                let entries = match kept {
+                    Some(entries) => entries,
+                    None => {
+                        let Some(entries) = shares_fs::list(&grant, &target, &shares_fs::home(&state_dir)) else {
+                            return error("not_found");
+                        };
+                        let entries = Arc::new(entries);
+                        self.shares.listings.insert(key, (Instant::now(), entries.clone()));
+                        entries
+                    }
+                };
                 let (mut page, mut used) = (Vec::new(), 0);
                 for entry in entries.iter().skip(from) {
                     used += entry.to_string().len() + 1;
@@ -332,6 +353,10 @@ impl State {
                     entry["path"] = json!(if base.is_empty() { name.to_owned() } else { format!("{base}/{name}") });
                     asked.entries.push(entry);
                 }
+                if asked.paged {
+                    let next = body["next"].as_u64().map_or(Value::Null, |n| json!(n));
+                    return asked.reply.ok(json!({"entries": std::mem::take(&mut asked.entries), "next": next}));
+                }
                 if let Some(next) = body["next"].as_u64().filter(|_| asked.entries.len() < shares_fs::LIST_MAX) {
                     // The next page, under the same request.
                     asked.message["from"] = json!(next);
@@ -369,12 +394,13 @@ impl State {
 
     /// The app's browse, stat and copy: sent to the friend's device, answered when it answers.
     pub(crate) fn shares_ask(&mut self, intent: Intent, audience: Audience, reply: Reply) {
+        let paged = matches!(intent, Intent::BrowseShared { folder_id: Some(_), from: Some(_), .. });
         let (conversation, message, destination) = match intent {
             Intent::BrowseShared { conversation_id, folder_id: None, .. } => {
                 (conversation_id, json!({"op": "roots"}), None)
             }
-            Intent::BrowseShared { conversation_id, folder_id: Some(root), path } => {
-                (conversation_id, json!({"op": "list", "root": root, "path": path, "from": 0}), None)
+            Intent::BrowseShared { conversation_id, folder_id: Some(root), path, from } => {
+                (conversation_id, json!({"op": "list", "root": root, "path": path, "from": from.unwrap_or(0)}), None)
             }
             Intent::StatShared { conversation_id, folder_id, path } => {
                 (conversation_id, json!({"op": "stat", "root": folder_id, "path": path}), None)
@@ -405,7 +431,7 @@ impl State {
         }
         let name = person.name.clone().unwrap_or_default();
         let at = Instant::now();
-        let asked = Asked { conversation, message, reply, audience, name, sent: false, at, entries: Vec::new() };
+        let asked = Asked { conversation, message, reply, audience, name, sent: false, at, entries: Vec::new(), paged };
         self.shares.asked.insert(q, asked);
         // Sent at once when a session is up; else the friend is dialed for it (has_deliverable).
         self.shares_tick();

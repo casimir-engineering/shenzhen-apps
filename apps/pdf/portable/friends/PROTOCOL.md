@@ -336,7 +336,7 @@ composer on the reply already shows the sent message. Field types are in § Sche
 | `skip_boost` | `transfer_id` | Not now on that question: it goes, and is never asked again for that transfer. `stale` once the question is gone |
 | `set_shared_folders` | `conversation_id`, `folders` | The folders this friend may browse and copy from, replacing what they had (§ Shared folders; helper capability `folders.share`) |
 | `list_shared_folders` | — | Every friend's shared folders, for Settings |
-| `browse_shared` | `conversation_id`, `folder_id?`, `path?` | A friend's shared folders (no `folder_id`), or what one holds at `path` |
+| `browse_shared` | `conversation_id`, `folder_id?`, `path?`, `from?` | A friend's shared folders (no `folder_id`), or what one holds at `path`; with `from`, one page of it |
 | `stat_shared` | `conversation_id`, `folder_id`, `path?` | One file or folder of a friend's shared folder |
 | `copy_shared` | `conversation_id`, `folder_id`, `path?`, `destination?` | Copy a file or folder of a friend's shared folder to this device |
 | `set_focus` | `conversation_id` | The conversation this client's focused window shows, or `null`; no notification for it (§ Notifications) |
@@ -1420,7 +1420,7 @@ asked (`friend_unsupported`).
 `{"path": …}`, a folder of this device (an absolute path; `file_missing` when it is not a folder, `not_allowed`
 inside the Friends state directory), or `{"name": …, "items": […]}`, a folder the app makes up from files and
 folders anywhere on the device (absolute paths; SZ Files' "Unified Download"), which the app sends again whenever its
-items change. At most 64 folders per friend, 20,000 items per list. An empty `folders` stops sharing with that
+items change. At most 64 folders per friend, 100,000 items per list. An empty `folders` stops sharing with that
 friend. The result lists the folders with their `folder_id`, which stays the same while a folder stays shared. What
 is no longer shared stops at once: the friend's next request about it is `not_found`, and copies of it still queued
 or moving are cancelled. Shared folders belong to this device: they never sync to the person's other devices.
@@ -1428,7 +1428,11 @@ or moving are cancelled. Shared folders belong to this device: they never sync t
 
 **Browsing.** `browse_shared` without `folder_id` answers the friend's shared folders (`folders`, possibly empty);
 with one, `entries`: what that folder holds at `path` (`""` or absent for the folder itself, else `/`-separated
-names from it, as `entries[].path` gives them), sorted by name, at most 20,000. `stat_shared` answers one `entry`.
+names from it, as `entries[].path` gives them): a folder's by name, a list's top level in the list's order (the
+app's: Unified Download is newest first), at most 20,000. With `from` (0 for the first page) it answers one page
+instead, as soon as the friend's device sends it: `entries` from that position and `next`, the `from` of the next
+page, or `null` after the last; a listing asked page by page has no limit. The friend's device reads the listing when
+asked for page 0 and serves the next pages from what it read for a minute. `stat_shared` answers one `entry`.
 Each request goes to the friend's device and is answered when it answers: within 15 seconds, or `friend_offline`
 (retryable) when no session with them came up or they did not answer. A path the friend's device does not serve is
 `not_found`: anything outside the shared folder (`..`, a symbolic link leading out), and anything no longer shared.

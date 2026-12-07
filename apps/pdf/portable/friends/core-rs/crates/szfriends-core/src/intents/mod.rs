@@ -277,11 +277,13 @@ pub enum Intent {
         folders: Vec<SharedFolder>,
     },
     ListSharedFolders,
-    /// A friend's shared folders (`folder_id` None), or what one holds at `path`.
+    /// A friend's shared folders (`folder_id` None), or what one holds at `path`: everything, or with `from` one
+    /// page starting at that entry.
     BrowseShared {
         conversation_id: String,
         folder_id: Option<String>,
         path: String,
+        from: Option<u64>,
     },
     StatShared {
         conversation_id: String,

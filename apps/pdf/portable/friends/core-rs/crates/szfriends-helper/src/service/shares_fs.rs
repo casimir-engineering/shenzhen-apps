@@ -3,7 +3,7 @@
 //! served only while that real path is still inside the folder granted, so neither `..` nor a symbolic link leads
 //! out. Nothing inside the Friends home is ever served. Listings and copies leave symbolic links out.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 
 /// The grants file in the state directory: this device's own paths, never synced.
 pub const GRANTS_FILE: &str = "shared-folders.json";
-/// Entries one listing holds at most, over all its pages, and files one copy offers at most.
+/// Entries one listing asked for whole holds at most, over all its pages (a listing asked page by page has no
+/// limit), and files one copy offers at most.
 pub const LIST_MAX: usize = 20_000;
 pub const COPY_FILES_MAX: usize = 10_000;
 /// How deep a copied folder is walked.
@@ -189,7 +190,7 @@ fn inside(base: &Path, parts: &[&str], home: &Path) -> Option<PathBuf> {
 
 /// A list's items by the names a friend sees: each item's own name, " (2)" and on for a name already taken.
 pub fn list_names(items: &[PathBuf]) -> Vec<(String, PathBuf)> {
-    let mut taken: Vec<String> = Vec::new();
+    let mut taken: HashSet<String> = HashSet::new();
     let mut named = Vec::new();
     for item in items {
         let Some(base) = item.file_name().and_then(|n| n.to_str()) else { continue };
@@ -203,7 +204,7 @@ pub fn list_names(items: &[PathBuf]) -> Vec<(String, PathBuf)> {
             name = format!("{stem} ({n}){ext}");
             n += 1;
         }
-        taken.push(name.clone());
+        taken.insert(name.clone());
         named.push((name, item.clone()));
     }
     named
@@ -245,7 +246,8 @@ pub fn entry(name: &str, path: &Path) -> Option<Value> {
     }
 }
 
-/// What `target` holds, by name, at most [`LIST_MAX`]; never the Friends home `home`.
+/// What `target` holds: a folder's entries by name, a list's items in the list's order (the app's: Unified Download
+/// is newest first); never the Friends home `home`.
 pub fn list(grant: &Grant, target: &Target, home: &Path) -> Option<Vec<Value>> {
     let mut entries: Vec<(String, Value)> = Vec::new();
     match target {
@@ -258,6 +260,7 @@ pub fn list(grant: &Grant, target: &Target, home: &Path) -> Option<Vec<Value>> {
                     entries.push((name, value));
                 }
             }
+            return Some(entries.into_iter().map(|(_, v)| v).collect());
         }
         Target::Real { path, .. } => {
             for found in fs::read_dir(path).ok()?.flatten() {
@@ -267,9 +270,6 @@ pub fn list(grant: &Grant, target: &Target, home: &Path) -> Option<Vec<Value>> {
                 }
                 if let Some(value) = entry(&name, &found.path()) {
                     entries.push((name, value));
-                }
-                if entries.len() >= LIST_MAX {
-                    break;
                 }
             }
         }
