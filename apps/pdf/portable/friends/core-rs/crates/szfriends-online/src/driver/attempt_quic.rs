@@ -195,6 +195,10 @@ impl Attempt {
             joined: false,
         });
         let flags = if ctx.context.quic.phone { quic_flags::PHONE } else { 0 };
+        if self.role == Role::Offerer && !ctx.context.quic.phone {
+            // We serve if the friend is a phone, which dials as soon as it answers: its connection may come first.
+            szfriends_iroh::expect(connection_id, Duration::from_secs_f64(START_WITHIN));
+        }
         self.send_items(vec![Item::iroh(&id, &endpoints, relay.as_deref(), flags)]);
         log_line(&format!(
             "online: attempt {} offers an iroh connection, {} address(es){}",
@@ -245,6 +249,7 @@ impl Attempt {
 
     fn quic_remove(&mut self) {
         let Some(connection) = self.quic.connection.take() else { return };
+        szfriends_iroh::expected(connection.id);
         if let Some(remote) = &connection.remote {
             szfriends_iroh::release(&remote.id);
         }
@@ -386,6 +391,7 @@ impl Attempt {
                 szfriends_iroh::punch(&remote, PUNCH_WITHIN);
             }
         }
+        szfriends_iroh::expected(id);
         log_line(&format!(
             "online: attempt {} iroh connection {}s, {} address(es){}",
             self.id,
