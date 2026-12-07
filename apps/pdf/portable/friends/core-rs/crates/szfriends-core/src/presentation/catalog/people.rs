@@ -39,6 +39,14 @@ pub(super) const PEOPLE_AND_SETTINGS: &[(&str, &str)] = &[
     ("details.history.action", "Delete chat history…"),
     ("details.history.note", "Clears this chat on this computer."),
     ("details.history.note.friend", "Clears this chat on this computer. {first} stays your friend."),
+    // A phone or tablet (`files.share`) says "this device" (presentation/join_offer.rs device_key).
+    ("details.history.note.phone", "Clears this chat on this device."),
+    ("details.history.note.friend.phone", "Clears this chat on this device. {first} stays your friend."),
+    (
+        "details.history.confirm.goes.phone",
+        "Your messages and file history with {first} are deleted from this device, and anything still waiting to go \
+         to {first} won’t be sent.",
+    ),
     ("details.history.confirm.title", "Delete your chat history with {first}?"),
     // The question is these sentences in order: what goes, where the person stays, the files received, and, for
     // a host whose AI chat may read Friends chats (assistant.chats), the answers there that quoted this chat.

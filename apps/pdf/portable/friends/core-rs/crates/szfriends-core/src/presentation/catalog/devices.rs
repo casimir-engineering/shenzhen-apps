@@ -192,6 +192,13 @@ pub(super) const DEVICES: &[(&str, &str)] = &[
     // Delete history on a profile with several computers: where it is deleted, and when the others follow.
     ("details.history.note.devices", "Clears this chat on all your computers."),
     ("details.history.note.friend.devices", "Clears this chat on all your computers. {first} stays your friend."),
+    ("details.history.note.devices.phone", "Clears this chat on all your devices."),
+    ("details.history.note.friend.devices.phone", "Clears this chat on all your devices. {first} stays your friend."),
+    (
+        "details.history.confirm.goes.devices.phone",
+        "Your messages and file history with {first} are deleted from this device, and from your other devices as \
+         soon as they connect. Anything still waiting to go to {first} won’t be sent.",
+    ),
     (
         "details.history.confirm.goes.devices",
         "Your messages and file history with {first} are deleted from this computer, and from your other computers as \

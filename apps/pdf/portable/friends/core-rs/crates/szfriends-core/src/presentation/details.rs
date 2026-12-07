@@ -52,7 +52,8 @@ impl SnapshotBuilder {
         };
         // On several computers the chat goes from every one of them, and the words say so.
         let every = if self.deletes_on_every_computer() { ".devices" } else { "" };
-        let goes = format!("details.history.confirm.goes{every}");
+        // A phone or tablet says "this device" where a computer says "this computer".
+        let goes = self.device_key(&format!("details.history.confirm.goes{every}"));
         let mut body =
             vec![s.text_with(&goes, who), s.text_with(stays, who), s.text_with("details.history.confirm.files", who)];
         if self.audience().has("assistant.chats") {
@@ -68,7 +69,7 @@ impl SnapshotBuilder {
         confirm["body"] = json!(body.join(" "));
         let mut action = self.action("delete_history", s.text("details.history.action"), "destructive");
         let note = if friend { "details.history.note.friend" } else { "details.history.note" };
-        action.insert("note".into(), json!(s.text_with(&format!("{note}{every}"), who)));
+        action.insert("note".into(), json!(s.text_with(&self.device_key(&format!("{note}{every}")), who)));
         action.insert("confirm".into(), confirm);
         Value::Object(action)
     }
