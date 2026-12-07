@@ -2,10 +2,12 @@
 //! classes, here through the facade's bridge object (`friends/android/embed/…/Bridge.kt`).
 //!
 //! - A command calls `Bridge.call(command, payload)`, which runs the `@Command` method on the app's main thread, as
-//!   Tauri does, and returns once the method resolves or rejects (perhaps later, from another thread). So a command is
-//!   never sent from the main thread: the facade starts and steers the core from threads of its own.
+//!   Tauri does, and returns once the method resolves or rejects (perhaps later, from another thread). A command
+//!   that answers later needs the main thread free, so the core's calls come from threads of its own: the JNI entry
+//!   points that the main thread may call (`embed.rs`) never wait on a command.
 //! - A channel is a callback registered here under an id; its payload value is `"__CHANNEL__:<id>"`, the form Tauri
-//!   gives a channel, which the Kotlin stand-in turns back into a `Channel` whose `send` calls `SZFriendsNative.channel`.
+//!   gives a channel, which the Kotlin stand-in turns back into a `Channel` whose `send` calls
+//!   `SZFriendsNative.channel`.
 //!
 //! Rust's threads attach to the VM once and stay attached; each call runs in a local frame of its own, so no local
 //! reference outlives it. The bridge is a global reference taken in `start`: a class looked up from a thread Rust

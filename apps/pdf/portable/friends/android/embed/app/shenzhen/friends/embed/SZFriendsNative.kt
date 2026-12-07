@@ -1,5 +1,5 @@
-// The JNI surface of libszfriends_android.so (core-rs/crates/szfriends-android/src/lib.rs), which SZFriends alone calls.
-// None of these waits on the Kotlin half, so any thread may call them, the main thread included.
+// The JNI surface of libszfriends_android.so (core-rs/crates/szfriends-android/src/lib.rs), which SZFriends alone
+// calls. None of these waits on the Kotlin half, so any thread may call them, the main thread included.
 
 package app.shenzhen.friends.embed
 

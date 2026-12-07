@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: MIT
 //
 // The annotations of Tauri's Android API (tauri 2.12.5, mobile/android) that Friends' Kotlin half uses, so it compiles
-// unchanged in an app without Tauri (friends/docs/android-embedding.md). Kept at run time: the embedding finds commands,
-// activity callbacks and argument classes by them, as Tauri does.
+// unchanged in an app without Tauri (friends/docs/android-embedding.md). Kept at run time: the embedding finds
+// commands, activity callbacks and argument classes by them, as Tauri does.
 
 package app.tauri.annotation
 

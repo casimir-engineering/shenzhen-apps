@@ -97,6 +97,18 @@ object SZFriends {
         if (loaded) SZFriendsNative.foreground(inFront)
     }
 
+    /**
+     * Runs one of Friends' own platform commands for the app's UI, as the Tauri plugin runs them for its page:
+     * `share` {path} (Save… or Share… for a received file), `pickFiles` {folder} (Attach: the system's picker, the
+     * files copied into `folder`), `sharedFiles` {folder} (what other apps sent with "Send to a friend"), `openUrl`
+     * {url} (a web link, or `szfriends-settings:app|notifications|bluetooth|wifi`). `done` gets the resolved JSON or
+     * the rejection's message, on whichever thread the command answers. Call start first.
+     */
+    fun command(name: String, args: JSONObject, done: (resolved: String?, rejected: String?) -> Unit) {
+        val bridge = bridge ?: return done(null, "Friends has not started")
+        bridge.run(name, args.toString(), done)
+    }
+
     /** Closes the app's connection. The core itself lives as long as the process; start connects again. */
     fun stop() {
         if (loaded) SZFriendsNative.stop()

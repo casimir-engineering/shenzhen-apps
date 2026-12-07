@@ -12,6 +12,7 @@ import app.tauri.plugin.Plugin
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 internal class Bridge(private val plugin: Plugin, private val listener: () -> SZFriends.Listener?) {
@@ -28,13 +29,24 @@ internal class Bridge(private val plugin: Plugin, private val listener: () -> SZ
      * resolves ("r" and its JSON) or rejects ("e" and the message). A command may answer later, from another thread.
      */
     fun call(command: String, payload: String): String {
-        val method = commands[command] ?: return "eNo command named $command"
         val answer = AtomicReference<String>()
         val done = CountDownLatch(1)
-        val invoke = Invoke(command, payload, ::channel) { resolved, rejected ->
-            if (answer.compareAndSet(null, if (rejected == null) "r$resolved" else "e$rejected")) done.countDown()
+        run(command, payload) { resolved, rejected ->
+            answer.set(if (rejected == null) "r$resolved" else "e$rejected")
+            done.countDown()
         }
-        val run = Runnable {
+        done.await()
+        return answer.get()
+    }
+
+    /** Runs `command` on the main thread; `done` gets its first answer, on whichever thread the command gives it. */
+    fun run(command: String, payload: String, done: (resolved: String?, rejected: String?) -> Unit) {
+        val method = commands[command] ?: return done(null, "No command named $command")
+        val answered = AtomicBoolean()
+        val invoke = Invoke(command, payload, ::channel) { resolved, rejected ->
+            if (answered.compareAndSet(false, true)) done(resolved, rejected)
+        }
+        val body = Runnable {
             try {
                 method.invoke(plugin, invoke)
             } catch (e: InvocationTargetException) {
@@ -43,9 +55,7 @@ internal class Bridge(private val plugin: Plugin, private val listener: () -> SZ
                 invoke.reject(e.message ?: e.toString())
             }
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) run.run() else main.post(run)
-        done.await()
-        return answer.get()
+        if (Looper.myLooper() == Looper.getMainLooper()) body.run() else main.post(body)
     }
 
     /** A connection to the core is open: the app says hello on it. */
