@@ -30,7 +30,9 @@ def sha256(path):
 
 def local_manifest(tree, cache_path):
     """{relative path: sha256} of every file under `tree` (symbolic links as files of their target's path), with the
-    digests of files whose size and time have not changed taken from the last run's cache."""
+    digests of files whose size and times have not changed taken from the last run's cache. The change time counts
+    too: cargo vendor gives every file the same modification time, so a crate vendored at another version (url 2.5.8,
+    then 2.5.9) often has files of the same size and time that differ."""
     try:
         with open(cache_path) as f:
             cache = json.load(f)
@@ -46,7 +48,7 @@ def local_manifest(tree, cache_path):
                 out[rel] = "link:" + os.readlink(full)
                 continue
             st = os.stat(full)
-            key = f"{st.st_size}:{st.st_mtime_ns}:{st.st_mode & 0o111}"
+            key = f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_mode & 0o111}"
             known = cache.get(rel)
             digest = known[1] if known and known[0] == key else sha256(full)
             fresh[rel] = [key, digest]
