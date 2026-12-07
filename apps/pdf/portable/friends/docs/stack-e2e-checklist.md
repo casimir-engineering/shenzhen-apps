@@ -93,7 +93,7 @@ received bytes per 0.25 s sample.
 | Row | Result | Rate and notes | Log, Mac side | Log, tablet |
 | --- | --- | --- | --- | --- |
 | 11 LAN over iroh | pass (tablet) | Tablet to Mac 60 MB in 2.9 s, 20.0 MB/s, longest pause 0.27 s. Every path at once: 53.5 MB on the LAN, 10.6 MB on the Internet, 0.3 MB on the relay | `transfer 6332fd6d from friend c5b0efb5 via LAN #0: all bytes here, being checked and saved after 2.9 s, … 20.0 MB/s` | `session up #158 (Incoming, LAN over iroh, they dialed) friend 0b1701d2: Friends protocol 3, AES session` |
-| 12 Cellular, then Wi-Fi dropped | not run | Needs the emulator (the tablet has no cellular) | | |
+| 12 Cellular, then Wi-Fi dropped | not run: the emulator was in use by another session all night | Needs the emulator (the tablet has no cellular). Other sessions' emulators ran from 00:00 to past 04:00 with no free gap. Ready for the next run: AVD shenzhen_3d_test now boots android-35/google_apis (its old system image was removed), so the first boot needs `-wipe-data` and a fresh pairing | | |
 | 13 Phone's VPN | not runnable on the emulator | | | |
 | 14 HOME once | pass (tablet) | Tablet to Mac 150 MB. HOME pressed 3 s in (the launcher came to the front), the app opened again 9 s later. The transfer kept going in the background and finished on the same session: 9.5 s, 15.1 MB/s, longest pause 0.31 s | `transfer 37499bd4 from friend c5b0efb5 via Internet #0: all bytes here, being checked and saved after 9.2 s, … 15.5 MB/s` | `transfer 37499bd4 to friend 9f85c49f via Internet #41: finished after 9.5 s, 150000000 of 150000000 bytes this run, average 15.1 MB/s` |
 
