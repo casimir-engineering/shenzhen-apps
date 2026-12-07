@@ -1,6 +1,6 @@
 //! UDP sockets of this process bound to one interface after the fact (ADR 0027 rule 6, around a VPN): iroh opens its
 //! own sockets and offers no hook on them, so the helper finds them by their port among the process's descriptors and
-//! sets `IP_BOUND_IF` / `IPV6_BOUND_IF` (read by the kernel at every send of an unconnected socket). Apple platforms
+//! sets `IP_BOUND_IF` / `IPV6_BOUND_IF` (read by the kernel at every send of an unconnected socket). macOS
 //! only; elsewhere nothing is bound.
 //!
 //! Android: [`bind_udp_to_network`] puts the UDP sockets on `ports` on one network of the phone (mobile data beside
@@ -8,7 +8,7 @@
 
 /// Binds this process's UDP sockets on `ports` to interface `index` (`None` or 0: unbinds them, the system's routes
 /// again). How many it set.
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "macos")]
 pub fn bind_udp(ports: &[u16], index: Option<u32>) -> usize {
     if ports.is_empty() {
         return 0;
@@ -26,13 +26,13 @@ pub fn bind_udp(ports: &[u16], index: Option<u32>) -> usize {
         .count()
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+#[cfg(not(target_os = "macos"))]
 pub fn bind_udp(_ports: &[u16], _index: Option<u32>) -> usize {
     0
 }
 
 /// This process's UDP sockets on one of `ports`, with whether each is IPv6.
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "macos")]
 fn udp_sockets(ports: &[u16]) -> Vec<(i32, bool)> {
     let mut fds = vec![libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 }; 4096];
     let size = (fds.len() * std::mem::size_of::<libc::proc_fdinfo>()) as libc::c_int;
