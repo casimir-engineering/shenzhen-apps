@@ -13,7 +13,7 @@ The source of the Shenzhen apps and of Shenzhen Friends, in one repository.
 | `apps/pdf/portable/server/friends` | The Friends host (server) | deployed from `friends-server/…` tags |
 | `apps/files` | Shenzhen Files, the macOS port of GNOME Files, kept as patches | `casimir-engineering/shenzhen-files` |
 | `apps/3d` | Shenzhen 3D, the CAD, mesh and drawing viewer (web, Electron, Tauri) | `casimir-engineering/shenzhen-3D` |
-| `tools/` | Scripts for the whole repository: the Friends build number check, CI signing | |
+| `tools/` | Scripts for the whole repository: Friends build number check, CI signing, `szfriends-send` | |
 | `docs/` | [Releasing](docs/RELEASING.md), [Friends in this repository](docs/FRIENDS.md) | |
 
 Each app keeps its own version, its own tags (`pdf/…`, `files/…`, `3d/…`) and its own release job. Releases and

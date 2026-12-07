@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Offers a file from this Mac through the Friends helper already running here, as a client app would: a developer
+# tool, never shipped in any app.
+#
+#   tools/szfriends-send <file> --to "<friend name>"     offer the file to that friend
+#   tools/szfriends-send <file> --to "my devices"        offer it in You, to the person's other computers and phones
+#   tools/szfriends-send [<file>] [--to <name>] --dry-run
+#                                                        connect, list the conversations (and with --to, say which
+#                                                        one would get the file), send nothing
+#
+# Without --to it is a dry run too. Names match a list row's title whole, case-insensitively; a missing or ambiguous
+# name sends nothing and the list shows the choices. A send waits for the helper's reply, prints the transfer's state
+# and exits; the helper keeps the offer and delivers it when the friend's device connects.
+#
+# It only connects: if Friends isn't running (no app with Friends open), it says so and exits 3. It says hello
+# with no embedded helper, so it never asks the running helper to hand over, and never sends `disable`.
+#
+# A team-signed helper (an installed app) talks only to programs signed by the same team, so this builds the client
+# (tools/szfriends-send-client, its own Cargo workspace) and signs it with the Developer ID identity in the login
+# keychain, or $SZFRIENDS_SEND_IDENTITY. Exit status: 0 done, 2 usage, 3 Friends not running, 4 the helper refused
+# this client, 5 no such conversation or it takes no files, 1 anything else.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+crate="$here/szfriends-send-client"
+built="$crate/target/release/szfriends-send-client"
+signed="$crate/target/szfriends-send"
+identity=${SZFRIENDS_SEND_IDENTITY:-"Developer ID Application: INTUITION Robotique & Technologies (66LJ4BV7Q3)"}
+
+# The same crate versions as core-rs: its lock, which Cargo prunes to what this client uses. Cargo's own check then
+# decides whether anything changed (this client or the Friends crates it uses).
+core_lock="$here/../apps/pdf/portable/friends/core-rs/Cargo.lock"
+if [[ ! -f "$crate/Cargo.lock" || "$core_lock" -nt "$crate/Cargo.lock" ]]; then
+  cp "$core_lock" "$crate/Cargo.lock"
+fi
+mkdir -p "$crate/target"
+log="$crate/target/build.log"
+if ! cargo build --release --quiet --manifest-path "$crate/Cargo.toml" >"$log" 2>&1; then
+  cat "$log" >&2
+  exit 1
+fi
+
+if [[ ! -x "$signed" || "$built" -nt "$signed" ]]; then
+  cp "$built" "$signed.tmp"
+  if ! codesign --force --sign "$identity" --options runtime --timestamp=none "$signed.tmp" 2>"$log"; then
+    cat "$log" >&2
+    exit 1
+  fi
+  mv "$signed.tmp" "$signed"
+fi
+
+exec "$signed" "$@"
