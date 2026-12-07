@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use szfriends_iroh::netsim::{Shaper, Verdict};
 
-use super::{count, datagram, gate, kind_of_address, Dir, Gate};
+use super::{count, datagram, gate, kind_of_address, Dir, Gate, Kind};
 
 struct Conditions;
 
@@ -31,6 +31,11 @@ impl Shaper for Conditions {
 
     fn recoverable(&self, peer: SocketAddr) -> bool {
         gate(kind_of_address(peer)) != Gate::Down
+    }
+
+    fn relay(&self, outgoing: bool, len: usize) -> bool {
+        count(Kind::Relay, if outgoing { Dir::Up } else { Dir::Down }, len);
+        gate(Kind::Relay) == Gate::Open
     }
 }
 

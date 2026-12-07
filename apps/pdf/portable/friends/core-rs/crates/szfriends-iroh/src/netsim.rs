@@ -3,7 +3,7 @@
 //! received: let through, dropped (loss, a blocked route, a full queue), or held until an instant (rate, delay,
 //! jitter). The hook is iroh's own (`vendor/iroh/src/szf.rs`, change 2), so iroh's hole punching runs as in a release
 //! and only the blocked kinds are blocked; QUIC's congestion control, loss recovery and idle timeout meet real loss
-//! and delay on real datagrams. The relay is iroh's own transport and is not shaped.
+//! and delay on real datagrams. The relay is iroh's own transport: it is counted and can be blocked, not shaped.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, OnceLock};
@@ -20,6 +20,8 @@ pub trait Shaper: Send + Sync + 'static {
     fn passed(&self, peer: SocketAddr, outgoing: bool, bytes: usize);
     /// At a network change: whether a path to `peer` still works (else iroh abandons it at once).
     fn recoverable(&self, peer: SocketAddr) -> bool;
+    /// One relay datagram of `len` bytes, sent or arriving: counted, and whether it passes (a blocked relay).
+    fn relay(&self, outgoing: bool, len: usize) -> bool;
 }
 
 static INSTALLED: OnceLock<()> = OnceLock::new();
@@ -41,6 +43,10 @@ impl iroh::szf::IpShaper for Hook {
 
     fn recoverable(&self, _local: Option<IpAddr>, remote: SocketAddr) -> bool {
         self.0.recoverable(remote)
+    }
+
+    fn relay_datagram(&self, outgoing: bool, len: usize) -> bool {
+        self.0.relay(outgoing, len)
     }
 }
 

@@ -32,6 +32,9 @@
 //!    probe timeouts, and while the connection is busy a quiet path with nothing in flight gets a PING. A relay slowed
 //!    by its queue keeps answering and keeps carrying; an idle path joins again within a round trip; a blocked route
 //!    stalled the data until the path's idle timeout, 18 s.
+//! 7. **A blockable relay for test builds** ([`IpShaper::relay_datagram`], `socket/transports/relay.rs`): the shaper
+//!    sees every relay datagram, counts it, and may drop it, so a check can leave Bluetooth alone. Nothing is
+//!    installed in a release.
 
 use std::{
     net::{IpAddr, SocketAddr},
@@ -63,6 +66,17 @@ pub trait IpShaper: Send + Sync + 'static {
         let _ = (local, remote);
         true
     }
+    /// One relay datagram of `len` bytes (`outgoing` or arriving): whether it passes (change 7). A blocked relay
+    /// drops it; every relay datagram is counted.
+    fn relay_datagram(&self, outgoing: bool, len: usize) -> bool {
+        let _ = (outgoing, len);
+        true
+    }
+}
+
+/// Change 7: whether a relay datagram passes the test build's conditions (always, with no shaper).
+pub(crate) fn relay_passes(outgoing: bool, len: usize) -> bool {
+    shaper().is_none_or(|s| s.relay_datagram(outgoing, len))
 }
 
 // Change 5: the application's holepunching pace per remote, for while the relay carries a connection alone.

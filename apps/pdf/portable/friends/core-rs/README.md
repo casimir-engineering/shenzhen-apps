@@ -208,7 +208,7 @@ Where each acts:
 
 - **iroh** (every IP path of protocol 3): on every datagram of the iroh endpoint's own UDP sockets, through a hook of
   our vendored iroh (`vendor/iroh/src/szf.rs`), so iroh's hole punching runs as in a release and only the blocked kinds
-  are blocked; the relay is iroh's own transport and is not shaped. At a network change the tool sends (`drop-wifi`,
+  are blocked; the relay is iroh's own transport: `block relay` drops its datagrams and `status` counts them, but it is not shaped. At a network change the tool sends (`drop-wifi`,
   `leave-wifi`), iroh abandons at once the paths whose kind went with it. Loss drops datagrams; a rate queues them behind each other (about 100 ms of queue, then
   tail drops); delay and jitter hold them (jitter keeps their order). BBR, loss recovery, path validation and the 30 s
   idle timeout meet the real thing. A datagram's kind follows its own address (a connection runs on every path at
