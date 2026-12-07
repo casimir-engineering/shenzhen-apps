@@ -66,7 +66,13 @@ class Guest:
     def sh(self, command, data=None, check=True):
         """A command in the guest (sh -c on Linux, cmd /c on Windows); its stdout."""
         cmd = self.exec + ([command] if self.platform == "linux" else ["cmd", "/c", command])
-        p = subprocess.run(cmd, input=data, capture_output=True)
+        # Parallels now and then fails a call before it reaches the guest (exit 255, "PrlJob_GetRetCode: Invalid
+        # argument", about one call in six right after a resume); every command here may run again, so try it again.
+        for attempt in range(4):
+            p = subprocess.run(cmd, input=data, capture_output=True)
+            if p.returncode != 255 or b"PrlJob_" not in p.stderr:
+                break
+            time.sleep(2)
         if check and p.returncode != 0:
             sys.stderr.write(p.stdout.decode(errors="replace")[-2000:] + p.stderr.decode(errors="replace")[-2000:])
             raise SystemExit(f"vm-sync: {self.vm}: failed ({p.returncode}): {command[:200]}")
