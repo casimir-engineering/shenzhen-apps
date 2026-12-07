@@ -22,12 +22,15 @@ const PHONE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
 type Hook = Box<dyn Fn() + Send>;
 type Cellular = Box<dyn Fn(bool) -> Result<String, String> + Send>;
+type Service = Box<dyn Fn(&str, &str) -> Result<String, String> + Send>;
 
 /// What fires the service's network-change path, as a system notification does.
 static NETWORK_CHANGED: Mutex<Option<Hook>> = Mutex::new(None);
 /// The platform's real cellular network (Android test builds: the plugin's `netsimCellular`).
 static CELLULAR: Mutex<Option<Cellular>> = Mutex::new(None);
 static LISTENING: OnceLock<u16> = OnceLock::new();
+/// The service's hook for `send`, `nearby`, `request`, `accept` and `intent`.
+static SERVICE: Mutex<Option<Service>> = Mutex::new(None);
 /// What hands the service one synthetic Bluetooth sighting, always the same (`repeat-sighting`).
 static SIGHTING: Mutex<Option<Hook>> = Mutex::new(None);
 /// While set, the STATUS this helper sends flips its "sees you on Bluetooth" bit (`flap-status`).
@@ -97,6 +100,21 @@ pub(super) fn flap_status(times: Option<(std::time::Duration, std::time::Duratio
     });
 }
 
+/// The service's hook for those commands: the verb and the rest of the line, answered on the service's thread.
+pub fn set_service(hook: Service) {
+    *SERVICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
+}
+
+/// What a person does with the app's buttons, so a check on a phone needs neither a file picker nor a tap:
+/// `send <friend> <path>` offers a file, `nearby` lists who is nearby, `request <name or Friends ID>` asks someone
+/// nearby to be friends, `accept <name>` accepts their request, and `intent <json>` runs any client intent.
+fn service(verb: &str, rest: &str) -> Result<String, String> {
+    match SERVICE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        Some(hook) => hook(verb, rest.trim()),
+        None => Err(format!("{verb}: no service yet")),
+    }
+}
+
 /// The plugin's hook for `cellular on|off`: binds this process to the phone's cellular network, or unbinds it.
 pub fn set_cellular(handler: Cellular) {
     *CELLULAR.lock().unwrap_or_else(|e| e.into_inner()) = Some(handler);
@@ -150,7 +168,14 @@ fn serve(stream: TcpStream) {
         if line.is_empty() {
             continue;
         }
-        let reply = match super::command::run(line) {
+        let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let outcome = match verb {
+            "send" | "intent" | "nearby" | "request" | "accept" => {
+                service(verb, rest).map(|said| (said, super::command::Effect::default()))
+            }
+            _ => super::command::run(line),
+        };
+        let reply = match outcome {
             Ok((said, effect)) => {
                 if line != "status" {
                     log!("netsim: {line}: {said}");

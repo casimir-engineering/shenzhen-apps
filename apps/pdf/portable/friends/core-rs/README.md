@@ -193,7 +193,16 @@ leave-wifi | rejoin-wifi                           off the Wi-Fi network, radio 
 cellular on|off                                    Android test builds
 status                                             conditions, local STATUS facts, live links, bytes per kind
 restore                                            everything back
+send <friend> <path>                               offers a file, as the Send button does; answers the transfer id
+nearby                                             who is nearby: name, relation, nearby or conversation id
+request <name|Friends ID>                          asks someone nearby to be friends
+accept <name>                                      accepts their friend request
+intent <json>                                      any client intent, e.g. {"type":"accept_offer","transfer_id":…}
 ```
+
+The last five do what a person does with the app's buttons, so a check on a phone needs no file picker and no tap.
+`<friend>` and `<name>` are a conversation id or identity key (hex), a prefix of either, or the person's name; each
+must name exactly one person.
 
 Where each acts:
 

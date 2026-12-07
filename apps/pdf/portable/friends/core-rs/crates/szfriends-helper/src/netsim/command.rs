@@ -256,7 +256,7 @@ pub fn run(line: &str) -> Result<(String, Effect), String> {
         "help" => Ok((
             "rate|delay|loss <kind|all> [up|down|both] <value|off>, delay … [jitter <time>], block <kind> \
              [close <time>], unblock <kind>, drop-wifi, restore-wifi, leave-wifi, rejoin-wifi, cellular on|off, \
-             vpn-lan on|off, lan-elsewhere on|off, status, restore"
+             vpn-lan on|off, lan-elsewhere on|off, send <friend> <path>, nearby, request <name>, accept <name>, intent <json>, status, restore"
                 .into(),
             none,
         )),

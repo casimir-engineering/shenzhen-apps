@@ -231,6 +231,16 @@ impl Service {
                 let sighting = crate::netsim::control::synthetic_sighting();
                 let _ = input.send(Input::Nearby(crate::nearby::Event::Sighted(sighting)));
             }));
+            let input = Mutex::new(service.input.lock().unwrap_or_else(|e| e.into_inner()).clone());
+            crate::netsim::control::set_service(Box::new(move |verb, rest| {
+                let (verb, rest) = (verb.to_string(), rest.to_string());
+                let (answer, answered) = channel();
+                let job = move |state: &mut State| {
+                    let _ = answer.send(state.netsim_service(&verb, &rest));
+                };
+                let _ = input.lock().unwrap_or_else(|e| e.into_inner()).send(Input::Deferred(Box::new(job)));
+                answered.recv_timeout(Duration::from_secs(10)).map_err(|_| "the service did not answer".to_string())?
+            }));
         }
         Ok(service)
     }
