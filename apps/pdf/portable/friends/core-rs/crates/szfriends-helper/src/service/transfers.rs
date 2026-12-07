@@ -93,6 +93,11 @@ impl State {
         }
         if let Some(id) = self.sessions.live_for(&record.conversation_id) {
             frame = self.with_tree(id, &record, frame);
+            // ADR 0029: a copy of a shared folder says which, to a helper that asked for it (bit 12) only.
+            let share = self.shares.sent_field(&record.transfer_id).map(|f| f.as_bytes().to_vec());
+            if let Some(share) = share.filter(|_| self.sessions.map[&id].channel.shared_folders()) {
+                frame = frame.with(tag::SHARE, share);
+            }
         }
         Some((record.transfer_id, frame))
     }
@@ -162,7 +167,12 @@ impl State {
             self.send_on(id, &id_frame(FrameType::OfferReply, &bytes).with(tag::ACCEPT, [0]));
             return;
         };
-        let automatic = self.store.person_with_conversation(conversation).ok().flatten().is_some_and(|p| p.auto_accept);
+        let mut automatic =
+            self.store.person_with_conversation(conversation).ok().flatten().is_some_and(|p| p.auto_accept);
+        // ADR 0029: a copy we asked this friend for is taken whatever automatic acceptance says.
+        if let Some(share) = frame.get(tag::SHARE) {
+            automatic |= self.share_offer(conversation, &record.transfer_id, share);
+        }
         if automatic && record.state == szfriends_core::store::TransferState::WaitingForYou {
             self.accept_offer(&record.transfer_id, true);
         }

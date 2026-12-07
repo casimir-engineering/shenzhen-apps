@@ -105,6 +105,7 @@ impl State {
         self.boost_tick();
         self.direct_wifi_tick();
         self.lane_health_tick();
+        self.shares_tick();
         let now = Instant::now();
         let retry = self.pulls.next_try().is_some_and(|at| at <= now);
         let parts = self.idle_parts();

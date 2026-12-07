@@ -96,6 +96,7 @@ impl State {
             received_folder: self.capabilities.iter().any(|c| c == "received.folder"),
             files_again: self.capabilities.iter().any(|c| c == "files.again"),
             notifications: self.capabilities.iter().any(|c| c == "notifications"),
+            shares: self.capabilities.iter().any(|c| c == "folders.share"),
             test_home: self.notify.test_home,
             ..Admission::default()
         };
@@ -124,6 +125,14 @@ impl State {
                 // Answered once the sender's metadata arrived, or with why not.
                 return self.receive_link(link_id, secret, audience, reply);
             }
+            // ADR 0029: answered once the friend's device answers, or with why not.
+            Ok(intent @ (Intent::BrowseShared { .. } | Intent::StatShared { .. } | Intent::CopyShared { .. })) => {
+                return self.shares_ask(intent, audience, reply);
+            }
+            Ok(Intent::SetSharedFolders { conversation_id, folders }) => {
+                self.set_shared_folders(&conversation_id, folders)
+            }
+            Ok(Intent::ListSharedFolders) => Ok(self.list_shared_folders()),
             Ok(Intent::OpenLink { payload, link }) => self.open_link(&payload, &link, audience.clone()),
             Ok(Intent::AddFromLink { link, .. }) => self.add_from_link(&link, audience.clone()),
             Ok(Intent::AddFromMention { friends_id, identity_key, name }) => {
@@ -533,7 +542,7 @@ impl State {
     }
 
     /// Stages one file and queues its offer; the transfer id.
-    fn offer_file(
+    pub(super) fn offer_file(
         &mut self,
         conversation_id: &str,
         path: &Path,
@@ -574,7 +583,7 @@ impl State {
         Ok(json!({"message_id": message_id, "transfer_ids": []}))
     }
 
-    fn after_send(&mut self, conversation_id: &str) {
+    pub(super) fn after_send(&mut self, conversation_id: &str) {
         self.changed();
         self.deliver_to(conversation_id);
     }

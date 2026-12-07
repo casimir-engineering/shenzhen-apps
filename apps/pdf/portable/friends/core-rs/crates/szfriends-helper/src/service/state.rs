@@ -40,6 +40,11 @@ impl State {
         let mut session_capabilities = szfriends_core::session::local_capabilities(fast_transfers);
         // ADR 0019: the Wi-Fi Direct boost, where this device can host or join a direct link.
         let boost = boost::BoostArea::new(store.state_dir(), test_home);
+        // ADR 0029: copies still arriving publish where they were asked to, after a restart too.
+        let shares = shares::SharesArea::load(store.state_dir());
+        for (transfer, folder) in shares.copy_folders() {
+            store.set_publish_folder(transfer, folder.clone());
+        }
         let lanes = !(test_home && std::env::var_os(ENV_TEST_LANES).is_some_and(|v| v == "0"));
         if fast_transfers && lanes && boost.available() {
             session_capabilities |= szfriends_core::wire::consts::CAPABILITY_DIRECT_WIFI_BOOST;
@@ -88,6 +93,7 @@ impl State {
             session_capabilities,
             lanes,
             boost,
+            shares,
             cellular: Default::default(),
             routes: Default::default(),
             route_rates: if test_home {

@@ -64,6 +64,9 @@ mod routes;
 pub mod seed;
 mod serving;
 mod sessions;
+mod shares;
+mod shares_fs;
+mod shares_grants;
 mod shown_files;
 mod tcp_health;
 mod test_routes;
@@ -112,6 +115,7 @@ const CAPABILITIES: &[&str] = &[
     "files.again",
     "received.folder",
     "notifications",
+    "folders.share",
 ];
 
 fn capabilities(bluetooth: bool) -> Vec<String> {
@@ -404,6 +408,8 @@ pub(crate) struct State {
     pub(crate) routes: routes::RoutesArea,
     /// ADR 0019: the Wi-Fi Direct boost (`boost.rs`).
     pub(crate) boost: boost::BoostArea,
+    /// ADR 0029: folders shared with friends and friends' folders browsed (`shares.rs`).
+    pub(crate) shares: shares::SharesArea,
     /// Mobile data: beside Wi-Fi on Android, or kept off by Settings' "Use mobile data" (`cellular.rs`).
     pub(crate) cellular: cellular::CellularArea,
     /// Get again and own-device copies asked for by blocks on fast sessions (ADR 0018 § 4), which both helpers

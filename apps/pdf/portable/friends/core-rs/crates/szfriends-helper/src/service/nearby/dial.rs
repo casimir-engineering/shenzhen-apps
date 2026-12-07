@@ -74,6 +74,7 @@ impl State {
     pub(crate) fn has_deliverable(&self, person: &Person) -> bool {
         self.store.pending_outbox(&person.conversation_id).unwrap_or_default().iter().any(|e| deliverable(e, person))
             || (person.relation == Relation::Friend && self.has_asked_again(&person.conversation_id))
+            || (person.relation == Relation::Friend && self.shares.waiting_for(&person.conversation_id))
     }
 
     /// One pass over every candidate and everything waiting.
