@@ -152,7 +152,14 @@ pub fn client_info(hello: &Value, negotiated: ProtocolVersion) -> Result<ClientI
 pub fn code_is_retryable(code: &str) -> bool {
     matches!(
         code,
-        "rate_limited" | "disk_full" | "link_offline" | "link_failed" | "internal" | "not_ready" | "connection_lost"
+        "rate_limited"
+            | "disk_full"
+            | "link_offline"
+            | "friend_offline"
+            | "link_failed"
+            | "internal"
+            | "not_ready"
+            | "connection_lost"
     )
 }
 

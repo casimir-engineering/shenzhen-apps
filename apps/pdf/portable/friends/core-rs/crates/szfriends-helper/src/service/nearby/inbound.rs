@@ -95,6 +95,13 @@ impl State {
         if person.relation == Relation::Blocked {
             return;
         }
+        // ADR 0029: SHARE names no item, so it carries no ID.
+        if frame.frame_type == FrameType::Share {
+            if person.relation == Relation::Friend {
+                self.share_frame(id, &frame);
+            }
+            return;
+        }
         let Some(wire) = wire else { return };
         match frame.frame_type {
             FrameType::Accept | FrameType::Decline => self.received_answer(id, &frame, person, &wire),
@@ -112,7 +119,6 @@ impl State {
                 self.block_frame(id, &frame, &conversation)
             }
             FrameType::Boost if person.relation == Relation::Friend => self.boost_frame(id, &frame),
-            FrameType::Share if person.relation == Relation::Friend => self.share_frame(id, &frame),
             FrameType::Thumbnail if person.relation == Relation::Friend => {
                 self.received_thumbnail(id, &frame, &conversation, &wire)
             }
