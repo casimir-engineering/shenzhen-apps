@@ -111,7 +111,7 @@ export function loadConfig(env = process.env) {
         links: linksConfig(env),
         limits: {
             connectionsPerAddress: integer(env, 'FRIENDS_RATE_CONNECTIONS_PER_MINUTE', 30, { min: 1 }),
-            connectionsPerAddressOpen: integer(env, 'FRIENDS_MAX_CONNECTIONS_PER_ADDRESS', 6, { min: 1 }),
+            connectionsPerAddressOpen: integer(env, 'FRIENDS_MAX_CONNECTIONS_PER_ADDRESS', 64, { min: 1 }),
             newIdsPerAddressPerDay: integer(env, 'FRIENDS_NEW_IDS_PER_ADDRESS_PER_DAY', 3, { min: 0 }),
             // On the main host: new IDs granted through each replica per statistics day. A replica can sign
             // check-ins for keys it makes up, so this bounds how fast a compromised one could squat free IDs.

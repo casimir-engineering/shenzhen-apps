@@ -54,8 +54,10 @@ test('every address in one IPv6 /64 shares one connection budget', async (t) => 
     for (const client of open) client.close();
 });
 
-test('one address may hold at most six open connections', async (t) => {
-    const env = { ...PROXIED, FRIENDS_MAX_CONNECTIONS_PER_ADDRESS: '', FRIENDS_RATE_CONNECTIONS_PER_MINUTE: '100' };
+test('one address may hold at most the configured open connections (64 by default)', async (t) => {
+    const unset = await startMain(t, { env: { ...PROXIED, FRIENDS_MAX_CONNECTIONS_PER_ADDRESS: '' } });
+    assert.equal(unset.host.config.limits.connectionsPerAddressOpen, 64);
+    const env = { ...PROXIED, FRIENDS_MAX_CONNECTIONS_PER_ADDRESS: '6', FRIENDS_RATE_CONNECTIONS_PER_MINUTE: '100' };
     const { url, host } = await startMain(t, { env });
     assert.equal(host.config.limits.connectionsPerAddressOpen, 6);
     const six = [];
