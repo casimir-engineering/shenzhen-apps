@@ -10,6 +10,10 @@ and takes under a second, so it fails before anything is built. Under apps/pdf/p
     that includes it, or anywhere in the repository under that relative path (the -I folders the makefiles pass);
   - every source or header path the Makefile and its *.mk files spell out (mac/Foo.mm, core/bar.h) is committed.
 
+The Objective-C helper's test peers and tools (FROZEN below) compile against that helper as it was when service/ was
+deleted (friends/core-rs/tools/objc-frozen.sh), so what they name may be committed there instead: in the parent of the
+commit that deleted service/helper/main.m.
+
 Exit 0 when nothing is missing, 1 with each missing file and where it is named otherwise. tools/release/app_pdf.py runs
 it in preflight and .github/workflows/pdf.yml before the build; tools/release/test_release.py tests it.
 """
@@ -22,6 +26,14 @@ PORTABLE = "apps/pdf/portable/"
 SOURCE = re.compile(r"\.(c|cc|cpp|h|hh|hpp|m|mm)$")
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s+"([^"]+)"')
 INCLUDE_ERE = r'^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]+"'
+DELETED_HELPER = PORTABLE + "friends/service/helper/main.m"
+FROZEN = tuple(PORTABLE + p for p in (
+    "friends/core-rs/tools/objc-",
+    "friends/tests/e2e/",
+    "friends/tests/nat-emulator/SZFNATPeer.m",
+    "friends/service/online/nat/fuzz/",
+    "server/friends/test/vectors/make-chain-vectors.m",
+))
 MAKE_PATH = re.compile(r"(?<![\w$(./-])((?:mac|core|friends|linux|release|gfx)/[\w+./-]+\.(?:c|cc|cpp|h|hh|hpp|m|mm))\b")
 
 
@@ -44,21 +56,34 @@ def normalize(path):
     return "/".join(out)
 
 
-def missing(root, rev):
+def tree(root, rev):
     files = set(git(root, "ls-tree", "-r", "--name-only", rev).splitlines())
-    suffixes = {"/".join(path.split("/")[i:]) for path in files for i in range(path.count("/") + 1)}
+    return files, {"/".join(path.split("/")[i:]) for path in files for i in range(path.count("/") + 1)}
 
-    def committed(folder, name):
+
+def missing(root, rev):
+    trees = {"here": tree(root, rev)}
+    files = trees["here"][0]
+    deleted = git(root, "log", "-1", "--format=%H", "--diff-filter=D", rev, "--", DELETED_HELPER).strip()
+
+    def lookup(path):
+        if deleted and path.startswith(FROZEN):
+            if "frozen" not in trees:
+                trees["frozen"] = tree(root, deleted + "^")
+            return [trees["here"], trees["frozen"]]
+        return [trees["here"]]
+
+    def committed(folder, name, path):
         relative = normalize(name)
         while relative.startswith("../"):
             relative = relative[3:]
-        return normalize(f"{folder}/{name}") in files or relative in suffixes
+        return any(normalize(f"{folder}/{name}") in have or relative in suffixes for have, suffixes in lookup(path))
 
     problems = []
     for hit in git(root, "grep", "-I", "-n", "-E", INCLUDE_ERE, rev, "--", PORTABLE).splitlines():
         path, number, text = hit[len(rev) + 1:].split(":", 2)
         match = INCLUDE.match(text)
-        if SOURCE.search(path) and match and not committed(path.rsplit("/", 1)[0], match.group(1)):
+        if SOURCE.search(path) and match and not committed(path.rsplit("/", 1)[0], match.group(1), path):
             problems.append(f"{path}:{number}: includes \"{match.group(1)}\", which is not committed")
     makefiles = sorted(p for p in files if p == PORTABLE + "Makefile" or (p.startswith(PORTABLE) and p.endswith(".mk")))
     for path in makefiles:
@@ -66,7 +91,7 @@ def missing(root, rev):
             if line.lstrip().startswith("#"):
                 continue
             for name in MAKE_PATH.findall(line):
-                if PORTABLE + name not in files:
+                if not any(PORTABLE + name in have for have, _ in lookup(path)):
                     problems.append(f"{path}:{number}: names {name}, which is not committed")
     return problems
 
