@@ -20,6 +20,18 @@
 //!    as unusable after a network change, or timed out, had in flight is declared lost there and then, so noq sends it
 //!    again on the other paths within a round trip, from what the receiver acknowledged. noq waited until it discarded
 //!    the path, three PTOs after the peer answered the abandon: seconds in which the stream's window stood full.
+//! 5. **Back to direct at the application's pace** ([`set_holepunch_pace`], `socket/remote_map/remote_state.rs`):
+//!    while a connection has no direct path and the relay carries it alone, iroh holepunches as often as the
+//!    application asks for that remote (Friends: every second while data moves, every 5 s while the conversation is
+//!    open), not only on its 60 s check.
+//! 6. **A quiet path holds no data** (noq-proto, `connection/mod.rs`, `quiet`): a path is quiet when the peer was last
+//!    heard over it (an ACK of what it carried; or, while nothing it carried waits unanswered, any datagram arriving
+//!    on it) a probe timeout before it was last heard over another path. A quiet path carries no data and none of the
+//!    frames any path may carry (ACKs, flow control), so the receiver's ACKs leave a dead path too; at its probe
+//!    timeout what it has in flight is lost and goes on the paths that hear, its probes back off no further than two
+//!    probe timeouts, and while the connection is busy a quiet path with nothing in flight gets a PING. A relay slowed
+//!    by its queue keeps answering and keeps carrying; an idle path joins again within a round trip; a blocked route
+//!    stalled the data until the path's idle timeout, 18 s.
 
 use std::{
     net::{IpAddr, SocketAddr},
@@ -51,6 +63,37 @@ pub trait IpShaper: Send + Sync + 'static {
         let _ = (local, remote);
         true
     }
+}
+
+// Change 5: the application's holepunching pace per remote, for while the relay carries a connection alone.
+static PUNCH_PACE: std::sync::Mutex<Option<std::collections::HashMap<crate::EndpointId, std::time::Duration>>> =
+    std::sync::Mutex::new(None);
+static PUNCH_PACE_NEWS: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
+
+fn punch_pace_news() -> &'static tokio::sync::watch::Sender<u64> {
+    PUNCH_PACE_NEWS.get_or_init(|| tokio::sync::watch::Sender::new(0))
+}
+
+/// While the relay alone carries a connection to `remote`, holepunch every `every` (at most every 5 s, iroh's own
+/// pace when nothing changed); `None`: iroh's own pace (a 60 s check, and on address changes).
+pub fn set_holepunch_pace(remote: crate::EndpointId, every: Option<std::time::Duration>) {
+    let mut paces = PUNCH_PACE.lock().unwrap_or_else(|e| e.into_inner());
+    let paces = paces.get_or_insert_with(Default::default);
+    let before = match every {
+        Some(every) => paces.insert(remote, every),
+        None => paces.remove(&remote),
+    };
+    if before != every {
+        punch_pace_news().send_modify(|n| *n += 1);
+    }
+}
+
+pub(crate) fn holepunch_pace(remote: &crate::EndpointId) -> Option<std::time::Duration> {
+    PUNCH_PACE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(remote).copied()
+}
+
+pub(crate) fn holepunch_pace_news() -> tokio::sync::watch::Receiver<u64> {
+    punch_pace_news().subscribe()
 }
 
 static SHAPER: OnceLock<Arc<dyn IpShaper>> = OnceLock::new();

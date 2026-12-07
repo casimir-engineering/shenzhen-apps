@@ -388,6 +388,15 @@ fn claims() -> Claims {
     Claims(CLAIMS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// While iroh's relay alone carries the connection to `peer`, hole punch every `every` (`None`: iroh's own pace, a
+/// minute): the route planner's pace for that friend, so a friend behind a NAT that never opens costs a phone nothing
+/// once nobody is waiting on them.
+pub fn set_holepunch_pace(peer: &EndpointId, every: Option<Duration>) {
+    if let Ok(id) = PublicKey::from_bytes(peer) {
+        iroh::szf::set_holepunch_pace(id, every);
+    }
+}
+
 /// Connections from `peer` go to `claim` from now on (until [`release`]), not to the endpoint's [`OnStream`].
 pub fn claim(peer: EndpointId, claim: Claim) {
     claims().0.get_or_insert_with(HashMap::new).insert(peer, claim);

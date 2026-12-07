@@ -337,6 +337,7 @@ impl State {
         let Some(context) = self.pair_context(key) else { return };
         self.sample_rate(key, &context, now);
         let work = self.pair_work(key, &context);
+        self.pace_holepunching(key, &context, work);
         let mut input = self.planner_input(key, &context, work, now);
         if let Some(peer) = &input.peer {
             self.routes.last_peer.retain(|_, (_, at)| now.duration_since(*at) < LAST_STATUS_FOR);
@@ -363,6 +364,23 @@ impl State {
         self.say_plan(key, &plan);
         if let Some(pair) = self.routes.pairs.get_mut(key) {
             pair.plan = Some(plan);
+        }
+    }
+
+    /// iroh's hole punching toward the pair's devices while its relay alone carries them, at the planner's pace:
+    /// every second while work moves, every 5 s while their conversation is open, iroh's own minute otherwise (a
+    /// friend behind a NAT that never opens must not keep a phone awake).
+    fn pace_holepunching(&mut self, key: &str, context: &inputs::Context, work: szfriends_core::routes::Work) {
+        use szfriends_core::routes::Work;
+        let every = match work {
+            Work::Moving => Some(Duration::from_secs(1)),
+            Work::Open => Some(Duration::from_secs(5)),
+            Work::Idle => None,
+        };
+        for id in self.pair_sessions(key, context) {
+            if let Some(peer) = self.sessions.map.get(&id).and_then(|s| s.meta.iroh_peer) {
+                crate::nearby::quic::set_holepunch_pace(&peer, every);
+            }
         }
     }
 

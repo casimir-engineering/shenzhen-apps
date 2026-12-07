@@ -234,6 +234,10 @@ pub(super) struct PathData {
     ///
     /// Note that this is across all spaces on this path
     pub(super) in_flight: InFlight,
+    /// szf: when an ACK for this path last came in (Shenzhen Friends, `vendor/iroh/src/szf.rs`).
+    pub(super) szf_acked_at: Option<Instant>,
+    /// szf: when a datagram last came in on this path.
+    pub(super) szf_heard_at: Option<Instant>,
     /// Queue of data that must be sent over this specific [`PathData::generation`] path.
     pub(super) pending: PathRetransmits,
     /// Observed address frame with the largest sequence number received from the peer on this
@@ -350,6 +354,8 @@ impl PathData {
                 ),
             first_packet_after_rtt_sample: None,
             in_flight: InFlight::new(),
+            szf_acked_at: None,
+            szf_heard_at: None,
             pending: PathRetransmits::default(),
             last_observed_addr_report: None,
             status: Default::default(),
@@ -398,6 +404,8 @@ impl PathData {
             mtud: prev.mtud.clone(),
             first_packet_after_rtt_sample: prev.first_packet_after_rtt_sample,
             in_flight: InFlight::new(),
+            szf_acked_at: None,
+            szf_heard_at: None,
             pending: PathRetransmits::default(),
             last_observed_addr_report: None,
             status: prev.status.clone(),

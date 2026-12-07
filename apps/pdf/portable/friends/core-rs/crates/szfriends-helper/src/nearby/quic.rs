@@ -381,6 +381,15 @@ pub fn network_changed() {
     szfriends_iroh::network_changed();
 }
 
+/// How often iroh hole punches toward `peer` while its relay alone carries their connection (`None`: iroh's own
+/// pace, a minute).
+pub fn set_holepunch_pace(peer: &EndpointId, every: Option<Duration>) {
+    #[cfg(feature = "quic")]
+    szfriends_iroh::set_holepunch_pace(peer, every);
+    #[cfg(not(feature = "quic"))]
+    let _ = (peer, every);
+}
+
 /// This device's endpoint id and direct addresses, while the endpoint runs (STATUS's tags 12 and 13).
 pub fn local() -> Option<(EndpointId, Vec<SocketAddr>)> {
     #[cfg(feature = "quic")]

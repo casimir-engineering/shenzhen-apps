@@ -254,6 +254,10 @@ impl RemoteStateActor {
 
         let check_connections = time::interval(UPGRADE_INTERVAL);
         n0_future::pin!(check_connections);
+        // szf: while the relay carries alone, holepunch at the pace the application set for this remote
+        // (`crate::szf`, change 5); `last_paced` keeps a try that could not start from firing again at once.
+        let mut pace_news = crate::szf::holepunch_pace_news();
+        let mut last_paced: Option<Instant> = None;
 
         loop {
             let scheduled_path_open = match self.state.scheduled_open_path {
@@ -266,6 +270,11 @@ impl RemoteStateActor {
                 None => MaybeFuture::None,
             };
             n0_future::pin!(scheduled_hp);
+            let paced_hp = match self.paced_holepunch_at(last_paced) {
+                Some(when) => MaybeFuture::Some(time::sleep_until(when)),
+                None => MaybeFuture::None,
+            };
+            n0_future::pin!(paced_hp);
             if !self.is_idle(&inbox) {
                 idle_timeout
                     .as_mut()
@@ -324,6 +333,11 @@ impl RemoteStateActor {
                 _ = check_connections.tick() => {
                     self.check_connections();
                 }
+                _ = &mut paced_hp => {
+                    last_paced = Some(Instant::now());
+                    self.trigger_holepunching();
+                }
+                Ok(()) = pace_news.changed() => {}
                 _ = &mut idle_timeout => {
                     if self.is_idle(&inbox) {
                         trace!("idle timeout expired and still idle: terminate actor");
@@ -562,7 +576,12 @@ impl RemoteStateActor {
             })
             .unwrap_or(true);
         if !new_candidates && let Some(ref last_hp) = self.state.last_holepunch {
-            let next_hp = last_hp.when + HOLEPUNCH_ATTEMPTS_INTERVAL;
+            // szf: at the application's pace while the relay carries alone (`crate::szf`, change 5).
+            let interval = match crate::szf::holepunch_pace(&self.state.endpoint_id) {
+                Some(pace) if self.relay_only() => pace.min(HOLEPUNCH_ATTEMPTS_INTERVAL),
+                _ => HOLEPUNCH_ATTEMPTS_INTERVAL,
+            };
+            let next_hp = last_hp.when + interval;
             let now = Instant::now();
             if next_hp > now {
                 trace!(scheduled_in = ?(next_hp - now), "not holepunching: no new addresses");
@@ -767,6 +786,24 @@ impl RemoteStateActor {
             self.state
                 .open_path_on_conn(*conn_id, conn_state, &conn, open_addr);
         }
+    }
+
+    /// szf: when to holepunch next at the application's pace: only while the relay carries alone and a pace is set
+    /// (`crate::szf`, change 5).
+    fn paced_holepunch_at(&self, last_paced: Option<Instant>) -> Option<Instant> {
+        let pace = crate::szf::holepunch_pace(&self.state.endpoint_id)?;
+        if !self.relay_only() {
+            return None;
+        }
+        let last = self.state.last_holepunch.as_ref().map(|hp| hp.when).max(last_paced);
+        Some(last.map_or_else(Instant::now, |last| last + pace))
+    }
+
+    /// szf: whether some connection has no direct (IP) path, so the relay carries it alone (`crate::szf`, change 5).
+    fn relay_only(&self) -> bool {
+        self.connections.values().any(|conn_state| {
+            conn_state.handle.upgrade().is_some() && !conn_state.paths.values().any(|addr| addr.is_ip())
+        })
     }
 
     /// Handles regularly checking if any paths need hole punching currently

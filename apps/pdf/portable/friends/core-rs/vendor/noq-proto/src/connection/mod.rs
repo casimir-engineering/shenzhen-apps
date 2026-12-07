@@ -1101,6 +1101,33 @@ impl Connection {
             _ => false,
         };
 
+        // szf: while the connection is busy, a quiet path with nothing awaiting an answer is asked whether it still
+        // hears (a PING), so a path that was only idle joins again within a round trip and one that died stays out
+        // (Shenzhen Friends, `vendor/iroh/src/szf.rs`).
+        if self.is_multipath_negotiated() && self.highest_space == SpaceKind::Data {
+            let busy = self.paths.values().any(|p| p.data.in_flight.ack_eliciting > 0)
+                || self.spaces[SpaceId::Data].number_spaces.values().any(|s| s.pending_acks.can_send());
+            if busy {
+                let ask: Vec<PathId> = self
+                    .paths
+                    .iter()
+                    .filter(|(id, path)| {
+                        path.data.validated
+                            && path.data.in_flight.ack_eliciting == 0
+                            && !self.abandoned_paths.contains(id)
+                            && self.remote_cids.contains_key(id)
+                            && self.quiet(**id)
+                    })
+                    .map(|(id, _)| *id)
+                    .collect();
+                for id in ask {
+                    if let Some(space) = self.spaces[SpaceId::Data].number_spaces.get_mut(&id) {
+                        space.pending_ping = true;
+                    }
+                }
+            }
+        }
+
         // Schedule an ACK_FREQUENCY frame if a new one needs to be sent.
         if let Some(config) = &self.config.ack_frequency_config {
             let rtt = self
@@ -1228,12 +1255,18 @@ impl Connection {
         //    sending data to such remotes immediately.
         let can_send_data = has_cids && !is_abandoned && (is_handshaking || validated);
 
+        // szf: a quiet path (nothing heard from the peer over it, while another path hears) carries neither data nor
+        // the frames any path may carry (ACKs, flow control); its probes still go, and what it hears again makes it
+        // carry again (Shenzhen Friends, `vendor/iroh/src/szf.rs`).
+        let quiet = self.quiet(path_id);
+
         // Status preference does not apply during the handshake.
         let status_allows_data = is_handshaking
-            || match status {
-                PathStatus::Available => true,
-                PathStatus::Backup => !have_validated_status_available_space,
-            };
+            || (!quiet
+                && match status {
+                    PathStatus::Available => true,
+                    PathStatus::Backup => !have_validated_status_available_space,
+                });
 
         // CONNECTION_CLOSE is allowed to be sent on a non-validated
         // path. Particularly during the handshake we want to send it before the
@@ -2304,6 +2337,8 @@ impl Connection {
                 // most recent path by accessing `path` after `handle_decode`.
                 if let Some(path) = self.path_mut(path_id) {
                     path.inc_total_recvd(data_len as u64);
+                    // szf: for `quiet`.
+                    path.szf_heard_at = Some(now);
                 }
 
                 if let Some(data) = remaining {
@@ -3102,6 +3137,8 @@ impl Connection {
         if self.peer_completed_handshake_address_validation() {
             self.path_data_mut(path).pto_count = 0;
         }
+        // szf: for `quiet`.
+        self.path_data_mut(path).szf_acked_at = Some(now);
 
         // Explicit congestion notification
         // TODO(@divma): this code is a good example of logic that should be contained in a single
@@ -3306,7 +3343,38 @@ impl Connection {
         pns.loss_probes = pns.loss_probes.saturating_add(count);
         let path_data = self.path_data_mut(path_id);
         path_data.pto_count = path_data.pto_count.saturating_add(1);
+        // szf: a quiet path holds no data: what it has in flight is lost now and goes again on the paths that hear,
+        // instead of waiting for the path's idle timeout. Its probes back off no further than two probe timeouts,
+        // so it is found again within about a second once it hears (Shenzhen Friends, `vendor/iroh/src/szf.rs`).
+        if space == SpaceId::Data && self.quiet(path_id) {
+            self.lose_in_flight(now, path_id);
+            let path_data = self.path_data_mut(path_id);
+            path_data.pto_count = path_data.pto_count.min(1);
+        }
         self.set_loss_detection_timer(now, path_id);
+    }
+
+    /// szf: whether `path_id` has gone quiet: the peer was last heard over it a probe timeout or more before it was
+    /// last heard over another path that can carry data. Heard: an ACK of what the path carried, or, while nothing
+    /// it carried waits unanswered past a probe timeout, any datagram arriving on it. A path slowed by a relay's
+    /// queue keeps answering, however late; a path that died stops at once.
+    fn quiet(&self, path_id: PathId) -> bool {
+        let data = self.path_data(path_id);
+        let heard = |d: &PathData| match d.pto_count {
+            0 => d.szf_acked_at.max(d.szf_heard_at),
+            _ => d.szf_acked_at,
+        };
+        let Some(me) = heard(data) else { return false };
+        let margin = data.rtt.pto_base().max(Duration::from_millis(100));
+        self.is_multipath_negotiated()
+            && self.paths.iter().any(|(id, path)| {
+                *id != path_id
+                    && self.remote_cids.contains_key(id)
+                    && !self.abandoned_paths.contains(id)
+                    && path.data.validated
+                    && path.data.local_status() == PathStatus::Available
+                    && heard(&path.data).is_some_and(|other| other > me + margin)
+            })
     }
 
     /// Detect any lost packets
@@ -4244,6 +4312,8 @@ impl Connection {
             return;
         };
         path.data.inc_total_recvd(data.len() as u64);
+        // szf: for `quiet`.
+        path.data.szf_heard_at = Some(now);
         let mut remaining = Some(data);
         let cid_len = self
             .local_cid_state
