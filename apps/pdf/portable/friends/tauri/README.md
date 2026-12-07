@@ -124,6 +124,10 @@ can call them.
 - **Animal set.** Built into the plugin (`build.rs`) and written to `FriendsAnimals/`, since an Android app's resources
   are not files.
 
+An Android app without Tauri runs the same phone code and Kotlin half through `libszfriends_android.so`
+(`core-rs/crates/szfriends-android`, [docs/android-embedding.md](../docs/android-embedding.md)): the phone files name no
+Tauri type and reach the platform half through `phone::native::NativeHalf`, which `src/mobile.rs` implements for Tauri.
+
 `tauri-plugin` copies Tauri's own Kotlin and Swift libraries into `android/.tauri` and `.tauri` when a phone build
 runs (ignored by git).
 
