@@ -39,12 +39,16 @@ for abi in "${abis[@]}"; do
     esac
 done
 
-mkdir -p "$out"
-cargo ndk --platform 24 "${targets[@]}" -o "$out" build --profile phone --locked -p szfriends-android \
+# cargo-ndk copies every shared library the build made (iroh's crates make their own): only Friends' goes to the app.
+staged="$CARGO_TARGET_DIR/jniLibs"
+rm -f "$staged"/*/*.so
+cargo ndk --platform 24 "${targets[@]}" -o "$staged" build --profile phone --locked -p szfriends-android \
     --manifest-path "$here/Cargo.toml" --config "$here/phone.toml" ${feature_flags[@]+"${feature_flags[@]}"}
 
 for abi in "${abis[@]}"; do
+    mkdir -p "$out/$abi"
     so="$out/$abi/libszfriends_android.so"
+    cp "$staged/$abi/libszfriends_android.so" "$so"
     bytes=$(stat -f %z "$so")
     deflated=$(gzip -9 -c "$so" | wc -c | tr -d ' ')
     awk -v a="$abi" -v b="$bytes" -v d="$deflated" \
