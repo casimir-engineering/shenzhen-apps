@@ -14,7 +14,9 @@
 //!   While "Stay reachable in the background" is on (Android, ADR 0017), a foreground service keeps the process and
 //!   the service sleeps not at all.
 //!
-//! Everything here builds and is tested on any computer; `native.rs` joins it to the app's Kotlin and Swift code.
+//! Everything here builds and is tested on any computer; `native.rs` joins it to the app's Kotlin and Swift code,
+//! and `start.rs` puts it together on a phone. Nothing here names Tauri: a plain Android app compiles these same files
+//! into its JNI library (`core-rs/crates/szfriends-android`).
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub mod animals;
@@ -24,6 +26,8 @@ pub mod notify;
 pub mod native;
 pub mod received;
 pub mod restored;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod start;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};

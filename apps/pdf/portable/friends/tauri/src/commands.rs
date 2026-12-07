@@ -243,7 +243,7 @@ async fn phone_copies<R: Runtime>(app: &AppHandle<R>, host: &Arc<Host<R>>, comma
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         use tauri::Manager;
-        let native = app.try_state::<crate::phone::native::Native<R>>().map(|n| n.inner().clone());
+        let native = app.try_state::<crate::phone::native::Native>().map(|n| n.inner().clone());
         let (Some(native), Some(outgoing)) = (native, host.outgoing()) else { return Ok(Value::Null) };
         return blocking(move || {
             let Ok(folder) = crate::files::picked_folder(&outgoing) else { return Value::Null };
@@ -305,7 +305,7 @@ pub async fn show_file<R: Runtime>(
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         use tauri::Manager;
-        let native = app.try_state::<crate::phone::native::Native<R>>().map(|n| n.inner().clone());
+        let native = app.try_state::<crate::phone::native::Native>().map(|n| n.inner().clone());
         let Some(native) = native.filter(|_| host.was_offered(&path)) else { return Ok(false) };
         return blocking(move || (media_item || crate::files::classify_path(&path) == "file") && native.share(&path))
             .await;
@@ -357,7 +357,7 @@ fn system_open<R: Runtime>(app: &AppHandle<R>, url: &str) -> bool {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         use tauri::Manager;
-        return app.try_state::<crate::phone::native::Native<R>>().is_some_and(|native| native.open_url(url));
+        return app.try_state::<crate::phone::native::Native>().is_some_and(|native| native.open_url(url));
     }
     #[allow(unreachable_code)]
     {

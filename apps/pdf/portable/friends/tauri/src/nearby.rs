@@ -4,8 +4,9 @@
 //! `NWConnection` (peer-to-peer Wi-Fi included). Both run Bluetooth: advertising, the GATT characteristics, scans,
 //! reads and L2CAP channels, whose bytes cross here as platform streams.
 //!
-//! Commands go to the native plugin with `run_mobile_plugin`; what the platform finds comes back on channels, as
-//! JSON objects with a `kind`. Bytes travel base64-encoded; each native stream has an id unique within the app.
+//! Commands go to the native plugin through its [`NativeHalf`] (Tauri's `run_mobile_plugin`, or the JNI bridge of a
+//! plain Android app); what the platform finds comes back on channels, as JSON objects with a `kind`. Bytes travel
+//! base64-encoded; each native stream has an id unique within the app.
 //! Permissions are asked only by the calls that start a method (browse, power up), which the core makes on
 //! `activate` or at launch once the person allowed them.
 
@@ -25,21 +26,19 @@ use szfriends_helper::nearby::platform::{self, PlatformDiscovery, Reports};
 use szfriends_helper::nearby::platform_status::PlatformStatus;
 use szfriends_helper::nearby::radio::{Permission, Power, Radio, RadioEvent, RadioReports};
 use szfriends_helper::nearby::stream::{LinkStream, PlatformStream};
-use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::plugin::PluginHandle;
-use tauri::Runtime;
 
+use crate::phone::native::NativeHalf;
 use crate::streams::StreamTable;
 
 /// The native plugin and the streams it holds open into the core.
-struct Native<R: Runtime> {
-    handle: PluginHandle<R>,
+struct Native {
+    half: Arc<dyn NativeHalf>,
     streams: StreamTable,
 }
 
-impl<R: Runtime> Native<R> {
+impl Native {
     fn call(&self, command: &str, payload: Value) -> io::Result<Value> {
-        self.handle.run_mobile_plugin::<Value>(command, payload).map_err(|error| io::Error::other(error.to_string()))
+        self.half.call(command, payload).map_err(io::Error::other)
     }
 
     /// Fire and forget: what fails is reported on the channels.
@@ -76,15 +75,8 @@ impl<R: Runtime> Native<R> {
     }
 
     /// A channel whose JSON messages go to `on_event`.
-    fn channel(on_event: impl Fn(Value) + Send + Sync + 'static) -> Channel {
-        Channel::new(move |body| {
-            if let InvokeResponseBody::Json(text) = body {
-                if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                    on_event(value);
-                }
-            }
-            Ok(())
-        })
+    fn channel(&self, on_event: impl Fn(Value) + Send + Sync + 'static) -> Value {
+        self.half.channel(Box::new(on_event))
     }
 }
 
@@ -114,8 +106,8 @@ fn txt(value: &Value) -> Vec<(String, Vec<u8>)> {
 }
 
 /// The platform's DNS-SD (`NsdManager`; `NWBrowser` and `NWListener`).
-struct Discovery<R: Runtime> {
-    native: Arc<Native<R>>,
+struct Discovery {
+    native: Arc<Native>,
     owns_connections: bool,
     /// The plugin's last connectivity answer (the owner's direct Wi-Fi rule, and the route planner's status: ADR
     /// 0027), asked again after a second at most.
@@ -130,7 +122,7 @@ fn standing_of(answer: &Value) -> Option<WifiStanding> {
     Some(WifiStanding { on_wifi, phone_on_mobile: mobile })
 }
 
-impl<R: Runtime> PlatformDiscovery for Discovery<R> {
+impl PlatformDiscovery for Discovery {
     fn register(&self, service_type: &str, name: &str, port: u16, txt: &[(String, String)]) -> io::Result<()> {
         let payload = json!({"serviceType": service_type, "name": name, "port": port, "txt": txt});
         self.native.call("nearbyRegister", payload).map(|_| ())
@@ -142,7 +134,7 @@ impl<R: Runtime> PlatformDiscovery for Discovery<R> {
 
     fn browse(&self, service_type: &str, reports: Reports) -> io::Result<()> {
         let native = self.native.clone();
-        let channel = Native::<R>::channel(move |event| {
+        let channel = self.native.channel(move |event| {
             if native.stream_event(&event) {
                 return;
             }
@@ -203,7 +195,7 @@ impl<R: Runtime> PlatformDiscovery for Discovery<R> {
     }
 }
 
-impl<R: Runtime> Discovery<R> {
+impl Discovery {
     fn connectivity(&self) -> Option<Value> {
         let mut cached = self.standing.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((at, answer)) = cached.as_ref() {
@@ -218,8 +210,8 @@ impl<R: Runtime> Discovery<R> {
 }
 
 /// The platform's Bluetooth (CoreBluetooth; Android's BLE and L2CAP).
-struct MobileRadio<R: Runtime> {
-    native: Arc<Native<R>>,
+struct MobileRadio {
+    native: Arc<Native>,
 }
 
 fn power(name: &str) -> Power {
@@ -232,7 +224,7 @@ fn power(name: &str) -> Power {
     }
 }
 
-impl<R: Runtime> Radio for MobileRadio<R> {
+impl Radio for MobileRadio {
     fn permission(&self) -> Permission {
         let answer = self.native.call("radioPermission", json!({})).unwrap_or_default();
         match answer["permission"].as_str() {
@@ -246,7 +238,7 @@ impl<R: Runtime> Radio for MobileRadio<R> {
     fn power_up(&mut self, reports: RadioReports) {
         let failure = reports.clone();
         let native = self.native.clone();
-        let channel = Native::<R>::channel(move |event| {
+        let channel = self.native.channel(move |event| {
             if native.stream_event(&event) {
                 return;
             }
@@ -326,8 +318,8 @@ impl<R: Runtime> Radio for MobileRadio<R> {
 /// Installed where the hardware (and on iOS the entitlement) allows it; abilities are read each time, since Android's
 /// permission may come later. Hosting, joining and leaving answer on a thread of their own, since the plugin resolves
 /// them only once the platform did it.
-struct PhoneDirectWifi<R: Runtime> {
-    native: Arc<Native<R>>,
+struct PhoneDirectWifi {
+    native: Arc<Native>,
     system_asks: bool,
 }
 
@@ -343,14 +335,14 @@ fn abilities_of(answer: &Value) -> Abilities {
     }
 }
 
-impl<R: Runtime> PhoneDirectWifi<R> {
+impl PhoneDirectWifi {
     fn later(&self, command: &'static str, payload: Value, done: impl FnOnce(io::Result<Value>) + Send + 'static) {
         let native = self.native.clone();
         std::thread::spawn(move || done(native.call(command, payload)));
     }
 }
 
-impl<R: Runtime> DirectWifi for PhoneDirectWifi<R> {
+impl DirectWifi for PhoneDirectWifi {
     fn abilities(&self) -> Abilities {
         abilities_of(&self.native.call("directWifiAbilities", json!({})).unwrap_or_default())
     }
@@ -420,9 +412,14 @@ impl<R: Runtime> DirectWifi for PhoneDirectWifi<R> {
 
 /// Installs the platform's discovery and radio for the core (once per process), through the plugin's one native
 /// half: Tauri keeps a single Kotlin or Swift plugin per Tauri plugin, so Nearby's commands live on the class that
-/// `phone::native` registers (FriendsPlugin extends NearbyPlugin), and a second registration would replace it.
-pub fn install<R: Runtime>(handle: PluginHandle<R>) {
-    let native = Arc::new(Native { handle, streams: StreamTable::default() });
+/// `phone::native` registers (FriendsPlugin extends NearbyPlugin), and a second registration would replace it. On
+/// Android it also installs mobile data beside Wi-Fi, and a test build's cellular switch.
+pub fn install(half: Arc<dyn NativeHalf>) {
+    #[cfg(target_os = "android")]
+    cellular(half.clone());
+    #[cfg(all(target_os = "android", feature = "netsim"))]
+    netsim(half.clone());
+    let native = Arc::new(Native { half, streams: StreamTable::default() });
     let capabilities = native.call("nearbyCapabilities", json!({})).unwrap_or_default();
     let owns_connections = capabilities["ownsConnections"].as_bool().unwrap_or(false);
     let bluetooth = capabilities["bluetooth"].as_bool().unwrap_or(false);
@@ -436,4 +433,37 @@ pub fn install<R: Runtime>(handle: PluginHandle<R>) {
         let factory = move || -> Box<dyn Radio> { Box::new(MobileRadio { native: native.clone() }) };
         platform::install_radio(Box::new(factory));
     }
+}
+
+/// "Use mobile data" beside Wi-Fi: the Kotlin half holds the request for the cellular network and says its handle
+/// (CellularPath.kt); the core binds its own sockets to it.
+#[cfg(target_os = "android")]
+fn cellular(half: Arc<dyn NativeHalf>) {
+    use szfriends_helper::nearby::cellular::{install, Answer, CellularNetwork};
+    install(Box::new(move |on| {
+        let answer = match half.call("cellularPath", json!({ "on": on })) {
+            Ok(answer) => answer,
+            Err(error) => return Answer::Refused(error),
+        };
+        if let Some(why) = answer["refused"].as_str() {
+            return Answer::Refused(why.to_owned());
+        }
+        match answer["network"].as_str().and_then(|n| n.parse::<u64>().ok()) {
+            Some(network) => Answer::Up(CellularNetwork {
+                handle: network,
+                interface: answer["interface"].as_str().map(str::to_owned),
+            }),
+            None => Answer::None,
+        }
+    }));
+}
+
+/// A test build's network-conditions tool: `cellular on|off` binds the app to the phone's cellular network through
+/// the Kotlin half (NearbyPlugin.netsimCellular).
+#[cfg(all(target_os = "android", feature = "netsim"))]
+fn netsim(half: Arc<dyn NativeHalf>) {
+    szfriends_helper::netsim::control::set_cellular(Box::new(move |on| {
+        let answer = half.call("netsimCellular", json!({ "on": on }))?;
+        Ok(answer["result"].as_str().unwrap_or("cellular").to_owned())
+    }));
 }

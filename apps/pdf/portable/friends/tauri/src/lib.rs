@@ -24,6 +24,8 @@ mod link;
 #[cfg(target_os = "macos")]
 mod mac_signing;
 #[cfg(any(target_os = "android", target_os = "ios"))]
+mod mobile;
+#[cfg(any(target_os = "android", target_os = "ios"))]
 mod nearby;
 mod open;
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
@@ -245,69 +247,20 @@ fn locate<R: Runtime>(app: &AppHandle<R>, config: &Config<R>) -> Option<Located>
         if !config.embedded {
             return None;
         }
-        let native = app.try_state::<phone::native::Native<R>>()?.inner().clone();
-        // Android's no-backup directory, or iOS's Application Support with Friends excluded from backups.
-        let (base, sdk, log_dirs) = native.dirs()?;
-        let testing = test_home(config).is_some();
-        let (state_dir, keys): (PathBuf, phone::Keys) = match test_home(config) {
-            // A test home keeps its key in a file of its own, as the befriend tool seeds it.
-            Some(home) => {
-                let keys = home.join("keys");
-                (home, Arc::new(move || Box::new(szfriends_identity::keystore::FileKeyStore::new(keys.clone()))))
-            }
-            None => (base.join("Friends"), phone::native::key_store(&native, &base)),
+        let native = app.try_state::<phone::native::Native>()?.inner().clone();
+        let embedding = phone::start::Embedding {
+            link_scheme: &config.link_scheme,
+            app_name: &config.app_name,
+            test_home: test_home(config),
+            animals: config.animals.clone(),
         };
-        phone::keys::private_directory(&state_dir).ok()?;
-        // Friends log file: Android keeps it in the first of the app's external folders it can write to, which
-        // `adb pull` reads and other apps cannot; elsewhere, and if none can be written, next to the store.
-        let log_dir = log_dirs.iter().find_map(|dir| writable_log_dir(dir)).unwrap_or_else(|| state_dir.clone());
-        szfriends_helper::log::keep_on_phone(&log_dir);
-        link::log(&format!("log file in {}", log_dir.display()));
-        if cfg!(target_os = "ios") && !native.exclude_from_backup(&state_dir) {
-            link::log("Friends could not be kept out of backups; it stays off");
-            return None;
-        }
-        // Received files: Android's public Downloads, iOS's Documents (the Files app), a test home's own folder.
-        #[cfg(target_os = "android")]
-        let received = {
-            let downloads: Arc<dyn szfriends_core::store::ExternalPublisher> =
-                Arc::new(phone::native::MediaStoreDownloads(native.clone()));
-            phone::received::defaults(
-                phone::received::Phone::Android(sdk.unwrap_or(0)),
-                &state_dir,
-                testing,
-                None,
-                Some(downloads),
-            )
-        };
-        #[cfg(target_os = "ios")]
-        let received = {
-            let _ = sdk;
-            let home = std::env::var_os("HOME").map(PathBuf::from);
-            phone::received::defaults(phone::received::Phone::Ios, &state_dir, testing, home, None)
-        };
-        // Notifications: the core decides, the platform half posts (ADR 0017); real ones in a test home too, on the
-        // emulator or simulator the test runs in.
-        let notifier = phone::notify::PhoneNotifier::start(native.handle(), &config.link_scheme, &config.app_name);
-        let notify: Arc<dyn phone::PhoneNotify> = Arc::new(phone::notify::Notifications(notifier));
-        let connector = link::embedded::EmbeddedConnector::new(state_dir.clone(), keys, received).with_notify(notify);
-        let animals = config.animals.clone().or_else(|| phone::animals::unpack(&base));
-        return Some(Located { connector: Arc::new(connector), state_dir, animals, data_dir: Some(base) });
+        let embedded = phone::start::locate(&native, embedding)?;
+        let (state_dir, animals) = (embedded.state_dir, embedded.animals);
+        let connector = Arc::new(embedded.connector);
+        return Some(Located { connector, state_dir, animals, data_dir: Some(embedded.base) });
     }
     #[allow(unreachable_code)]
     None
-}
-
-/// `<dir>/friends`, made if needed, when a file can be created in it: a folder `adb shell` made belongs to the shell
-/// and refuses the app.
-#[cfg(any(target_os = "android", target_os = "ios"))]
-fn writable_log_dir(dir: &std::path::Path) -> Option<PathBuf> {
-    let dir = dir.join("friends");
-    std::fs::create_dir_all(&dir).ok()?;
-    let probe = dir.join(".probe");
-    std::fs::write(&probe, b"").ok()?;
-    let _ = std::fs::remove_file(&probe);
-    Some(dir)
 }
 
 /// Whether this Mac can run the helper: an arm64-only helper on an Intel Mac reports Friends unavailable rather
@@ -351,49 +304,10 @@ pub fn init<R: Runtime>(config: Config<R>) -> TauriPlugin<R> {
             // Phones: the plugin's Kotlin or Swift half, registered once (Tauri keeps one per plugin). It answers calls
             // for the key store, backups and sharing, and Nearby's, which find people for the core; nothing starts here.
             #[cfg(any(target_os = "android", target_os = "ios"))]
-            match phone::native::Native::register(&_api) {
+            match mobile::register(&_api) {
                 Ok(native) => {
-                    nearby::install(native.handle());
-                    // "Use mobile data" beside Wi-Fi: the Kotlin half holds the request for the cellular network and
-                    // says its handle (CellularPath.kt); the core binds its own sockets to it.
-                    #[cfg(target_os = "android")]
-                    {
-                        use szfriends_helper::nearby::cellular::{install, Answer, CellularNetwork};
-                        let handle = native.handle();
-                        install(Box::new(move |on| {
-                            let answer = handle
-                                .run_mobile_plugin::<serde_json::Value>("cellularPath", serde_json::json!({ "on": on }));
-                            let answer = match answer {
-                                Ok(answer) => answer,
-                                Err(error) => return Answer::Refused(error.to_string()),
-                            };
-                            if let Some(why) = answer["refused"].as_str() {
-                                return Answer::Refused(why.to_owned());
-                            }
-                            match answer["network"].as_str().and_then(|n| n.parse::<u64>().ok()) {
-                                Some(network) => Answer::Up(CellularNetwork {
-                                    handle: network,
-                                    interface: answer["interface"].as_str().map(str::to_owned),
-                                }),
-                                None => Answer::None,
-                            }
-                        }));
-                    }
-                    // A test build's network-conditions tool: `cellular on|off` binds the app to the phone's cellular
-                    // network through the Kotlin half (NearbyPlugin.netsimCellular).
-                    #[cfg(all(target_os = "android", feature = "netsim"))]
-                    {
-                        let handle = native.handle();
-                        szfriends_helper::netsim::control::set_cellular(Box::new(move |on| {
-                            let answer = handle.run_mobile_plugin::<serde_json::Value>(
-                                "netsimCellular",
-                                serde_json::json!({ "on": on }),
-                            );
-                            answer
-                                .map(|answer| answer["result"].as_str().unwrap_or("cellular").to_owned())
-                                .map_err(|error| error.to_string())
-                        }));
-                    }
+                    // Nearby's discovery and radio, and on Android mobile data beside Wi-Fi.
+                    nearby::install(native.half());
                     app.manage(native);
                 }
                 Err(error) => link::log(&format!("no platform half: {error}")),

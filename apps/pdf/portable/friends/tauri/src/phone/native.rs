@@ -2,6 +2,10 @@
 //! the key store, the share sheet and links. The same native class answers Nearby's calls (`crate::nearby`), which
 //! ask for their permissions when the core powers Bluetooth up (on `activate`). Each call blocks its thread until the
 //! platform answers, so none is made on the main thread.
+//!
+//! Rust reaches that side through [`NativeHalf`], so the same code serves two hosts: a Tauri app (the plugin's handle,
+//! `crate::mobile`) and a plain Android app that loads the core as a JNI library (`core-rs/crates/szfriends-android`),
+//! where the same Kotlin classes answer through a small stand-in for Tauri's Android API.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,8 +13,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tauri::plugin::PluginHandle;
-use tauri::Runtime;
+use serde_json::Value;
 #[cfg(target_os = "ios")]
 use zeroize::Zeroizing;
 
@@ -18,23 +21,20 @@ use super::keys::{hex, unhex};
 #[cfg(target_os = "android")]
 use super::keys::{Sealer, Unsealed};
 
-#[cfg(target_os = "ios")]
-tauri::ios_plugin_binding!(init_plugin_szfriends);
-
-/// The Kotlin class's package and name.
-#[cfg(target_os = "android")]
-const ANDROID_PACKAGE: &str = "com.shenzhen.friends";
-
-/// The platform half of the plugin, registered when the app starts (it only answers calls; it starts nothing).
-pub struct Native<R: Runtime>(PluginHandle<R>);
-
-impl<R: Runtime> Clone for Native<R> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
+/// How Rust reaches the platform half: commands by name with a JSON payload, and channels the platform reports on.
+pub trait NativeHalf: Send + Sync + 'static {
+    /// Runs `command` and blocks until the platform resolves or rejects it (it may answer later, from another
+    /// thread), so it is never called on the app's main thread.
+    fn call(&self, command: &str, payload: Value) -> Result<Value, String>;
+    /// A channel whose JSON messages go to `on_event`, as the value a command's payload carries it in.
+    fn channel(&self, on_event: Box<dyn Fn(Value) + Send + Sync>) -> Value;
 }
 
-impl<R: Runtime> std::fmt::Debug for Native<R> {
+/// The platform half of the plugin, registered when the app starts (it only answers calls; it starts nothing).
+#[derive(Clone)]
+pub struct Native(Arc<dyn NativeHalf>);
+
+impl std::fmt::Debug for Native {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Native")
     }
@@ -100,22 +100,19 @@ struct Item<'a> {
     data: Option<String>,
 }
 
-impl<R: Runtime> Native<R> {
-    pub fn register<C: DeserializeOwned>(api: &tauri::plugin::PluginApi<R, C>) -> Result<Self, String> {
-        #[cfg(target_os = "android")]
-        let handle = api.register_android_plugin(ANDROID_PACKAGE, "FriendsPlugin");
-        #[cfg(target_os = "ios")]
-        let handle = api.register_ios_plugin(init_plugin_szfriends);
-        handle.map(Self).map_err(|e| e.to_string())
+impl Native {
+    pub fn new(half: Arc<dyn NativeHalf>) -> Self {
+        Self(half)
     }
 
-    /// The registered plugin, which answers Nearby's commands too (`crate::nearby::install`).
-    pub fn handle(&self) -> PluginHandle<R> {
+    /// The registered half, which answers Nearby's commands too (`crate::nearby::install`).
+    pub fn half(&self) -> Arc<dyn NativeHalf> {
         self.0.clone()
     }
 
     fn call<T: DeserializeOwned>(&self, command: &str, payload: impl Serialize) -> Result<T, String> {
-        self.0.run_mobile_plugin(command, payload).map_err(|e| e.to_string())
+        let payload = serde_json::to_value(payload).map_err(|e| e.to_string())?;
+        serde_json::from_value(self.0.call(command, payload)?).map_err(|e| e.to_string())
     }
 
     /// The private directory Friends keeps its files in (Android's no-backup directory, iOS's Application Support),
@@ -185,10 +182,10 @@ impl<R: Runtime> Native<R> {
 
 /// Android's public Downloads, through the Kotlin side's MediaStore (`publishDownload`).
 #[cfg(target_os = "android")]
-pub struct MediaStoreDownloads<R: Runtime>(pub Native<R>);
+pub struct MediaStoreDownloads(pub Native);
 
 #[cfg(target_os = "android")]
-impl<R: Runtime> szfriends_core::store::ExternalPublisher for MediaStoreDownloads<R> {
+impl szfriends_core::store::ExternalPublisher for MediaStoreDownloads {
     fn publish(&self, staged: &std::path::Path, name: &str) -> std::io::Result<(String, String)> {
         let answer: Published = self
             .0
@@ -209,7 +206,7 @@ impl<R: Runtime> szfriends_core::store::ExternalPublisher for MediaStoreDownload
 }
 
 #[cfg(target_os = "android")]
-impl<R: Runtime> Sealer for Native<R> {
+impl Sealer for Native {
     fn seal(&self, alias: &str, secret: &[u8]) -> Result<Vec<u8>, String> {
         let sealed: Sealed = self.call("seal", Item { alias, data: Some(hex(secret)) })?;
         unhex(&sealed.sealed).map(|v| v.to_vec()).ok_or_else(|| "not hex".into())
@@ -231,7 +228,7 @@ impl<R: Runtime> Sealer for Native<R> {
 }
 
 #[cfg(target_os = "ios")]
-impl<R: Runtime> super::keys::Keychain for Native<R> {
+impl super::keys::Keychain for Native {
     fn read(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
         self.keychain_read(account)
     }
@@ -246,7 +243,7 @@ impl<R: Runtime> super::keys::Keychain for Native<R> {
 }
 
 /// The person's own key store on this phone.
-pub fn key_store<R: Runtime>(native: &Native<R>, base: &std::path::Path) -> super::Keys {
+pub fn key_store(native: &Native, base: &std::path::Path) -> super::Keys {
     let native = Arc::new(native.clone());
     #[cfg(target_os = "android")]
     {

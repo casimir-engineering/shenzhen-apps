@@ -76,16 +76,14 @@ mod native {
 
     use serde_json::{json, Value};
     use szfriends_helper::notify::{Notifier, Open, Permission, Request};
-    use tauri::ipc::{Channel, InvokeResponseBody};
-    use tauri::plugin::PluginHandle;
-    use tauri::Runtime;
 
     use super::{background_payload, channel_names, parse_event, permission_of, Event};
+    use crate::phone::native::NativeHalf;
 
     /// The notifier as the phone's service holds it (`crate::phone::PhoneNotify`).
-    pub struct Notifications<R: Runtime>(pub Arc<PhoneNotifier<R>>);
+    pub struct Notifications(pub Arc<PhoneNotifier>);
 
-    impl<R: Runtime> crate::phone::PhoneNotify for Notifications<R> {
+    impl crate::phone::PhoneNotify for Notifications {
         fn notifier(&self) -> Arc<dyn Notifier> {
             self.0.clone()
         }
@@ -109,30 +107,27 @@ mod native {
         waiting: Vec<Event>,
     }
 
-    pub struct PhoneNotifier<R: Runtime> {
-        handle: PluginHandle<R>,
+    pub struct PhoneNotifier {
+        half: Arc<dyn NativeHalf>,
         /// `<scheme>://friends`: the background notification's tap opens Friends (the hosts route no settings page).
         settings_url: String,
         app_name: String,
         shared: Arc<Mutex<Shared>>,
     }
 
-    impl<R: Runtime> std::fmt::Debug for PhoneNotifier<R> {
+    impl std::fmt::Debug for PhoneNotifier {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.debug_struct("PhoneNotifier").field("permission", &self.permission()).finish()
         }
     }
 
-    impl<R: Runtime> PhoneNotifier<R> {
+    impl PhoneNotifier {
         /// Hands the native side its channel and the channels' names, and reads the permission.
-        pub fn start(handle: PluginHandle<R>, scheme: &str, app_name: &str) -> Arc<Self> {
+        pub fn start(half: Arc<dyn NativeHalf>, scheme: &str, app_name: &str) -> Arc<Self> {
             let shared: Arc<Mutex<Shared>> = Arc::default();
             let events = shared.clone();
-            let channel: Channel = Channel::new(move |body| {
-                let InvokeResponseBody::Json(text) = body else { return Ok(()) };
-                let Some(event) = serde_json::from_str::<Value>(&text).ok().as_ref().and_then(parse_event) else {
-                    return Ok(());
-                };
+            let channel = half.channel(Box::new(move |value| {
+                let Some(event) = parse_event(&value) else { return };
                 let listener = {
                     let mut shared = events.lock().unwrap_or_else(|e| e.into_inner());
                     if let Event::Permission(permission) = &event {
@@ -142,19 +137,18 @@ mod native {
                         Some(listener) => listener,
                         None => {
                             shared.waiting.push(event);
-                            return Ok(());
+                            return;
                         }
                     }
                 };
                 listener(event);
-                Ok(())
-            });
-            let answer = handle.run_mobile_plugin::<Value>("notifySetup", json!({"channel": channel, "names": channel_names()}));
+            }));
+            let answer = half.call("notifySetup", json!({"channel": channel, "names": channel_names()}));
             if let Some(state) = answer.as_ref().ok().and_then(|a| a["permission"].as_str()) {
                 shared.lock().unwrap_or_else(|e| e.into_inner()).permission = Some(permission_of(state));
             }
             Arc::new(Self {
-                handle,
+                half,
                 settings_url: format!("{scheme}://friends"),
                 app_name: app_name.to_owned(),
                 shared,
@@ -183,11 +177,11 @@ mod native {
         }
 
         fn call(&self, command: &str, payload: Value) -> Value {
-            self.handle.run_mobile_plugin::<Value>(command, payload).unwrap_or_default()
+            self.half.call(command, payload).unwrap_or_default()
         }
     }
 
-    impl<R: Runtime> Notifier for PhoneNotifier<R> {
+    impl Notifier for PhoneNotifier {
         fn post(&self, request: &Request) {
             let mut payload = request.to_json();
             // A test build made to run on someone's own phone (SZFRIENDS_TEST_SILENT_NOTIFICATIONS when compiled; release
