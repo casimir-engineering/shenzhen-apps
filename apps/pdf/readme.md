@@ -8,7 +8,7 @@ Reads PDF, EPUB, Markdown, plain text, code, images and camera RAW photos. Fill 
 
 Apple Silicon · macOS 12+ · Signed and notarized
 
-<sub>Latest <b>26.12.4-1</b></sub> · [Release notes](https://github.com/casimir-engineering/shenzhen-pdf/releases/latest) · [Website](https://casimir-engineering.github.io/shenzhen-pdf/) · [中文](https://casimir-engineering.github.io/shenzhen-pdf/zh/)
+<sub>Latest <b>26.12.8-1</b></sub> · [Release notes](https://github.com/casimir-engineering/shenzhen-pdf/releases/latest) · [Website](https://casimir-engineering.github.io/shenzhen-pdf/) · [中文](https://casimir-engineering.github.io/shenzhen-pdf/zh/)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/portable/readme-reader-dark.png">
