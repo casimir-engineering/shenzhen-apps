@@ -361,6 +361,13 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     // What the person's other computers call this phone: the name in Settings ▸ About, else the model.
     val named = Settings.Global.getString(activity.contentResolver, Settings.Global.DEVICE_NAME)
     result.put("name", if (named.isNullOrBlank()) Build.MODEL else named)
+    // Where Friends' log file may go, best first: the app's external folders, which `adb pull` reads. Asking for
+    // them makes the system create them, owned by this app; a folder made earlier by `adb shell` is not writable
+    // here, so the core takes the first one it can write to.
+    val logs = org.json.JSONArray()
+    listOfNotNull(activity.getExternalFilesDir(null), activity.externalMediaDirs.firstOrNull(), activity.externalCacheDir)
+      .forEach { logs.put(it.absolutePath) }
+    result.put("logs", logs)
     invoke.resolve(result)
   }
 

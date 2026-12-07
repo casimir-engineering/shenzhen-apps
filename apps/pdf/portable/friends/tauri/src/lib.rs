@@ -247,7 +247,7 @@ fn locate<R: Runtime>(app: &AppHandle<R>, config: &Config<R>) -> Option<Located>
         }
         let native = app.try_state::<phone::native::Native<R>>()?.inner().clone();
         // Android's no-backup directory, or iOS's Application Support with Friends excluded from backups.
-        let (base, sdk) = native.dirs()?;
+        let (base, sdk, log_dirs) = native.dirs()?;
         let testing = test_home(config).is_some();
         let (state_dir, keys): (PathBuf, phone::Keys) = match test_home(config) {
             // A test home keeps its key in a file of its own, as the befriend tool seeds it.
@@ -258,10 +258,11 @@ fn locate<R: Runtime>(app: &AppHandle<R>, config: &Config<R>) -> Option<Located>
             None => (base.join("Friends"), phone::native::key_store(&native, &base)),
         };
         phone::keys::private_directory(&state_dir).ok()?;
-        // Friends log file: Android keeps it in the app's own external folder, which `adb pull` reads and other
-        // apps cannot; elsewhere, and if that folder cannot be made, next to the store.
-        let log_dir = android_log_dir(&base).unwrap_or_else(|| state_dir.clone());
+        // Friends log file: Android keeps it in the first of the app's external folders it can write to, which
+        // `adb pull` reads and other apps cannot; elsewhere, and if none can be written, next to the store.
+        let log_dir = log_dirs.iter().find_map(|dir| writable_log_dir(dir)).unwrap_or_else(|| state_dir.clone());
         szfriends_helper::log::keep_on_phone(&log_dir);
+        link::log(&format!("log file in {}", log_dir.display()));
         if cfg!(target_os = "ios") && !native.exclude_from_backup(&state_dir) {
             link::log("Friends could not be kept out of backups; it stays off");
             return None;
@@ -297,24 +298,15 @@ fn locate<R: Runtime>(app: &AppHandle<R>, config: &Config<R>) -> Option<Located>
     None
 }
 
-/// `/storage/emulated/<user>/Android/data/<package>/files/friends`, from the app's private data folder.
-#[allow(dead_code)]
-fn android_log_dir(base: &std::path::Path) -> Option<PathBuf> {
-    if !cfg!(target_os = "android") {
-        return None;
-    }
-    let text = base.to_str()?;
-    let (user, package) = if let Some(rest) = text.strip_prefix("/data/user/") {
-        let mut parts = rest.split('/');
-        (parts.next()?.to_string(), parts.next()?.to_string())
-    } else {
-        ("0".to_string(), text.strip_prefix("/data/data/")?.split('/').next()?.to_string())
-    };
-    if package.is_empty() || user.parse::<u32>().is_err() {
-        return None;
-    }
-    let dir = PathBuf::from(format!("/storage/emulated/{user}/Android/data/{package}/files/friends"));
+/// `<dir>/friends`, made if needed, when a file can be created in it: a folder `adb shell` made belongs to the shell
+/// and refuses the app.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn writable_log_dir(dir: &std::path::Path) -> Option<PathBuf> {
+    let dir = dir.join("friends");
     std::fs::create_dir_all(&dir).ok()?;
+    let probe = dir.join(".probe");
+    std::fs::write(&probe, b"").ok()?;
+    let _ = std::fs::remove_file(&probe);
     Some(dir)
 }
 

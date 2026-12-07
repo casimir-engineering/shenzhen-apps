@@ -50,6 +50,9 @@ struct Dirs {
     /// The device's name as its system shows it ("Pixel 9", "iPhone"): what the person's other computers call it.
     #[serde(default)]
     name: Option<String>,
+    /// Android: the app's external folders, where its log file may go, best first.
+    #[serde(default)]
+    logs: Vec<String>,
 }
 
 /// A MediaStore item's size now (`downloadSize`), and a readable copy of it (`downloadCopy`).
@@ -117,12 +120,14 @@ impl<R: Runtime> Native<R> {
 
     /// The private directory Friends keeps its files in (Android's no-backup directory, iOS's Application Support),
     /// and Android's SDK version.
-    pub fn dirs(&self) -> Option<(PathBuf, Option<u32>)> {
+    /// The private base folder, Android's SDK version, and the folders the log file may go in (Android).
+    pub fn dirs(&self) -> Option<(PathBuf, Option<u32>, Vec<PathBuf>)> {
         let dirs: Dirs = self.call("dirs", json!({})).ok()?;
         if let Some(name) = dirs.name.as_deref() {
             szfriends_helper::service::set_local_device_name(name);
         }
-        Some((PathBuf::from(dirs.base), dirs.sdk)).filter(|(p, _)| p.is_absolute())
+        let logs = dirs.logs.iter().map(PathBuf::from).filter(|p| p.is_absolute()).collect();
+        Some((PathBuf::from(dirs.base), dirs.sdk, logs)).filter(|(p, _, _)| p.is_absolute())
     }
 
     /// Keeps `path` out of backups (iOS); checked at every start. Android's no-backup directory needs nothing.
