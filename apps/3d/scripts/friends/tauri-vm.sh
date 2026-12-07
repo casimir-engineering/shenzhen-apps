@@ -98,13 +98,21 @@ sync_persistent() { # linux|windows, VM name, guest root, extra vm-sync.py argum
 }
 
 # A guest command again while Parallels fails it before it reaches the guest (exit 255, "PrlJob_…"); uses the
-# caller's exec array.
+# caller's exec array, and the file $GUEST_IN as its input when set.
 guest_retry() {
-    local out attempt
+    local out err attempt
+    err=$(mktemp "${TMPDIR:-/tmp}/szf3d-guest.XXXXXX")
     for attempt in 1 2 3 4; do
-        if out=$("${exec[@]}" "$@" 2>&1); then printf '%s\n' "$out"; return 0; fi
-        case "$out" in *PrlJob_*) sleep 2 ;; *) printf '%s\n' "$out"; return 1 ;; esac
+        if [ -n "${GUEST_IN:-}" ]; then
+            out=$("${exec[@]}" "$@" <"$GUEST_IN" 2>"$err") && { rm -f "$err"; printf '%s\n' "$out"; return 0; }
+        else
+            out=$("${exec[@]}" "$@" 2>"$err") && { rm -f "$err"; printf '%s\n' "$out"; return 0; }
+        fi
+        grep -q PrlJob_ "$err" || break
+        sleep 2
     done
+    cat "$err" >&2
+    rm -f "$err"
     printf '%s\n' "$out"
     return 1
 }
@@ -154,9 +162,10 @@ windows_installers() { # guest dir, Rust target, guest node.exe; uses $vm's exec
             "certutil -f -encode $dir\bundles.tar $dir\bundles.b64 >nul || (echo failed at step 21 & exit /b 21)" \
             'echo installers built'
     } >"$batch"
-    base64 -b 76 <"$batch" | "${exec[@]}" cmd /c "findstr /v /c:# > $dir\\build.b64"
-    rm -f "$batch"
-    "${exec[@]}" cmd /c "certutil -f -decode $dir\\build.b64 $dir\\build.cmd >nul && del $dir\\build.b64" >/dev/null
+    base64 -b 76 <"$batch" >"$batch.b64"
+    GUEST_IN="$batch.b64" guest_retry cmd /c "findstr /v /c:# > $dir\\build.b64" >/dev/null
+    rm -f "$batch" "$batch.b64"
+    guest_retry cmd /c "certutil -f -decode $dir\\build.b64 $dir\\build.cmd >nul && del $dir\\build.b64" >/dev/null
     # The build's output goes to a log in the guest, whose last lines come back. Only a batch that reached its end
     # writes "installers built" (cmd expands %ERRORLEVEL% before the line runs, so it cannot say). build.done says
     # the batch ended: Parallels sometimes ends the call early ("PrlJob_GetRetCode: Invalid argument") while the
@@ -170,7 +179,7 @@ $dir\\build.done" >/dev/null 2>&1 || true
     printf '%s\n' "$log" | grep -q '^installers built' ||
         { echo "windows-vm: the installers did not build" >&2; return 1; }
     mkdir -p "$keep/windows-$target"
-    "${exec[@]}" cmd /c "type $dir\\bundles.b64" | tr -d '\r' | grep -v -- '-----' | base64 -d |
+    guest_retry cmd /c "type $dir\\bundles.b64" | tr -d '\r' | grep -v -- '-----' | base64 -d |
         tar -xf - -C "$keep/windows-$target"
     ls "$keep/windows-$target"/nsis/*.exe "$keep/windows-$target"/msi/*.msi
 }
@@ -193,11 +202,11 @@ run_windows() { # VM name
         # A fresh copy of the tree each run (robocopy /MIR removes what the last run added) at the same path, with
         # cargo's output kept beside it and joined in: the same paths every run, so cargo reuses what did not change.
         dir="$root\\run"
-        "${exec[@]}" cmd /c "(for %t in (target-core target-app) do if not exist $root\\%t mkdir $root\\%t) & \
+        guest_retry cmd /c "(for %t in (target-core target-app) do if not exist $root\\%t mkdir $root\\%t) & \
 robocopy $root\\src $dir /MIR /XD $dir\\target-core $dir\\target-app /NFL /NDL /NJH /NJS /NP >nul & \
 (for %t in (target-core target-app) do if not exist $dir\\%t mklink /J $dir\\%t $root\\%t >nul) & \
 if exist $root\\target-app\\$target\\release\\bundle rmdir /s /q $root\\target-app\\$target\\release\\bundle"
-        "${exec[@]}" cmd /c "if not exist $dir\\3d\\package.json exit 1" ||
+        guest_retry cmd /c "if not exist $dir\\3d\\package.json exit 1" ||
             { echo "windows-vm: $dir was not made from $root\\src" >&2; return 1; }
     else
         dir="$("${exec[@]}" cmd /c "echo %TEMP%" | tr -d '\r\n')\\szf3d-tauri-$(openssl rand -hex 8)"
@@ -272,7 +281,7 @@ run_linux() { # VM name
         # cargo's output and home kept beside it and linked in: the same paths every run, so cargo reuses what did not
         # change. The installers of the last run go first, so none is taken for this one's.
         dir=$root/run
-        "${exec[@]}" "mkdir -p $root/target-core $root/target-app $root/cargo-home $dir && \
+        guest_retry "mkdir -p $root/target-core $root/target-app $root/cargo-home $dir && \
 rsync -a --delete --exclude=/target-core --exclude=/target-app --exclude=/cargo-home $root/src/ $dir/ && \
 for t in target-core target-app cargo-home; do ln -sfn $root/\$t $dir/\$t; done && \
 rm -rf $root/target-app/release/bundle && test -f $dir/3d/package.json"
@@ -287,7 +296,7 @@ rm -rf $root/target-app/release/bundle && test -f $dir/3d/package.json"
         payload | "${exec[@]}" "base64 -d | tar -xzf - -C $dir"
     fi
     if [ -n "${SZF_VM_VENDOR:-}" ]; then
-        "${exec[@]}" "mkdir -p $dir/cargo-home && printf '%s\\n' '[source.crates-io]' 'replace-with = \"vendored\"' \
+        guest_retry "mkdir -p $dir/cargo-home && printf '%s\\n' '[source.crates-io]' 'replace-with = \"vendored\"' \
 '[source.vendored]' 'directory = \"$dir/vendor\"' > $dir/cargo-home/config.toml"
     fi
     if [ "$mode" = check ]; then
@@ -311,9 +320,9 @@ $dir $cli $helper_version $helper_build) > $dir/package.log 2>&1; echo \$? > $di
         [ -n "$status" ] || status=1
         if [ "$status" = 0 ] && [ -n "${SZF_VM_KEEP:-}" ]; then
             local arch
-            arch=$("${exec[@]}" "uname -m")
+            arch=$(guest_retry "uname -m")
             mkdir -p "$SZF_VM_KEEP/linux-$arch"
-            "${exec[@]}" "cd $dir/target-app/release/bundle && tar -cf - deb/*.deb rpm/*.rpm appimage/*.AppImage |
+            guest_retry "cd $dir/target-app/release/bundle && tar -cf - deb/*.deb rpm/*.rpm appimage/*.AppImage |
 base64" | base64 -d | tar -xf - -C "$SZF_VM_KEEP/linux-$arch"
         fi
     else
