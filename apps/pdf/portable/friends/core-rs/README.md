@@ -193,7 +193,7 @@ leave-wifi | rejoin-wifi                           off the Wi-Fi network, radio 
 cellular on|off                                    Android test builds
 status                                             conditions, local STATUS facts, live links, bytes per kind
 restore                                            everything back
-send <friend> <path>                               offers a file, as the Send button does; answers the transfer id
+send <friend> <path|random:<size>>                 offers a file (or random bytes: 10MB, 500kB); answers the transfer id
 nearby                                             who is nearby: name, relation, nearby or conversation id
 request <name|Friends ID>                          asks someone nearby to be friends
 accept <name>                                      accepts their friend request

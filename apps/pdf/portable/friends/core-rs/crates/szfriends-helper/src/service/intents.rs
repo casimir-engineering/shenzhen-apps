@@ -434,9 +434,20 @@ impl State {
             "send" => {
                 let (who, path) = rest.split_once(char::is_whitespace).ok_or("send <friend> <path>")?;
                 let person = self.netsim_person(who, Relation::Friend)?;
+                // `random:<size>` (10MB, 500kB, or bytes): a file of random bytes made here, as a phone has no file
+                // the app may read that a script could put there; staging copies it, so it goes again at once.
+                let path = path.trim();
+                let made = match path.strip_prefix("random:") {
+                    Some(size) => Some(self.netsim_random_file(size)?),
+                    None => None,
+                };
+                let source = made.clone().unwrap_or_else(|| Path::new(path).to_path_buf());
                 let _ = self.store.begin_batch();
-                let offered = self.offer_file(&person.conversation_id, Path::new(path.trim()), None, Some(new_identifier()));
+                let offered = self.offer_file(&person.conversation_id, &source, None, Some(new_identifier()));
                 self.end_store_batch();
+                if let Some(made) = made {
+                    let _ = std::fs::remove_file(made);
+                }
                 let transfer = offered.map_err(failed)?;
                 self.after_send(&person.conversation_id);
                 Ok(format!("sending {transfer}"))
@@ -474,6 +485,26 @@ impl State {
                 self.act(0, intent).map(|answer| answer.to_string()).map_err(failed)
             }
         }
+    }
+
+    /// `<state dir>/netsim-<size>.bin`, `size` random bytes (`10MB`, `500kB` or a number).
+    #[cfg(feature = "netsim")]
+    fn netsim_random_file(&self, size: &str) -> Result<std::path::PathBuf, String> {
+        let (number, unit) = size.split_at(size.find(|c: char| !c.is_ascii_digit()).unwrap_or(size.len()));
+        let bytes = number.parse::<usize>().map_err(|_| format!("send: not a size: {size:?}"))?
+            * match unit {
+                "" | "B" => 1,
+                "kB" | "KB" => 1_000,
+                "MB" => 1_000_000,
+                _ => return Err(format!("send: not a size: {size:?} (B, kB, MB)")),
+            };
+        let mut data = vec![0u8; bytes];
+        for chunk in data.chunks_mut(1 << 16) {
+            szfriends_crypto::random_bytes(chunk);
+        }
+        let path = self.store.state_dir().join(format!("netsim-{size}.bin"));
+        std::fs::write(&path, data).map_err(|e| format!("send: {e}"))?;
+        Ok(path)
     }
 
     /// The one person with `relation` whom `who` names: a conversation id or identity key (hex), or a prefix of
