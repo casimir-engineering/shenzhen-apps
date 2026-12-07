@@ -88,6 +88,10 @@ impl Strings {
             return Some(self.text_with(key, &borrowed));
         }
         if code == "too_many_files" {
+            // copy_shared: a friend's folder too big for one copy.
+            if field == Some("path") {
+                return Some(self.text("error.too_many_files.path"));
+            }
             let key = if has("max") { "error.too_many_files.max" } else { "error.too_many_files" };
             return Some(self.text_with(key, &borrowed));
         }

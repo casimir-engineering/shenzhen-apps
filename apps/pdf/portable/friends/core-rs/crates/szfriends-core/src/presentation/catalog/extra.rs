@@ -104,6 +104,10 @@ pub(super) const LINKS: &[(&str, &str)] = &[
     ("error.link_changed", "The file changed after this link was made. Ask for a new link."),
     ("error.link_failed", "The file couldn’t be received. Try again."),
     ("error.too_many_links", "You have 50 download links already. Revoke one to make another."),
+    // Errors of browsing and copying a friend's shared folders (ADR 0029).
+    ("error.friend_offline", "Can’t reach {name} right now. Try again when they’re nearby or online."),
+    ("error.friend_unsupported", "{name} needs to update their app before you can see their shared folders."),
+    ("error.too_many_files.path", "This folder has too many files to copy at once. Copy its folders one by one."),
 ];
 
 pub(super) const JOIN: &[(&str, &str)] = &[

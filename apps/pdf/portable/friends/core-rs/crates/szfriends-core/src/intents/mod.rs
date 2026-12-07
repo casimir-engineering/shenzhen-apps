@@ -13,6 +13,7 @@ mod gate;
 mod links;
 mod profile;
 mod reply;
+mod shares;
 
 use std::collections::BTreeSet;
 
@@ -25,6 +26,7 @@ pub use compose::text_with_mentions;
 pub use gate::{admit, Admission, KNOWN_INTENTS};
 pub use links::{base64url_encode, friend_link_payload, parse_link_payload, LinkPayload};
 pub use reply::{error_frame, error_message, ok_frame, retryable};
+pub use shares::{SharedFolder, LIST_ITEMS_MAX, SHARED_FOLDERS_MAX};
 
 /// PROTOCOL.md § Limits.
 pub const MESSAGE_BYTES_MAX: usize = 32_768;
@@ -269,6 +271,30 @@ pub enum Intent {
         conversation_id: Option<String>,
     },
     ResetFriends,
+    /// Shared folders (ADR 0029): what this friend may browse here, replacing what they had; none revokes all.
+    SetSharedFolders {
+        conversation_id: String,
+        folders: Vec<SharedFolder>,
+    },
+    ListSharedFolders,
+    /// A friend's shared folders (`folder_id` None), or what one holds at `path`.
+    BrowseShared {
+        conversation_id: String,
+        folder_id: Option<String>,
+        path: String,
+    },
+    StatShared {
+        conversation_id: String,
+        folder_id: String,
+        path: String,
+    },
+    /// Copies a file or folder from a friend's shared folder into `destination` (else where received files go).
+    CopyShared {
+        conversation_id: String,
+        folder_id: String,
+        path: String,
+        destination: Option<String>,
+    },
 }
 
 /// How an error's message is worded for the person.
@@ -462,6 +488,9 @@ pub fn parse(frame: &Value, state: &dyn IntentState) -> Result<Intent> {
         "subscribe" | "unsubscribe" | "set_filter" | "open_conversation" | "load_earlier" | "search_messages"
         | "delete_history" | "reset_friends" => content::parse_reading(kind, frame, state)?,
         "send_message" | "send_files" => content::parse_sending(kind, frame, state)?,
+        "set_shared_folders" | "list_shared_folders" | "browse_shared" | "stat_shared" | "copy_shared" => {
+            shares::parse_shares(kind, frame, state)?
+        }
         "open_link" | "add_from_link" | "receive_link" | "make_download_link" | "revoke_link" => {
             links::parse_link_intent(kind, frame)?
         }

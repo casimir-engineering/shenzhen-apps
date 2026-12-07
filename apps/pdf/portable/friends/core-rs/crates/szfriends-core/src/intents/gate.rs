@@ -6,7 +6,7 @@ use super::{IntentError, Wording};
 
 /// Every intent of protocol 1.0 this helper implements. The assistant_* family needs `assistant.scopes`, which no
 /// helper announces yet, so those are unknown_intent.
-pub const KNOWN_INTENTS: [&str; 57] = [
+pub const KNOWN_INTENTS: [&str; 62] = [
     "ping",
     "activate",
     "subscribe",
@@ -64,7 +64,16 @@ pub const KNOWN_INTENTS: [&str; 57] = [
     "set_notifications",
     "allow_notifications",
     "test_notification_response",
+    "set_shared_folders",
+    "list_shared_folders",
+    "browse_shared",
+    "stat_shared",
+    "copy_shared",
 ];
+
+/// Shared folders (ADR 0029): only while the helper announces `folders.share`.
+pub const SHARES_INTENTS: [&str; 5] =
+    ["set_shared_folders", "list_shared_folders", "browse_shared", "stat_shared", "copy_shared"];
 
 /// System notifications: only while the helper announces `notifications`; the test response only in a test home.
 const NOTIFICATIONS_INTENTS: [&str; 4] =
@@ -143,6 +152,8 @@ pub struct Admission {
     pub files_again: bool,
     /// The helper announces `notifications`.
     pub notifications: bool,
+    /// The helper announces `folders.share`.
+    pub shares: bool,
     /// The helper runs in a test home (`SZFRIENDS_STATE_DIR`): `test_notification_response` is taken.
     pub test_home: bool,
 }
@@ -163,6 +174,7 @@ pub fn admit(kind: &str, state: Admission) -> Result<(), IntentError> {
         || (kind == "set_received_folder" && !state.received_folder)
         || (kind == "fetch_from_friend" && !state.files_again)
         || (NOTIFICATIONS_INTENTS.contains(&kind) && !state.notifications)
+        || (SHARES_INTENTS.contains(&kind) && !state.shares)
         || (kind == "test_notification_response" && !state.test_home)
     {
         return Err(IntentError::new("unknown_intent"));

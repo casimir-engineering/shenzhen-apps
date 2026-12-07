@@ -95,6 +95,7 @@ fn everything() -> Admission {
         received_folder: true,
         files_again: true,
         notifications: true,
+        shares: true,
         test_home: true,
     }
 }
