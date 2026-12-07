@@ -18,6 +18,8 @@ impl State {
             self.again_start(id, &conversation);
             // A request accepted on this session: the friend gets our chain now (nearby/chain.rs).
             self.send_chain_to_friend(id);
+            // Shared-folder requests that waited for this session go now, not at the next tick (shares.rs).
+            self.shares_send_waiting();
         }
         let busy: HashSet<String> = self.sessions.map.values().flat_map(|s| s.in_flight.iter().cloned()).collect();
         let mut pending = self.store.pending_outbox(&conversation).unwrap_or_default();

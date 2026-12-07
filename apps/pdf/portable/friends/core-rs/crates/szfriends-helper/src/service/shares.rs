@@ -285,6 +285,17 @@ impl State {
         if !self.shares.staging.is_empty() {
             self.shares_pump();
         }
+        self.shares_send_waiting();
+        let late: Vec<String> =
+            self.shares.asked.iter().filter(|(_, a)| a.at.elapsed() > ANSWER_WAIT).map(|(q, _)| q.clone()).collect();
+        for q in late {
+            self.share_failed(&q, "friend_offline");
+        }
+    }
+
+    /// Requests waiting for a session with their friend, sent on the one up now (each tick, and as a session starts
+    /// carrying, so a request that brought the session up goes at once).
+    pub(crate) fn shares_send_waiting(&mut self) {
         let waiting: Vec<String> = self.shares.asked.iter().filter(|(_, a)| !a.sent).map(|(q, _)| q.clone()).collect();
         for q in waiting {
             let conversation = self.shares.asked[&q].conversation.clone();
@@ -300,11 +311,6 @@ impl State {
                 let asked = self.shares.asked.get_mut(&q).expect("listed above");
                 (asked.sent, asked.at) = (true, Instant::now());
             }
-        }
-        let late: Vec<String> =
-            self.shares.asked.iter().filter(|(_, a)| a.at.elapsed() > ANSWER_WAIT).map(|(q, _)| q.clone()).collect();
-        for q in late {
-            self.share_failed(&q, "friend_offline");
         }
     }
 
