@@ -91,6 +91,19 @@ the path is abandoned, not three PTOs later (that wait stalled a stream 3.8 s wi
 builds a shaper on iroh's own IP sockets, so netsim keeps iroh's hole punching. Measured on 2026-12-07 before the change: a dropped Wi-Fi mid-transfer stalled 13 s and ended
 the session as silent.
 
+**Amended 2026-12-07, later: quiet paths and the hole-punch pace.** Two more marked changes. A path that goes quiet
+(another usable path heard from the peer later than it by more than its base PTO, at least 100 ms; once a PTO has fired
+only ACKs count) carries no data, ACKs or flow control, and at each of its PTOs its in-flight data is declared lost
+and its backoff held at one PTO; while the connection is busy a quiet path with nothing in flight is pinged, so it is
+used again as soon as it answers. This is what keeps a blocked path from holding a share of the stream until the idle
+timeout, with no network change to tell iroh. Second, while a peer is reachable only through the relay, iroh retries
+hole punching at the route planner's pace for that friend instead of its fixed 60 s: every 1 s while data moves, every
+5 s while a conversation with them is open, otherwise iroh's own interval (so a friend behind a symmetric NAT does not
+keep phones awake). Measured 2026-12-07 at helper build 26120454 and APK 2266, Mac to tablet, 50 MB, progress sampled
+every 0.25 s: Wi-Fi dropped mid-transfer, longest pause 0.5 s, same session, done 3.4 s after the drop; LAN, Bluetooth
+and Internet blocked for 5 s with the relay open, longest pause 1.0 s, then direct Internet carrying again 0.8 s after
+it was unblocked, same session; the Mac helper idles at 0.6% CPU with a relay-only friend.
+
 A new crate `szfriends-quic`: quinn (quinn-proto with quinn's runtime on one tokio thread inside the crate, so the
 rest of the core stays on its threads and channels), rustls with ring, quinn's CUBIC controller. A session runs over
 one bidirectional QUIC stream exactly as over TCP today: the Noise session, the frames, lanes, the scheduler and the
