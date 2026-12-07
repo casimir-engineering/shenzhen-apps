@@ -44,3 +44,28 @@ device settings.
 16. Linux helper (ARM64 container): LAN over iroh with a Mac test home.
 17. Windows helper (ARM64 VM) with the UDP rule: LAN over iroh; without it: protocol 2.
 18. Android share from another app of an unreadable item: a short message, no crash.
+
+## Run 2026-12-07
+
+Mac test home "Stack test Mac" (helper 26120457 plus the relay block below, netsim) and the Boox tablet (3D test APK
+2270, netsim); the owner's phone was not available. Rates are the receiver's bytes per 0.25 s sample over the
+transfer; each "log" line is that side's own.
+
+| Row | Result | Rate and notes | Log, Mac side | Log, other side |
+| --- | --- | --- | --- | --- |
+| 1 Handover | pass | Read only on the owner's Mac: build 26120435 took over the existing store with its history and key; every start since has served the next build (now 26120452), no Keychain prompt logged | `store made without an identity record (holds history: true): recording this key` | `serving build 26120452 (26.12.4)` |
+| 2 History | pass | Read only: the store the helper serves holds 10 friends and 137 messages; ShenzhenPDF, Files and 3D all reach that one helper (pid 71094). The apps' windows were not opened | `session up #2 (Friend, LAN, we dialed) friend 23f3696f: Friends protocol 3` | (one helper for all three apps) |
+| 3 Message and file each way | pass (test identities) | The owner's own data shows files sent since the switch but nothing received, so this ran between the Mac test home and the tablet: a message each way (both delivered), 80 MB each way as in row 4 | `transfer f6697354 to friend c55a930e via Internet #4: finished after 5.7 s, … 13.3 MB/s` | `… e2e row 3: tablet to Mac` received, status Delivered on the Mac's own message |
+| 4 LAN over iroh | pass | Mac to tablet 80 MB in 4.4 s, 18.6 MB/s (LAN 52.5, Internet 28.6 MB: every path at once); tablet to Mac 80 MB in 4.6 s, 18.2 MB/s; longest pause 0.26 s | `session up #4 (Incoming, LAN over iroh, they dialed) friend c55a930e: Friends protocol 3, AES session` | `session up #0 (Friend, LAN over iroh, we dialed) friend 0b1701d2: Friends protocol 3, AES session` |
+| 5a Download here from own device | not runnable with the allowed devices | Needs two devices of one person; the Mac test home and the tablet are friends, and the phone was off limits | | |
+| 5b Get again from a friend | pass | 60 MB received, deleted on the tablet, fetched again from the Mac: 18.7 MB/s | `transfer b125568b to friend c55a930e via Internet #4: finished after 3.4 s` | `pull b125568b after 2.0 s: 37.7 MB of 60.0 MB here (18.71 MB/s lately) … friend #0 on Internet` |
+| 6 Wi-Fi drop | pass (check 3, run i, not re-run) | 50 MB, Wi-Fi dropped 6 s in: longest pause 0.5 s, same session, done 3.4 s after the drop | `session #10: now on Internet (dialed over the LAN, …)` | `transfer a986e6fb from friend 0b1701d2 via Internet #44: all bytes here … after 9.2 s` |
+| 7 Internet only | pass | LAN, direct Wi-Fi and Bluetooth blocked on both: 60 MB in 3.3 s, 18.4 MB/s, all on Internet, longest pause 0.26 s | `transfer 1c5156ff to friend c55a930e via Internet #4: finished after 3.5 s, … 16.4 MB/s` | `transfer 1c5156ff from friend 0b1701d2 via Internet #0: all bytes here … 18.5 MB/s` |
+| 8 Relay only | pass (check 4, run h, not re-run) | LAN, Bluetooth and Internet blocked 5 s mid-transfer: the relay carried on, longest pause 1.0 s; direct again 0.8 s after the unblock; same session | | |
+| 9 Bluetooth only | not runnable reliably | A Bluetooth lane formed once (2 MB in 5.7 s, 341 KB/s), but the relay could not be blocked then and carried about half. With the relay block added, no Bluetooth lane formed in three tries of 90 s: the Mac test home shares the Mac's radio with the owner's helper, and the tablet sees the Mac test home on the LAN only | `lane up #18 (Friend, Bluetooth, we dialed) friend c55a930e: lane of #4, Friends protocol 3` | `routes friend 0b1701d2: seen on [LAN], live None` |
+| 10 Route icons | pass (check 1, not re-run) | At rest both icons slate; during a 50 MB transfer LAN green and Internet purple in three shots, slate after. No VPN on these devices, so the shield was not shown | | |
+| 15 Released peers | pass | The released helper (26.12.4-1 tree, build 26120401) in a test home with the current one: 100 MB each way over TCP on the LAN, protocol 2. The tablet against the Mac test home with `SZFRIENDS_TEST_QUIC=0`: TCP on the LAN plus the data channel joining as Internet, 60 MB each way at 16.8 and 13.1 MB/s, protocol 2 on both sides | `session up #0 (Friend, LAN over TCP, we dialed) friend af3ed63e: Friends protocol 2, AES session` | released: `session up #1 (Incoming, LAN, they dialed) friend d8ac8bb3: … Friends protocol 2`; tablet: `session up #66 (Incoming, Internet, they dialed) friend 0b1701d2: Friends protocol 2` |
+
+Fixed during the run: `block relay` blocked nothing, because iroh's relay is its own transport, so a "Bluetooth only"
+check still sent half its bytes through the relay. Test builds now count relay datagrams and drop them while the relay
+is blocked (`vendor/iroh/src/szf.rs`, change 7).
