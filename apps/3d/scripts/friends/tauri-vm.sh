@@ -170,8 +170,15 @@ windows_installers() { # guest dir, Rust target, guest node.exe; uses $vm's exec
     # writes "installers built" (cmd expands %ERRORLEVEL% before the line runs, so it cannot say). build.done says
     # the batch ended: Parallels sometimes ends the call early ("PrlJob_GetRetCode: Invalid argument") while the
     # build goes on in the guest, so the log is read once that file is there.
-    "${exec[@]}" cmd /c "del $dir\\build.done 2>nul & $dir\\build.cmd > $dir\\build.log 2>&1 & echo done> \
-$dir\\build.done" >/dev/null 2>&1 || true
+    # build.started says the call reached the guest; one that did not is made again.
+    local attempt
+    for attempt in 1 2 3; do
+        guest_retry cmd /c "del $dir\\build.started $dir\\build.done 2>nul & exit 0" >/dev/null
+        "${exec[@]}" cmd /c "echo started> $dir\\build.started & $dir\\build.cmd > $dir\\build.log 2>&1 & \
+echo done> $dir\\build.done" >/dev/null 2>&1 || true
+        guest_retry cmd /c "if exist $dir\\build.started echo started" | grep -q started && break
+        [ "$attempt" -lt 3 ] || { echo "windows-vm: the build never started in the guest" >&2; return 1; }
+    done
     guest_wait "$dir\\build.done" 'cmd /c if exist %s echo done' || return 1
     local log
     log=$(guest_retry cmd /c "type $dir\\build.log" | tr -d '\r')
@@ -311,9 +318,16 @@ cd $dir/3d/src-tauri && cargo check --features $features --config \"$patch\" 2>&
         # A guest clock that has run off confuses incremental builds' timestamps: never incremental here.
         # The check's output and status go to files in the guest, read once the status is there: Parallels sometimes
         # ends a long call early ("PrlJob_GetRetCode: Invalid argument") while the build goes on in the guest.
-        "${exec[@]}" "rm -f $dir/package.status; ($setup export CARGO_HOME=$dir/cargo-home CARGO_INCREMENTAL=0 \
-${SZF_VM_VENDOR:+CARGO_NET_OFFLINE=true}; bash $dir/3d/scripts/friends/tauri-package-check.sh \
+        # package.started says the call reached the guest; one that did not is made again.
+        local attempt
+        for attempt in 1 2 3; do
+            guest_retry "rm -f $dir/package.started $dir/package.status" >/dev/null
+            "${exec[@]}" "touch $dir/package.started; ($setup export CARGO_HOME=$dir/cargo-home \
+CARGO_INCREMENTAL=0 ${SZF_VM_VENDOR:+CARGO_NET_OFFLINE=true}; bash $dir/3d/scripts/friends/tauri-package-check.sh \
 $dir $cli $helper_version $helper_build) > $dir/package.log 2>&1; echo \$? > $dir/package.status" >/dev/null 2>&1 || true
+            guest_retry "test -f $dir/package.started && echo started" | grep -q started && break
+            [ "$attempt" -lt 3 ] || { echo "linux-vm: the package check never started in the guest" >&2; return 1; }
+        done
         guest_wait "$dir/package.status" 'test -f %s && echo done' || return 1
         guest_retry "cat $dir/package.log"
         status=$(guest_retry "cat $dir/package.status" | tr -dc 0-9)
