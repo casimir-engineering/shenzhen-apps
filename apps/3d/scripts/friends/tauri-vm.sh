@@ -283,6 +283,14 @@ run_linux() { # VM name
         case "$root" in *' '* | *"'"* | *'"'*) echo "linux-vm: no usable directory ($root)" >&2; return 1 ;; esac
         local as_root=()
         [ "${SZF_VM_AS_ROOT:-0}" = 1 ] && as_root=(--as-root)
+        # The guest's clock against this Mac's, before anything is written there: a guest that once ran with its
+        # clock far ahead (2121 on 2026-12-08, after a suspend) left files dated then, and the RPM bundler stops on
+        # any time past 2106 ("timestamp conversion error: Overflow"). A clock more than a day off stops the build;
+        # files dated more than an hour ahead of a right clock get its time.
+        guest_retry "now=\$(date +%s); host=$(date +%s); off=\$((now - host)); \
+if [ \${off#-} -gt 86400 ]; then echo \"linux-vm: the guest's clock is \$(date -u) (\$off s off this Mac's); \
+let it catch up first\" >&2; exit 1; fi; mkdir -p $root && \
+find $root -xdev -newermt @\$((now + 3600)) -exec touch -h -d @\$now {} +" || return 1
         sync_persistent linux "$vm" "$root" ${as_root[@]+"${as_root[@]}"} || return 1
         # A fresh copy of the tree each run (rsync --delete removes what the last run added) at the same path, with
         # cargo's output and home kept beside it and linked in: the same paths every run, so cargo reuses what did not
