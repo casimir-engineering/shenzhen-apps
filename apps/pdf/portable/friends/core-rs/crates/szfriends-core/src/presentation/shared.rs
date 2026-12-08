@@ -171,6 +171,12 @@ impl SnapshotBuilder {
         self.audience().has("files.share")
     }
 
+    /// A guest app on a phone (`friends.guest`, ADR 0030): another app on the phone holds Friends for every app, so
+    /// what only that app can do (Reset, using an existing profile here) is not offered here.
+    pub(crate) fn in_guest(&self) -> bool {
+        self.audience().has("friends.guest")
+    }
+
     /// `show_file`'s label: "Show in Finder" and its kin, or on a phone "Share…".
     pub(crate) fn show_file_label(&self) -> String {
         if self.on_phone() {

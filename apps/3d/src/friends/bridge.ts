@@ -58,6 +58,8 @@ export interface FriendsBridge {
   token(): Promise<string>;
   openFile(path: string): Promise<boolean>;
   showFile(path: string): Promise<boolean>;
+  /** Phones whose host declares `files.locate`: the received file among the person's files, selected. */
+  locateFile?(path: string): Promise<boolean>;
   /** The system's folder picker, starting at `start`; the folder chosen, or null. Electron's; Tauri builds use the
    * dialog plugin instead (chooseFolder below). */
   chooseFolder?(start?: string | null): Promise<string | null>;

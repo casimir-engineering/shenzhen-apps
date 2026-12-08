@@ -445,12 +445,13 @@ export type SettingsData = {
     action_label: string;
     confirm: Confirm;
   };
+  /** Null in a guest app (`friends.guest`): the app holding Friends on the phone offers it. */
   reset: {
     label: string;
     note: string;
     action_label: string;
     confirm: Confirm;
-  };
+  } | null;
   /** While offered: using the person's existing profile here. */
   join?: { label: string; note: string; action: Action };
   /** With the helper capability notifications: this device's notification switches (PROTOCOL.md § Notifications). */

@@ -5,6 +5,7 @@
 //   Android version.
 // - seal, unseal, forget: the Friends key, sealed with an AES-GCM key the Android Keystore holds and never exports.
 // - share: a received file to Save… (the system's document picker), Share… (the share sheet) or Show in SZ Files.
+// - locate: a received file shown in SZ Files, selected (Locate).
 // - openFile: a received file, any format, in the app that opens it (an APK in the system's installer).
 // - pickFiles, sharedFiles: Attach files (the system's document picker, any type, several at once) and files other
 //   apps shared with this one (ShareActivity), each copied into the folder Rust names as it is read.
@@ -286,6 +287,26 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     @JvmStatic
     var locate: ((path: String) -> Boolean)? = null
 
+    /**
+     * Whether Locate can show a received file here: the app shows files itself ([locate]) or SZ Files beside it (the
+     * same test suffix) does. An app declares `files.locate` in its hello when it can.
+     */
+    @JvmStatic
+    fun showsFiles(context: android.content.Context): Boolean = locate != null || filesAppFor(context) != null
+
+    /** SZ Files beside the app (the same test suffix), when it is installed and shows files for other apps. */
+    @JvmStatic
+    fun filesAppFor(context: android.content.Context): String? {
+      val suffix = app.shenzhen.friends.home.FriendsHome.suffixOf(context.packageName)
+      val name = if (suffix.isEmpty()) SZ_FILES else "$SZ_FILES.$suffix"
+      val found = try {
+        Intent(ACTION_SHOW_FILE).setPackage(name).resolveActivity(context.packageManager)
+      } catch (e: Exception) {
+        null
+      }
+      return if (found?.packageName == name) name else null
+    }
+
     /** What SZ Files answers to show a file (its own entry point), and the extra naming the file. */
     const val ACTION_SHOW_FILE = "com.intuition.szfiles.action.SHOW_FILE"
     const val EXTRA_PATH = "com.intuition.szfiles.extra.PATH"
@@ -542,16 +563,7 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
       ?: "application/octet-stream"
 
   /** SZ Files beside this app (the same test suffix), when it is installed and shows files for other apps. */
-  private fun filesApp(): String? {
-    val suffix = app.shenzhen.friends.home.FriendsHome.suffixOf(activity.packageName)
-    val name = if (suffix.isEmpty()) SZ_FILES else "$SZ_FILES.$suffix"
-    val found = try {
-      Intent(ACTION_SHOW_FILE).setPackage(name).resolveActivity(activity.packageManager)
-    } catch (e: Exception) {
-      null
-    }
-    return if (found?.packageName == name) name else null
-  }
+  private fun filesApp(): String? = filesAppFor(activity)
 
   /** Whether Locate can show `path` (a file on this phone, by its path). */
   private fun canLocate(path: String?): Boolean =
@@ -574,6 +586,15 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     } catch (e: Exception) {
       false
     }
+  }
+
+  /** Locate on a received file (an app that declares `files.locate`): the file in SZ Files, selected. */
+  @Command
+  fun locate(invoke: Invoke) {
+    val args = invoke.parseArgs(PathArgs::class.java)
+    val where = args.locate ?: args.path
+    if (!canLocate(where)) return done(invoke, false)
+    ui.runOnUiThread { done(invoke, locateFile(where)) }
   }
 
   /**

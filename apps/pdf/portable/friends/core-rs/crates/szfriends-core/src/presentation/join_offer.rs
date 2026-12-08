@@ -51,6 +51,10 @@ impl SnapshotBuilder {
     /// nobody to lose, else Reset Friends first, with a confirmation that says what goes, and the join view after it
     /// (`then`, which the view keeps to itself). None where it is not offered.
     fn join_offer_action(&self, style: &str) -> Option<Map<String, Value>> {
+        // A guest app: the app holding Friends on this phone offers it (ADR 0030).
+        if self.in_guest() {
+            return None;
+        }
         let facts = self.devices.as_ref()?;
         if facts.removed || !(facts.join_offered || facts.join_replaces) {
             return None;

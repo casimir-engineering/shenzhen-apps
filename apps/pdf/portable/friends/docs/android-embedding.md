@@ -127,6 +127,12 @@ Attach and shared files: stage into a new folder under `noBackupFilesDir/Friends
 `sharedFiles` with it, and send the `[{path}]` it answers with `send_files`, as the plugin does. Every path in a
 `send_files` goes through `prepareFiles` first (in a guest the home cannot read this app's private files).
 
+`command` also runs `locate` {path}: Locate on a received file, shown in SZ Files with it selected (SZ Files itself
+sets `FriendsPlugin.locate`). An app that can (`FriendsPlugin.showsFiles(context)`) declares `files.locate` in its
+hello, and its received files carry Locate between Open and Share…. A guest (`role()` is `guest`) declares
+`friends.guest` and leaves out `background.reachable`: Stay reachable, Reset and using an existing profile are the
+home app's.
+
 `command` also runs `openFile` {path}: Open on a received file of any format, in the app that opens it on the phone
 (an APK goes to the installer, after the person allows this app to install apps); when none opens the format the
 person is told so, with Show in SZ Files. `share`'s dialog offers Show in SZ Files too (SZ Files itself sets

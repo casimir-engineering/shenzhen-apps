@@ -22,11 +22,16 @@ pub use share::{ShareMenu, LINK_DAYS};
 
 const MAX_OFFERED_FILES: usize = 4096;
 
-/// What the app's panel implements, and on a phone `files.share`: received files go to the share sheet.
-fn client_capabilities(app: &[String]) -> Vec<String> {
+/// What the app's panel implements, and on a phone `files.share`: received files go to the share sheet. A guest
+/// (ADR 0030) says so (`friends.guest`) and does not keep Friends running in the background: the home app does.
+fn client_capabilities(app: &[String], guest: bool) -> Vec<String> {
     let mut capabilities = app.to_vec();
     if cfg!(any(target_os = "android", target_os = "ios")) && !capabilities.iter().any(|c| c == "files.share") {
         capabilities.push("files.share".into());
+    }
+    if guest {
+        capabilities.retain(|c| c != "background.reachable");
+        capabilities.push("friends.guest".into());
     }
     capabilities
 }
@@ -212,7 +217,7 @@ impl<R: Runtime> Host<R> {
             app_version: self.config.app_version.clone(),
             toolkit: "tauri".into(),
             reveal_in: crate::reveal_in().into(),
-            capabilities: client_capabilities(&self.config.capabilities),
+            capabilities: client_capabilities(&self.config.capabilities, self.guest()),
             open_formats: self.config.open_formats.clone(),
             locale: self.config.locale.clone(),
             // Where a notification's click opens this app (ADR 0017): the scheme its Friends links use.

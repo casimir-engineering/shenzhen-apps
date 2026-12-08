@@ -229,6 +229,8 @@ export async function runAction(
       await panel.bridge.openFile(action.path);
     if (action.action === "show_file" && action.path)
       await panel.bridge.showFile(action.path);
+    if (action.action === "locate_file" && action.path)
+      await panel.bridge.locateFile?.(action.path);
     if (action.action === "open_settings" && action.settings_target)
       await panel.bridge.openSettings(action.settings_target);
     // Settings' Change…: the picker starts at the folder now (the row puts it in `path`).

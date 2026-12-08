@@ -262,6 +262,8 @@ Lowercase dotted strings. Unknown ones are ignored on both sides.
 | `notifications.focus` | The host sends `set_focus` (§ Notifications) |
 | `notifications.ask` | The host shows the list's `notifications` banner with its `dismiss` action (macOS, iOS) |
 | `background.reachable` | An Android host that can keep Friends running in the background: Settings carries `notifications.background` |
+| `files.locate` | A phone app that can show a received file among the person's files (SZ Files, or another app beside it): with `files.share`, a received file carries Locate (`locate_file` with `path`) between Open and Share…; the view hands it to the host |
+| `friends.guest` | An app on a phone whose Friends another app holds for every app there (ADR 0030): Settings carries no `reset` (null), no `join` and no `notifications.background`, and the list no `join`; the app holding Friends offers them |
 | `transfers.progress` | The host draws a moving transfer's progress by route (§ Fast transfers): `progress` carries `routes`, `segments`, `amount_label`, `time_left_label`, `detail_label` and `finishing`, and `route_note` is null unless the Wi-Fi Direct boost has something to say. A transfer that ended carries `route_segments`, a thin bar of how it went through, when the helper kept it |
 | `transfers.boost` | The host shows the Wi-Fi Direct boost's question on a transfer: its `route_note` and the actions Go faster (`boost_transfer`) and Not now (`skip_boost`) (§ Fast transfers). Without it no view of that device asks, and the device never leaves its Wi-Fi network |
 
@@ -944,7 +946,7 @@ The new computer's side of joining a person's existing profile, with the helper 
   with the item's `transfer_id`, `add_from_mention` with the action's own `friends_id`, `identity_key` and `name`, and likewise
   `revoke_device` with its `device_id`, `approve_join` and `deny_join` with its `join_id`, `join_profile` with its
   `friends_id`) or a client-side action (`open_file`,
-  `show_file` with `path`; `open_settings` with `settings_target`; `choose_received_folder`, § Views, `settings`;
+  `show_file` and `locate_file` with `path`; `open_settings` with `settings_target`; `choose_received_folder`, § Views, `settings`;
   `open_join`, which shows the `join` view, § Joining). `label` and `style` (`primary`, `secondary`,
   `link`, `destructive`) are display-ready; `note` is an optional explanation shown under the button. When
   `confirm` is present the view asks with that dialog first and sends the intent only on its confirm button;
@@ -2021,7 +2023,7 @@ state: enum(carrying,idle)   # carrying: file bytes or their acknowledgements cr
 ```
 
 ```schema type.action
-action: enum(accept_request,decline_request,cancel_request,block,unblock,remove_friend,send_request,add_from_mention,accept_offer,decline_offer,cancel_transfer,cancel_message,retry_item,mark_verified,accept_key_change,dismiss_banner,start_visibility,stop_visibility,activate,reset_friends,delete_history,open_file,show_file,open_settings,add_from_link,receive_link,reset_friend_link,revoke_link,revoke_device,fetch_from_device,fetch_from_friend,boost_transfer,skip_boost,join_profile,cancel_join,approve_join,deny_join,choose_received_folder,open_join,allow_notifications)
+action: enum(accept_request,decline_request,cancel_request,block,unblock,remove_friend,send_request,add_from_mention,accept_offer,decline_offer,cancel_transfer,cancel_message,retry_item,mark_verified,accept_key_change,dismiss_banner,start_visibility,stop_visibility,activate,reset_friends,delete_history,open_file,show_file,open_settings,add_from_link,receive_link,reset_friend_link,revoke_link,revoke_device,fetch_from_device,fetch_from_friend,boost_transfer,skip_boost,join_profile,cancel_join,approve_join,deny_join,choose_received_folder,open_join,allow_notifications,locate_file)
 label: string
 style: enum(primary,secondary,link,destructive)
 note?: string|null
@@ -2029,7 +2031,7 @@ confirm?: @confirm|null      # ask first; reset_friends and remove_friend always
                              # carry an `option`, § Shared objects, Action)
 arm?: @arm|null              # ask for a second click first; block always carries one
 then?: enum(open_join)|null  # reset_friends only, for the view: what it shows once the reset succeeded; never sent
-path: string when action=open_file,show_file
+path: string when action=open_file,show_file,locate_file
 settings_target: enum(local_network_privacy,bluetooth_privacy,bluetooth,wifi,notifications) when action=open_settings
 kind?: enum(id_changed,notifications) when action=dismiss_banner   # absent means id_changed
 friends_id: string when action=add_from_mention,join_profile   # the intent's fields, sent as they are
@@ -2532,6 +2534,7 @@ data.history.label: string
 data.history.note: string        # "Stored on this computer…"; "this device" with `files.share`
 data.history.action_label: string
 data.history.confirm: @confirm
+data.reset: object|null          # null in a guest app (`friends.guest`)
 data.reset.label: string
 data.reset.note: string
 data.reset.action_label: string
