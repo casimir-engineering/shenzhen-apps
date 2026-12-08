@@ -205,7 +205,7 @@ impl PhoneConnector {
             return;
         }
         log("the Friends home is taking this app's account: stopping the core here");
-        standalone.stop_core();
+        standalone.halt();
     }
 }
 

@@ -7,3 +7,5 @@
 # fields' generic types (List<List<String>>, Map<String, String>).
 -keep @interface app.tauri.annotation.**
 -keepattributes RuntimeVisibleAnnotations,Signature,InnerClasses,EnclosingMethod
+# One Friends per phone (ADR 0030): HomeService finds the embedded core by this name.
+-keep class app.shenzhen.friends.embed.HomeCore { public static ** INSTANCE; *; }

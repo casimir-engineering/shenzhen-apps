@@ -267,6 +267,18 @@ private fun unhex(text: String): ByteArray? {
 
 @TauriPlugin
 class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
+  companion object {
+    /**
+     * The activity in front, for dialogs and activities started from here, when this plugin was made before any
+     * activity existed (a Friends home started by a guest, ADR 0030; an app without Tauri sets it). Unset in a
+     * Tauri app: the plugin's own activity.
+     */
+    @JvmStatic
+    var uiActivity: (() -> Activity?)? = null
+  }
+
+  private val ui: Activity get() = uiActivity?.invoke() ?: activity
+
   /** The file waiting for the document picker's answer (Save…). */
   private var saving: Received? = null
   /** Where Attach files copies what the document picker gives. */
@@ -492,7 +504,9 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
   private fun received(path: String): Received? {
     if (path.startsWith("content://")) {
       val uri = Uri.parse(path)
-      if (uri.authority != MediaStore.AUTHORITY) return null
+      // MediaStore's (publishDownload on Android 10), or a copy the phone's Friends home handed this guest (ADR 0030).
+      val authority = uri.authority ?: return null
+      if (authority != MediaStore.AUTHORITY && !authority.endsWith(".szfriends.share")) return null
       val name = try {
         activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
           if (it.moveToFirst()) it.getString(0) else null
@@ -519,8 +533,9 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
   fun share(invoke: Invoke) {
     val args = invoke.parseArgs(PathArgs::class.java)
     val file = received(args.path) ?: return done(invoke, false)
-    activity.runOnUiThread {
-      AlertDialog.Builder(activity)
+    val ui = this.ui
+    ui.runOnUiThread {
+      AlertDialog.Builder(ui)
         .setTitle(file.name)
         .setItems(arrayOf("Save…", "Share…")) { _, which ->
           if (which == 0) save(invoke, file) else send(invoke, file)
@@ -572,7 +587,8 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
           .setType(mimeType(file.name))
           .putExtra(Intent.EXTRA_STREAM, uri)
           .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        activity.runOnUiThread { activity.startActivity(Intent.createChooser(intent, null)) }
+        val ui = this.ui
+        ui.runOnUiThread { ui.startActivity(Intent.createChooser(intent, null)) }
         done(invoke, true)
       } catch (e: Exception) {
         done(invoke, false)
@@ -844,9 +860,10 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
         Intent(Intent.ACTION_VIEW, uri)
       }
     }
-    activity.runOnUiThread {
+    val ui = this.ui
+    ui.runOnUiThread {
       val opened = try {
-        activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ui.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
       } catch (e: Exception) {
         false

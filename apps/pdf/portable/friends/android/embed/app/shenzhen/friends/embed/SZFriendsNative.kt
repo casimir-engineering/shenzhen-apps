@@ -14,6 +14,15 @@ internal object SZFriendsNative {
 
     @JvmStatic external fun stop()
 
+    /** Locates Friends without opening this app's own connection: a home started for a guest (ADR 0030). */
+    @JvmStatic external fun boot(config: String, bridge: Bridge): Boolean
+
+    /** A guest's socket, detached (Rust owns and closes it): one more connection to the core. */
+    @JvmStatic external fun serve(fd: Int): Boolean
+
+    /** Stops the core for good in this process (its account moved or was put aside); blocks a few seconds at most. */
+    @JvmStatic external fun halt()
+
     /** What a Channel sent, for the Rust callback registered under `id`. */
     @JvmStatic external fun channel(id: Long, data: String)
 }

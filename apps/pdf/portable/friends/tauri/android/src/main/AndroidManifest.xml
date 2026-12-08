@@ -12,6 +12,11 @@
   of the phone BootReceiver says Friends stopped (Android starts no app by itself) and its tap opens the app;
   ReplyReceiver takes a message notification's Reply. ShareActivity is "Send to a friend" in the share sheet: files
   from any app go to the app's own activity, and Friends opens to choose who receives them.
+  One Friends per phone (ADR 0030): HomeService, guarded by a signature permission, is how the apps with Friends find
+  each other (the <queries> below) and how the home serves the others; HomeActivity is the home's own transparent
+  activity a guest opens when the home needs one. The meta-data `szfriends.home` says whether this app can run the
+  core from that service (`home`, an app with the embedded library) or not (`guest`): a Tauri app overrides it in its
+  own manifest with tools:replace="android:value".
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -43,6 +48,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <permission
+        android:name="app.shenzhen.friends.permission.HOME"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="app.shenzhen.friends.permission.HOME" />
+
+    <queries>
+        <intent>
+            <action android:name="app.shenzhen.friends.action.HOME" />
+        </intent>
+    </queries>
 
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
@@ -96,5 +112,25 @@
         <receiver
             android:name="app.shenzhen.friends.notify.ReplyReceiver"
             android:exported="false" />
+
+        <service
+            android:name="app.shenzhen.friends.home.HomeService"
+            android:exported="true"
+            android:permission="app.shenzhen.friends.permission.HOME">
+            <intent-filter>
+                <action android:name="app.shenzhen.friends.action.HOME" />
+            </intent-filter>
+            <meta-data
+                android:name="szfriends.home"
+                android:value="home" />
+        </service>
+        <activity
+            android:name="app.shenzhen.friends.home.HomeActivity"
+            android:exported="true"
+            android:permission="app.shenzhen.friends.permission.HOME"
+            android:excludeFromRecents="true"
+            android:noHistory="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

@@ -56,8 +56,9 @@ object TauriGuest {
         val home = client.homePackage ?: return mapOf("error" to "no Friends home on this phone")
         val answer = HashMap<String, Any>()
         answer["home"] = home
+        // The home's own word for its no-backup folder (Account.BASE), else where every app keeps it.
         val described = try {
-            client.describe().getString("base")
+            client.describe().getString(Account.BASE)?.let { File(it, "Friends").absolutePath }
         } catch (e: Exception) {
             null
         }
