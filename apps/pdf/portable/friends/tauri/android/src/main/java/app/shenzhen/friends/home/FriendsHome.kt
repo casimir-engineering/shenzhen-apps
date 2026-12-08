@@ -1,0 +1,207 @@
+// One Friends per phone (ADR 0030): which app on this phone is the Friends home, which are its guests.
+//
+// Every app with Friends declares HomeService (AndroidManifest.xml) answering ACTION_HOME, with the meta-data
+// `szfriends.home` = `home` (it can run the core from that service: an app with the embedded library) or `guest` (a
+// Tauri app, whose core starts only with its activity). The candidates are the installed packages answering the
+// action that hold this app's signing certificate and share its test suffix. The home is the first home-capable
+// candidate in the order SZ Files, ShenzhenPDF, then any other by package name; every app computes the same answer
+// from the same facts, so nothing is elected. With no capable candidate a guest-only app runs its own core:
+// standalone.
+
+package app.shenzhen.friends.home
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.ParcelFileDescriptor
+
+object FriendsHome {
+    /** What a guest binds to, and what the apps find each other by (`<queries>`). */
+    const val ACTION_HOME = "app.shenzhen.friends.action.HOME"
+
+    /** The signature permission guarding HomeService and HomeActivity. */
+    const val PERMISSION = "app.shenzhen.friends.permission.HOME"
+
+    /** HomeService's meta-data: `home` or `guest`. */
+    const val META_ROLE = "szfriends.home"
+
+    /**
+     * Test and debuggable builds only: the base package (`com.intuition.shenzhenpdf`) put first in the order, so a
+     * home can be moved between apps on a test phone without new identities. `adb shell setprop debug.szfriends.home
+     * com.intuition.shenzhenpdf`; an empty value restores the order.
+     */
+    const val DEBUG_ORDER_PROPERTY = "debug.szfriends.home"
+
+    /** The release packages in home order; a test build adds `.<suffix>` to one of these. */
+    val ORDER = listOf("com.intuition.szfiles", "com.intuition.shenzhenpdf")
+
+    /** Other release packages known to carry Friends, for their test suffix. */
+    private val KNOWN = ORDER + listOf("com.shenzhen3d.viewer")
+
+    sealed class Role {
+        /** This app runs the core for every app with Friends on the phone. */
+        object Home : Role() {
+            override fun toString() = "home"
+        }
+
+        /** Another app runs it; this one speaks to it through HomeService. */
+        data class Guest(val homePackage: String) : Role() {
+            override fun toString() = "guest"
+        }
+
+        /** No app here can be a home: this guest-only app runs its own core, as before ADR 0030. */
+        object Standalone : Role() {
+            override fun toString() = "standalone"
+        }
+    }
+
+    /** One app answering ACTION_HOME with this app's certificate and suffix. */
+    data class Candidate(val packageName: String, val homeCapable: Boolean)
+
+    /**
+     * What an app needs from its own core, when it has one in this process (an embedded app registers it, a Tauri app
+     * may): HomeService serves guests and answers a move through it.
+     */
+    interface Core {
+        /** Starts the core if it is not running (blocking; never on the main thread) and gives it a connection. */
+        fun serve(socket: ParcelFileDescriptor): Boolean
+
+        /** In front when the app itself or any guest is. */
+        fun foreground(inFront: Boolean)
+
+        /** Whether the core runs in this process now. */
+        fun running(): Boolean
+
+        /** Stops the core for good in this process (a move or a retirement), so its folder can be read or renamed. */
+        fun halt()
+
+        /** HomeActivity was created: permissions and pickers the core asked for while no activity was there run on it. */
+        fun activity(activity: androidx.activity.ComponentActivity) {}
+    }
+
+    /** The application, once HomeService or the app's own Friends code has run in this process. */
+    @Volatile
+    var appContext: Context? = null
+
+    /**
+     * This process's core, if it has one. An embedded app's is found by name (the class is in the facade, which a
+     * Tauri app does not compile), so a home started by a guest's bind finds it before anything else ran.
+     */
+    @Volatile
+    var core: Core? = null
+        get() {
+            field?.let { return it }
+            val found = try {
+                Class.forName("app.shenzhen.friends.embed.HomeCore").getField("INSTANCE").get(null) as? Core
+            } catch (e: Throwable) {
+                null
+            }
+            if (found != null) field = found
+            return found
+        }
+
+    /** The suffix a test build adds to its release package ("" for a release build or an unknown package). */
+    fun suffixOf(packageName: String): String {
+        for (base in KNOWN) {
+            if (packageName == base) return ""
+            if (packageName.startsWith("$base.")) return packageName.substring(base.length + 1)
+        }
+        return ""
+    }
+
+    /** The release package `packageName` is a build of (itself when unknown). */
+    fun baseOf(packageName: String): String {
+        val suffix = suffixOf(packageName)
+        return if (suffix.isEmpty()) packageName else packageName.removeSuffix(".$suffix")
+    }
+
+    private fun debugFirst(context: Context): String? {
+        val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (!debuggable && suffixOf(context.packageName).isEmpty()) return null
+        return try {
+            val process = Runtime.getRuntime().exec(arrayOf("getprop", DEBUG_ORDER_PROPERTY))
+            process.inputStream.bufferedReader().use { it.readText() }.trim().ifEmpty { null }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Whether `other` holds this app's signing certificate. */
+    internal fun sameSigner(context: Context, other: String): Boolean =
+        other == context.packageName ||
+            context.packageManager.checkSignatures(context.packageName, other) == PackageManager.SIGNATURE_MATCH
+
+    /** Whether the app calling over Binder (`uid`) holds this app's signing certificate. */
+    internal fun trusted(context: Context, uid: Int): Boolean {
+        if (uid == android.os.Process.myUid()) return true
+        val pm = context.packageManager
+        if (Build.VERSION.SDK_INT >= 28) {
+            val mine = try {
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+                    ?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+            } catch (e: Exception) {
+                emptyList()
+            }
+            if (mine.isEmpty()) return false
+            val packages = pm.getPackagesForUid(uid) ?: return false
+            return packages.isNotEmpty() && packages.all { name ->
+                mine.all { cert -> pm.hasSigningCertificate(name, cert, PackageManager.CERT_INPUT_RAW_X509) }
+            }
+        }
+        return pm.checkSignatures(android.os.Process.myUid(), uid) == PackageManager.SIGNATURE_MATCH
+    }
+
+    private fun ownCapable(context: Context): Boolean = try {
+        val info = context.packageManager.getServiceInfo(
+            android.content.ComponentName(context, HomeService::class.java), PackageManager.GET_META_DATA
+        )
+        info.metaData?.getString(META_ROLE) != "guest"
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Every candidate on the phone, this app included, in home order. */
+    fun candidates(context: Context): List<Candidate> {
+        val pm = context.packageManager
+        val suffix = suffixOf(context.packageName)
+        val found = LinkedHashMap<String, Candidate>()
+        found[context.packageName] = Candidate(context.packageName, ownCapable(context))
+        val services = try {
+            @Suppress("DEPRECATION")
+            pm.queryIntentServices(Intent(ACTION_HOME), PackageManager.GET_META_DATA)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        for (resolved in services) {
+            val info = resolved.serviceInfo ?: continue
+            val name = info.packageName
+            if (name == context.packageName || name in found) continue
+            if (suffixOf(name) != suffix || !sameSigner(context, name)) continue
+            found[name] = Candidate(name, info.metaData?.getString(META_ROLE) != "guest")
+        }
+        val first = debugFirst(context)
+        fun rank(name: String): Int {
+            val base = baseOf(name)
+            if (first != null && base == first) return -1
+            val i = ORDER.indexOf(base)
+            return if (i >= 0) i else ORDER.size
+        }
+        return found.values.sortedWith(compareBy<Candidate>({ rank(it.packageName) }, { it.packageName }))
+    }
+
+    /** This app's role now (ADR 0030 § 1). Reads the package manager: not for every frame. */
+    fun role(context: Context): Role {
+        val home = candidates(context).firstOrNull { it.homeCapable } ?: return Role.Standalone
+        return if (home.packageName == context.packageName) Role.Home else Role.Guest(home.packageName)
+    }
+
+    /** The name people see for `packageName` (its launcher label). */
+    fun label(context: Context, packageName: String): String = try {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+    } catch (e: Exception) {
+        packageName
+    }
+}

@@ -9,12 +9,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, OnceLock};
 
-use szfriends_contract::handshake::HelperFacts;
+use szfriends_contract::handshake::{GoodbyeReason, HelperFacts};
 use szfriends_contract::lifecycle::PROTOCOL;
 use szfriends_core::store::ReceivedDefaults;
 use szfriends_helper::client::ClientConnection;
 use szfriends_helper::server::Server;
-use szfriends_helper::transport::{memory_pair, PeerInfo};
+use szfriends_helper::transport::{memory_pair, Duplex, PeerInfo};
 
 use super::{Connector, NotConnected};
 use crate::phone::{Keys, PhoneNotify, PhoneService, GRACE};
@@ -69,6 +69,26 @@ impl EmbeddedConnector {
             let server = Server::new(service.clone(), facts, events, Box::new(|_, _| false));
             (server, service)
         })
+    }
+}
+
+// What a plain Android app's Friends home does for the other apps on the phone (ADR 0030 § 3, § 4); a Tauri app is
+// never a home, so it has no use for these.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+impl EmbeddedConnector {
+    /// One more connection, on `stream`: a guest app's socket, newline-delimited frames both ways, served as the
+    /// app's own connection is (the core starts with the first one).
+    pub fn serve(&self, stream: Arc<dyn Duplex>) {
+        self.server().0.add(stream, PeerInfo::default());
+    }
+
+    /// Stops the core for good in this process: every connection gets a goodbye and is closed, and the service
+    /// shuts down (sessions closed, Nearby stopped, the store closed), so its folder can be moved or put aside.
+    pub fn halt(&self) {
+        if let Some((server, service)) = self.server.get() {
+            server.broadcast_goodbye(GoodbyeReason::Shutdown, None);
+            szfriends_helper::presentation::Presentation::shutdown(&**service);
+        }
     }
 }
 

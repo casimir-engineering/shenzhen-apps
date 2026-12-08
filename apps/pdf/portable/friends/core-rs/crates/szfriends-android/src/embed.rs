@@ -7,6 +7,11 @@
 //! reset (Start again, Reset Friends), so a closed connection is opened again at once and `connected` comes again:
 //! the app then says hello and subscribes anew. Frames sent while no connection is open are dropped, since a new
 //! connection must begin with hello.
+//!
+//! The phone's Friends home (ADR 0030) also serves the other apps: `boot` locates Friends without opening the app's
+//! own connection (HomeService, started by a guest's bind, with no activity), `serve` adds a guest's socket as one
+//! more connection, and `halt` stops the core for good in this process when its account moves to another app or is
+//! retired.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,12 +47,15 @@ struct Embedded {
     stopped: AtomicBool,
     /// A thread holds the connection (so a second `start` after `stop` opens no second one).
     running: AtomicBool,
+    /// The core was stopped for good (`halt`): nothing connects again in this process.
+    halted: AtomicBool,
 }
 
 static EMBEDDED: OnceLock<Arc<Embedded>> = OnceLock::new();
 
-/// See the module documentation. False when the config cannot be read.
-pub fn start(config: &str, half: Arc<JniHalf>) -> bool {
+/// The process's one Friends, located on a thread of its own the first time (the caller may be the main thread,
+/// which the locating's Kotlin calls need); then `then` runs on that thread.
+fn ensure(config: &str, half: Arc<JniHalf>, then: impl FnOnce(&Arc<Embedded>) + Send + 'static) -> bool {
     let Ok(config) = serde_json::from_str::<Config>(config) else { return false };
     let mut first = false;
     let embedded = EMBEDDED.get_or_init(|| {
@@ -58,9 +66,12 @@ pub fn start(config: &str, half: Arc<JniHalf>) -> bool {
             stream: Mutex::new(None),
             stopped: AtomicBool::new(false),
             running: AtomicBool::new(false),
+            halted: AtomicBool::new(false),
         })
     });
-    embedded.stopped.store(false, Ordering::SeqCst);
+    if embedded.halted.load(Ordering::SeqCst) {
+        return false;
+    }
     let embedded = embedded.clone();
     // Locating asks the Kotlin half (dirs, the Keystore), whose commands run on the main thread: never on the
     // caller's, which may be that thread.
@@ -68,9 +79,65 @@ pub fn start(config: &str, half: Arc<JniHalf>) -> bool {
         if first {
             locate(&embedded, &config);
         }
-        connect(&embedded);
+        then(&embedded);
     });
     spawned.is_ok()
+}
+
+/// See the module documentation. False when the config cannot be read or the core was halted.
+pub fn start(config: &str, half: Arc<JniHalf>) -> bool {
+    if let Some(embedded) = EMBEDDED.get() {
+        embedded.stopped.store(false, Ordering::SeqCst);
+    }
+    ensure(config, half, |embedded| connect(embedded))
+}
+
+/// Locates Friends without opening the app's own connection: a home started for a guest, with no activity.
+pub fn boot(config: &str, half: Arc<JniHalf>) -> bool {
+    ensure(config, half, |_| {})
+}
+
+/// The located connector, waiting up to `limit` for a start or boot still locating.
+fn located(limit: Duration) -> Option<(Arc<Embedded>, &'static EmbeddedConnector)> {
+    let embedded = EMBEDDED.get()?;
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match embedded.connector.get() {
+            Some(Some(connector)) => return Some((embedded.clone(), connector)),
+            Some(None) => return None,
+            None if std::time::Instant::now() >= deadline => return None,
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+/// A guest app's socket (ADR 0030 § 4), served as one more connection once Friends is located; closed at once when
+/// Friends cannot run or was halted. Returns at once.
+pub fn serve(stream: std::os::unix::net::UnixStream) -> bool {
+    let spawned = std::thread::Builder::new().name("szfriends-serve".into()).spawn(move || {
+        match located(Duration::from_secs(60)) {
+            Some((embedded, connector)) if !embedded.halted.load(Ordering::SeqCst) => {
+                connector.serve(Arc::new(stream));
+            }
+            _ => {
+                log("a guest's connection was refused: Friends is not running here");
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+        }
+    });
+    spawned.is_ok()
+}
+
+/// Stops the core for good in this process (ADR 0030 § 3): the app's connection and every guest's close, the
+/// service shuts down and its store is closed. Blocks until it has (a few seconds at most).
+pub fn halt() {
+    let Some(embedded) = EMBEDDED.get() else { return };
+    embedded.halted.store(true, Ordering::SeqCst);
+    stop();
+    if let Some((_, connector)) = located(Duration::from_secs(10)) {
+        connector.halt();
+    }
+    log("Friends stopped in this app: another app on this phone holds it now");
 }
 
 fn locate(embedded: &Embedded, config: &Config) {
@@ -103,13 +170,13 @@ fn connect(embedded: &Embedded) {
         if embedded.running.swap(true, Ordering::SeqCst) {
             return;
         }
-        while !embedded.stopped.load(Ordering::SeqCst) {
+        while !embedded.stopped.load(Ordering::SeqCst) && !embedded.halted.load(Ordering::SeqCst) {
             let Ok(connection) = connector.connect() else { break };
             hold(embedded, connection);
         }
         embedded.running.store(false, Ordering::SeqCst);
         // A start that came while this thread was leaving found it still running: stay for it.
-        if embedded.stopped.load(Ordering::SeqCst) {
+        if embedded.stopped.load(Ordering::SeqCst) || embedded.halted.load(Ordering::SeqCst) {
             return;
         }
     }
@@ -128,7 +195,7 @@ fn hold(embedded: &Embedded, mut connection: szfriends_helper::client::ClientCon
         embedded.half.notify("frame", &[&frame.to_string()]);
     }
     embedded.stream.lock().unwrap_or_else(|e| e.into_inner()).take();
-    if !embedded.stopped.load(Ordering::SeqCst) {
+    if !embedded.stopped.load(Ordering::SeqCst) && !embedded.halted.load(Ordering::SeqCst) {
         log("the core closed the app's connection: connecting again");
         // A core that closes every connection at once must not spin this thread.
         std::thread::sleep(Duration::from_millis(50));

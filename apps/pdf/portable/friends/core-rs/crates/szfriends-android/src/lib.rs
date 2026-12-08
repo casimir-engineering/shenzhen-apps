@@ -9,7 +9,8 @@
 //!
 //! The JNI surface, on `app.shenzhen.friends.embed.SZFriendsNative`, is called by that facade only:
 //! `start(config, bridge)`, `send(frame)`, `foreground(inFront)`, `stop()`, and `channel(id, data)`, which carries
-//! what the Kotlin classes report on a channel back to Rust.
+//! what the Kotlin classes report on a channel back to Rust; and for the phone's Friends home (ADR 0030)
+//! `boot(config, bridge)`, `serve(fd)` and `halt()`.
 
 #[cfg(target_os = "android")]
 mod embed;
@@ -37,7 +38,7 @@ mod streams;
 #[allow(unsafe_code)] // `#[no_mangle]`: JNI finds the app's native methods by these names.
 mod exports {
     use jni::objects::{JClass, JObject, JString};
-    use jni::sys::{jboolean, jlong, JNI_FALSE, JNI_TRUE};
+    use jni::sys::{jboolean, jint, jlong, JNI_FALSE, JNI_TRUE};
     use jni::JNIEnv;
 
     fn text(env: &mut JNIEnv, value: &JString) -> Option<String> {
@@ -90,6 +91,61 @@ mod exports {
         } else {
             JNI_FALSE
         }
+    }
+
+    /// Locates Friends without opening the app's own connection (a home started for a guest); as `start` otherwise.
+    #[no_mangle]
+    pub extern "system" fn Java_app_shenzhen_friends_embed_SZFriendsNative_boot<'local>(
+        mut env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        config: JString<'local>,
+        bridge: JObject<'local>,
+    ) -> jboolean {
+        let Some(config) = text(&mut env, &config) else { return JNI_FALSE };
+        if android_context(&mut env).is_none() {
+            return JNI_FALSE;
+        }
+        let booted = (|| {
+            let vm = env.get_java_vm().ok()?;
+            let bridge = env.new_global_ref(bridge).ok()?;
+            crate::embed::boot(&config, crate::half::JniHalf::new(vm, bridge)).then_some(())
+        })();
+        if booted.is_some() {
+            JNI_TRUE
+        } else {
+            JNI_FALSE
+        }
+    }
+
+    /// A guest app's socket (a detached file descriptor, which Rust owns from now on): one more connection to the
+    /// core's protocol server, newline-delimited frames both ways. False when it could not be taken (then closed).
+    #[no_mangle]
+    pub extern "system" fn Java_app_shenzhen_friends_embed_SZFriendsNative_serve<'local>(
+        _env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        fd: jint,
+    ) -> jboolean {
+        use std::os::fd::FromRawFd;
+        if fd < 0 {
+            return JNI_FALSE;
+        }
+        // SAFETY: the facade detached this descriptor from its ParcelFileDescriptor and hands it over: nothing else
+        // owns or closes it.
+        let stream = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) };
+        if crate::embed::serve(stream) {
+            JNI_TRUE
+        } else {
+            JNI_FALSE
+        }
+    }
+
+    /// Stops the core for good in this process (its account moved to another app, or was retired).
+    #[no_mangle]
+    pub extern "system" fn Java_app_shenzhen_friends_embed_SZFriendsNative_halt<'local>(
+        _env: JNIEnv<'local>,
+        _class: JClass<'local>,
+    ) {
+        crate::embed::halt();
     }
 
     /// One client-protocol frame from the app; false when no connection is open (it is dropped).

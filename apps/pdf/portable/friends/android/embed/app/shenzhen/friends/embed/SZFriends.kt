@@ -1,7 +1,11 @@
 // Shenzhen Friends in an Android app without Tauri (friends/docs/android-embedding.md). The app's own UI speaks the
-// client protocol (PROTOCOL.md) to the core in its process: it sends frames with `send` and gets the core's on its
-// Listener. Underneath run the Tauri plugin's own Kotlin classes (FriendsPlugin, NearbyPlugin, notify/) and its Rust
-// phone service (libszfriends_android.so), so Friends behaves as it does in Shenzhen 3D.
+// client protocol (PROTOCOL.md) to the core: it sends frames with `send` and gets the core's on its Listener.
+// Underneath run the Tauri plugin's own Kotlin classes (FriendsPlugin, NearbyPlugin, notify/) and its Rust phone
+// service (libszfriends_android.so), so Friends behaves as it does in Shenzhen 3D.
+//
+// One Friends per phone (ADR 0030): the app is the phone's Friends home (its core serves every app with Friends), a
+// guest (it speaks to the home's core over a socket), or standalone. `start` picks by itself; the calls and the
+// Listener behave the same in every role. Before `send_files`, paths go through `prepareFiles`.
 //
 //   override fun onCreate(savedInstanceState: Bundle?) {
 //       super.onCreate(savedInstanceState)
@@ -13,15 +17,33 @@
 
 package app.shenzhen.friends.embed
 
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
 import androidx.core.util.Consumer
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import app.shenzhen.friends.home.FriendsHome
+import app.shenzhen.friends.home.HomeService
 import com.shenzhen.friends.FriendsPlugin
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 object SZFriends {
+    private const val TAG = "SZFriends"
+
     /**
      * What the app tells Friends about itself. `linkScheme`: notifications open the launcher activity on
      * `<linkScheme>://friends/conversation/<id>` (or `<linkScheme>://friends`). `testHome`: a development or test
@@ -40,23 +62,43 @@ object SZFriends {
         fun onUnavailable() {}
     }
 
+    private enum class Mode { NONE, LOCAL, GUEST }
+
     @Volatile private var listener: Listener? = null
-    private var plugin: FriendsPlugin? = null
-    private var bridge: Bridge? = null
-    @Volatile private var loaded = false
+    @Volatile private var plugin: FriendsPlugin? = null
+    @Volatile private var bridge: Bridge? = null
+    @Volatile internal var loaded = false
+    @Volatile private var mode = Mode.NONE
+    @Volatile private var current: FriendsHome.Role? = null
+    @Volatile private var guest: GuestLink? = null
+    @Volatile private var config: String? = null
+    @Volatile private var inFront = false
+    @Volatile private var watching = false
+    private val main = Handler(Looper.getMainLooper())
+    /** Starts, role changes and halts, one at a time, off the main thread. */
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "szfriends-role").apply { isDaemon = true } }
+    /** The app's attached activities, newest last: dialogs go to the newest one still there. */
+    private val activities = ArrayList<Activity>()
+
+    private fun context(): Context = FriendsHome.appContext ?: throw IllegalStateException("SZFriends.attach comes first")
 
     /**
      * In the activity's onCreate, every time one is created: the activity results and permission dialogs launch
      * from it, and its lifecycle reaches Friends (resume and pause, new intents, and the foreground for the core's
      * grace period). The first activity is the one Friends shows its dialogs on, as in a Tauri app, so the activity
-     * should handle configuration changes itself rather than be recreated.
+     * should handle configuration changes itself rather be recreated.
      */
     fun attach(activity: ComponentActivity) {
+        FriendsHome.appContext = activity.applicationContext
         app.tauri.plugin.PluginManager.attach(activity)
-        val plugin = plugin ?: FriendsPlugin(activity).also {
-            plugin = it
-            // What Tauri's load() does at start: a share that launched the app is kept for the panel.
-            it.onNewIntent(activity.intent)
+        synchronized(activities) { activities.add(activity) }
+        FriendsPlugin.uiActivity = ::foremost
+        val plugin = plugin ?: synchronized(this) {
+            plugin ?: FriendsPlugin(activity).also {
+                plugin = it
+                // What Tauri's load() does at start: a share that launched the app is kept for the panel.
+                it.onNewIntent(activity.intent)
+            }
         }
         activity.addOnNewIntentListener(Consumer<Intent> { plugin.onNewIntent(it) })
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -67,34 +109,232 @@ object SZFriends {
             override fun onDestroy(owner: LifecycleOwner) {
                 plugin.onDestroy(activity)
                 app.tauri.plugin.PluginManager.detach(activity)
+                synchronized(activities) { activities.remove(activity) }
             }
         })
     }
 
+    private fun foremost(): Activity? =
+        synchronized(activities) { activities.lastOrNull { !it.isFinishing && !it.isDestroyed } }
+
+    /** The bridge to the Kotlin half, made with a stand-in activity when none was attached (a home started by a guest). */
+    internal fun bridge(context: Context): Bridge {
+        bridge?.let { return it }
+        synchronized(this) {
+            bridge?.let { return it }
+            val plugin = plugin ?: run {
+                var made: FriendsPlugin? = null
+                val done = CountDownLatch(1)
+                val make = Runnable {
+                    made = FriendsPlugin(HeadlessActivity(context))
+                    done.countDown()
+                }
+                if (Looper.myLooper() == Looper.getMainLooper()) make.run() else main.post(make)
+                done.await()
+                made!!.also { plugin = it }
+            }
+            FriendsPlugin.uiActivity = ::foremost
+            return Bridge(plugin) { listener }.also { bridge = it }
+        }
+    }
+
     /**
      * Starts Friends (once per process; after stop it connects again) and sends its frames to `listener` from now on.
-     * Returns at once; `onConnected` follows when the core is ready. Call attach first.
+     * Returns at once; `onConnected` follows when the core is ready (`onUnavailable` when it cannot run). Call attach
+     * first.
      */
     @Synchronized
     fun start(config: Config, listener: Listener): Boolean {
-        val plugin = plugin ?: throw IllegalStateException("SZFriends.attach(activity) comes first, in onCreate")
+        if (plugin == null) throw IllegalStateException("SZFriends.attach(activity) comes first, in onCreate")
         this.listener = listener
-        if (!loaded) {
-            System.loadLibrary("szfriends_android")
-            loaded = true
-        }
-        val bridge = bridge ?: Bridge(plugin) { this.listener }.also { bridge = it }
         val json = JSONObject().put("appName", config.appName).put("linkScheme", config.linkScheme)
         config.testHome?.let { json.put("testHome", it) }
-        return SZFriendsNative.start(json.toString(), bridge)
+        this.config = json.toString()
+        val context = context()
+        bridge(context)
+        worker.execute {
+            HomeCore.saveConfig(context, json.toString())
+            watch(context)
+            begin(context)
+        }
+        return true
+    }
+
+    /** Connects in this app's role now: its own core (home, standalone) or the home's (guest). On the worker. */
+    private fun begin(context: Context) {
+        if (listener == null) return
+        val role = FriendsHome.role(context)
+        current = role
+        Log.i(TAG, "Friends here: $role" + ((role as? FriendsHome.Role.Guest)?.let { " of ${it.homePackage}" } ?: ""))
+        when (role) {
+            is FriendsHome.Role.Guest -> {
+                mode = Mode.GUEST
+                guest?.stop()
+                guest = GuestLink(context, role.homePackage) { listener }.also {
+                    it.foreground(inFront)
+                    it.start()
+                }
+            }
+            else -> {
+                mode = Mode.LOCAL
+                val config = config ?: return
+                val started = try {
+                    HomeCore.startOwn(config, bridge(context))
+                } catch (e: Throwable) {
+                    Log.e(TAG, "start", e)
+                    false
+                }
+                if (!started) listener?.onUnavailable()
+            }
+        }
+    }
+
+    /** Apps installed or removed while this one runs: the role is decided again (ADR 0030 § 1). */
+    private fun watch(context: Context) {
+        if (watching) return
+        watching = true
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                reconsider()
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+    }
+
+    /** Decides the role again and moves the connection if it changed. */
+    internal fun reconsider() {
+        worker.execute {
+            val context = FriendsHome.appContext ?: return@execute
+            if (listener == null || mode == Mode.NONE) return@execute
+            val role = FriendsHome.role(context)
+            if (role == current) return@execute
+            Log.i(TAG, "Friends here changes from $current to $role")
+            when {
+                mode == Mode.LOCAL && role is FriendsHome.Role.Guest -> HomeCore.halt()
+                mode == Mode.GUEST && role !is FriendsHome.Role.Guest && HomeCore.halted -> {
+                    // This process gave its account away: a new process starts the core again.
+                    guest?.stop()
+                    guest = null
+                    current = role
+                    listener?.onUnavailable()
+                }
+                mode == Mode.GUEST -> begin(context)
+                else -> current = role
+            }
+        }
+    }
+
+    /** HomeCore stopped this process's core (its account moved, or another app's is kept): connect as a guest. */
+    internal fun halted() {
+        worker.execute {
+            val context = FriendsHome.appContext ?: return@execute
+            if (listener == null || mode != Mode.LOCAL) return@execute
+            val role = FriendsHome.role(context)
+            if (role is FriendsHome.Role.Guest) begin(context) else listener?.onUnavailable()
+        }
     }
 
     /** One client-protocol frame (a JSON object); false when no connection is open, and the frame is dropped. */
-    fun send(frame: String): Boolean = loaded && SZFriendsNative.send(frame)
+    fun send(frame: String): Boolean = when (mode) {
+        Mode.LOCAL -> loaded && SZFriendsNative.send(frame)
+        Mode.GUEST -> guest?.send(frame) ?: false
+        Mode.NONE -> false
+    }
 
     /** The app came to the foreground or left it; attach already reports the activity's start and stop. */
     fun foreground(inFront: Boolean) {
-        if (loaded) SZFriendsNative.foreground(inFront)
+        this.inFront = inFront
+        if (mode == Mode.GUEST) {
+            guest?.foreground(inFront)
+        } else {
+            // The home counts its guests too (in front when any is); standalone, only itself.
+            HomeService.Presence.self(inFront)
+        }
+    }
+
+    /** `home`, `guest` or `standalone` (ADR 0030): what this app is for Friends on this phone now. */
+    fun role(): String = (current ?: FriendsHome.appContext?.let { FriendsHome.role(it) })?.toString() ?: "standalone"
+
+    /**
+     * The name of the app that holds Friends for every app on this phone (this one's when it is the home), or null
+     * when this app keeps Friends to itself. Reads the package manager: not on every frame.
+     */
+    fun homeName(): String? {
+        val context = FriendsHome.appContext ?: return null
+        return when (val role = current ?: FriendsHome.role(context)) {
+            is FriendsHome.Role.Guest -> FriendsHome.label(context, role.homePackage)
+            FriendsHome.Role.Home ->
+                if (FriendsHome.candidates(context).size > 1) FriendsHome.label(context, context.packageName) else null
+            else -> null
+        }
+    }
+
+    /**
+     * Paths `send_files` can carry for `paths` (files this app can read): unchanged in a home or standalone app;
+     * in a guest each is staged through the home (the same path when the home reads it, else a copy it keeps).
+     * Blocking in a guest: never on the main thread. Throws IOException when a file cannot be handed over.
+     */
+    fun prepareFiles(paths: List<String>): List<String> {
+        val link = guest ?: return paths
+        if (mode != Mode.GUEST) return paths
+        return paths.map { link.client.stage(it) }
+    }
+
+    /** The folder Friends keeps its files in (Friends/, FriendsAnimals/): the home's in a guest. Blocking in a guest. */
+    fun homeDir(): String {
+        val link = guest
+        if (mode == Mode.GUEST && link != null) {
+            link.client.describe().getString("base")?.let { return it }
+        }
+        return context().noBackupFilesDir.absolutePath
+    }
+
+    /**
+     * A file in Friends' folder (a picture, a thumbnail, the animal set), at most `limit` bytes; null when it cannot
+     * be read. Through the home in a guest: blocking there.
+     */
+    fun read(path: String, limit: Int = 1 shl 20): ByteArray? {
+        val link = guest
+        val stream = if (mode == Mode.GUEST && link != null) {
+            link.client.open(path)?.let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it) }
+        } else {
+            File(path).takeIf { it.isFile }?.inputStream()
+        } ?: return null
+        return stream.use { input ->
+            val bytes = input.readNBytesCompat(limit + 1)
+            if (bytes.size > limit) null else bytes
+        }
+    }
+
+    private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (out.size() < max) {
+            val n = read(buffer, 0, minOf(buffer.size, max - out.size()))
+            if (n < 0) break
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    /**
+     * A content:// URI another app may open for a file Friends received, in a guest (from the home, granted to this
+     * app, which may pass it on); null in a home or standalone app, whose own files are its to share. Blocking.
+     */
+    fun uri(path: String): Uri? {
+        val link = guest
+        if (mode != Mode.GUEST || link == null) return null
+        return try {
+            link.client.uri(path)
+        } catch (e: IOException) {
+            null
+        }
     }
 
     /**
@@ -102,15 +342,83 @@ object SZFriends {
      * `share` {path} (Save… or Share… for a received file), `pickFiles` {folder} (Attach: the system's picker, the
      * files copied into `folder`), `sharedFiles` {folder} (what other apps sent with "Send to a friend"), `openUrl`
      * {url} (a web link, or `szfriends-settings:app|notifications|bluetooth|wifi`). `done` gets the resolved JSON or
-     * the rejection's message, on whichever thread the command answers. Call start first.
+     * the rejection's message, on whichever thread the command answers. Call start first. In a guest each runs in
+     * this app's own activity; a received file is reached through the home, and the app and notification settings
+     * open on the home, which holds Friends' permissions and notifications.
      */
     fun command(name: String, args: JSONObject, done: (resolved: String?, rejected: String?) -> Unit) {
         val bridge = bridge ?: return done(null, "Friends has not started")
+        val link = guest
+        if (mode == Mode.GUEST && link != null) {
+            if (name == "share") {
+                val path = args.optString("path")
+                worker.execute {
+                    val uri = try {
+                        link.client.uri(path)
+                    } catch (e: IOException) {
+                        return@execute done(null, "That file isn’t there anymore.")
+                    }
+                    bridge.run(name, JSONObject(args.toString()).put("path", uri.toString()).toString(), done)
+                }
+                return
+            }
+            val url = args.optString("url")
+            if (name == "openUrl" && (url == "szfriends-settings:app" || url == "szfriends-settings:notifications")) {
+                val home = link.homePackage
+                val intent = if (url == "szfriends-settings:notifications") {
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, home)
+                } else {
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", home, null))
+                }
+                main.post {
+                    val opened = try {
+                        (foremost() ?: context()).startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        true
+                    } catch (e: Exception) {
+                        false
+                    }
+                    done(JSONObject().put("done", opened).toString(), null)
+                }
+                return
+            }
+        }
         bridge.run(name, args.toString(), done)
     }
 
     /** Closes the app's connection. The core itself lives as long as the process; start connects again. */
     fun stop() {
-        if (loaded) SZFriendsNative.stop()
+        when (mode) {
+            Mode.LOCAL -> if (loaded) SZFriendsNative.stop()
+            Mode.GUEST -> {
+                guest?.stop()
+                guest = null
+            }
+            Mode.NONE -> {}
+        }
+        mode = Mode.NONE
+    }
+
+    /** HomeActivity was created: what the home's core waits on (a permission, a picker) runs on it, then it closes. */
+    internal fun attachHomeActivity(activity: ComponentActivity) {
+        val pm = app.tauri.plugin.PluginManager
+        synchronized(activities) { activities.add(activity) }
+        FriendsPlugin.uiActivity = ::foremost
+        val plugin = plugin
+        pm.idle = { if (!pm.busy()) activity.finish() }
+        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onResume(owner: LifecycleOwner) {
+                plugin?.onResume(activity)
+            }
+            override fun onPause(owner: LifecycleOwner) {
+                plugin?.onPause(activity)
+            }
+            override fun onDestroy(owner: LifecycleOwner) {
+                pm.detach(activity)
+                pm.idle = null
+                synchronized(activities) { activities.remove(activity) }
+            }
+        })
+        pm.attach(activity)
+        if (!pm.busy()) activity.finish()
     }
 }
