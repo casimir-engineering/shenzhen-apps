@@ -123,7 +123,9 @@ impl Connector for GuestConnector {
         };
         // The Kotlin half detached the descriptor from its ParcelFileDescriptor: it is this side's from now on, and
         // closing the stream closes it.
-        let stream = UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) });
+        #[allow(unsafe_code)] // libszfriends_android.so compiles this file under deny(unsafe_code)
+        let owned = unsafe { OwnedFd::from_raw_fd(fd) };
+        let stream = UnixStream::from(owned);
         Ok(ClientConnection::new(Arc::new(stream)))
     }
 
