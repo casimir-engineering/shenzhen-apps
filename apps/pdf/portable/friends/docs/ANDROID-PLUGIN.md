@@ -55,10 +55,11 @@ that take your app's colours, type and shapes.
 ## Theming
 
 `FriendsTheme.fromMaterial(colorScheme, typography, shapes, accent, onAccent, density, dark)` maps your Material
-theme; every argument defaults to the current `MaterialTheme`. Change single values with `copy`:
+theme; every argument defaults to the current `MaterialTheme`, and Friends' accent is your `primary` unless you pass
+another. Change single values with `copy`:
 
 ```kotlin
-val base = FriendsTheme.fromMaterial(accent = MaterialTheme.colorScheme.tertiary)
+val base = FriendsTheme.fromMaterial()
 val theme = base.copy(
     colors = base.colors.copy(surface = MyColors.background, sheet = MyColors.dialog),
     shapes = base.shapes.copy(avatar = FriendsAvatarShape.Rounded),
@@ -78,9 +79,9 @@ frame, and a new theme (light to dark, say) applies at once without reloading. A
 | `colors.inset` | `--szf-inset` | Text fields, wells |
 | `colors.line`, `lineStrong` | `--szf-line`, `--szf-line-strong` | Dividers, field borders |
 | `colors.ink`, `secondary`, `muted` | `--szf-ink`, `--szf-secondary`, `--szf-muted` | Text, from main to faintest |
-| `colors.accent`, `accentWash`, `accentInk` | `--szf-accent`, `--szf-accent-wash`, `--szf-accent-ink` | Buttons and links; selected backgrounds; text on the wash |
+| `colors.accent`, `accentWash`, `accentInk` | `--szf-accent`, `--szf-accent-wash`, `--szf-accent-ink` | Buttons, links, selection and the online dot; selected backgrounds and your messages; text on the accent |
 | `colors.error` | `--szf-error` | Errors |
-| `colors.onColor` | `--szf-on-color` | Text on the accent |
+| `colors.onColor` | `--szf-on-color` | Initials on an avatar's colour, route icons on theirs |
 | `colors.bubbleIn`, `bubbleOut`, `bubbleOutInk` | `--szf-bubble-in`, `--szf-bubble-out`, `--szf-bubble-out-ink` | Chat bubbles (default: raised, accent, onColor) |
 | `colors.headerBackground`, `headerLine` | `--szf-header-bg`, `--szf-header-line` | The panel's top bar |
 | `colors.sheet` | (native sheets only) | Send and people sheets (default: surface) |
