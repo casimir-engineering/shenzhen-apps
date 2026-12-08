@@ -46,6 +46,8 @@ internal object Account {
     private const val STORE = "friends.sqlite"
     private const val DESCRIBED = "szfriends_described"
     private const val IDENTITY_KEY = "identity"
+    /** The app's staging folder inside Friends/ (files being sent), as HomeService and the apps name it. */
+    private const val OUTGOING = "Outgoing"
     private const val KEYSTORE = "AndroidKeyStore"
     private const val SEALED_VERSION: Byte = 1
 
@@ -217,14 +219,24 @@ internal object Account {
         return candidate
     }
 
-    /** Puts this app's Friends/ and FriendsKeys/ aside (`*.retired-<stamp>`): never opened again, never deleted. */
+    /**
+     * Puts this app's Friends/ and FriendsKeys/ aside (`*.retired-<stamp>`): never opened again, never deleted. The
+     * app's staging folder (Friends/Outgoing, copies of files being sent, no part of the account) stays where the app
+     * stages, so it keeps being swept there.
+     */
     @Synchronized
     fun retire(context: Context): Boolean {
         val stamp = stamp()
         var ok = true
         for (folder in listOf(friends(context), keys(context))) {
             if (!folder.exists()) continue
-            if (!folder.renameTo(retiredName(folder.parentFile!!, folder.name, stamp))) ok = false
+            val aside = retiredName(folder.parentFile!!, folder.name, stamp)
+            if (!folder.renameTo(aside)) {
+                ok = false
+                continue
+            }
+            val staged = File(aside, OUTGOING)
+            if (folder == friends(context) && staged.isDirectory && folder.mkdirs()) staged.renameTo(File(folder, OUTGOING))
         }
         return ok
     }
