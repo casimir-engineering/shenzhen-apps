@@ -93,13 +93,13 @@ object SZFriends {
         app.tauri.plugin.PluginManager.attach(activity)
         synchronized(activities) { activities.add(activity) }
         FriendsPlugin.uiActivity = ::foremost
+        val firstActivity = synchronized(activities) { activities.size == 1 }
         val plugin = plugin ?: synchronized(this) {
-            plugin ?: FriendsPlugin(activity).also {
-                plugin = it
-                // What Tauri's load() does at start: a share that launched the app is kept for the panel.
-                it.onNewIntent(activity.intent)
-            }
+            plugin ?: FriendsPlugin(activity).also { plugin = it }
         }
+        // What Tauri's load() does at start: a share that launched the app is kept for the panel (also when the
+        // plugin was made earlier, for a guest, on a stand-in activity).
+        if (firstActivity) plugin.onNewIntent(activity.intent)
         activity.addOnNewIntentListener(Consumer<Intent> { plugin.onNewIntent(it) })
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = foreground(true)
