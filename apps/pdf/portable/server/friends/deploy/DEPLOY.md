@@ -171,9 +171,9 @@ China and from outside it before relying on it. `docker compose logs friends` mu
 or Friends IDs; only event names, random connection ids and counts. It must not show `proxy_untrusted` (step 5) or
 `"host_key"` with `mismatch` (the list names another key for this host, so apps would believe none of its answers).
 
-**Limits per address.** Each IPv4 address, or IPv6 /64, may open 30 connections a minute, hold 6 at once and get 3
-new Friends IDs a day (HOST-PROTOCOL.md § Errors, close codes and limits). Many Macs behind one NAT (an office, a
-school, a carrier-grade NAT) share those: the seventh Mac stays unconnected and Nearby keeps working, and new IDs
+**Limits per address.** Each IPv4 address, or IPv6 /64, may open 30 connections a minute, hold 64 at once and get 3
+new Friends IDs a day (HOST-PROTOCOL.md § Errors, close codes and limits). Many devices behind one NAT (an office, a
+school, a carrier-grade NAT) share those: the 65th device stays unconnected and Nearby keeps working, and new IDs
 beyond the third wait for the next day. If the dashboard shows that happening to real users, raise
 `FRIENDS_MAX_CONNECTIONS_PER_ADDRESS` or `FRIENDS_NEW_IDS_PER_ADDRESS_PER_DAY` in `.env`. The whole host accepts 1,200
 connected apps (`FRIENDS_MAX_CONNECTIONS` in `docker-compose.yml`), sized to the stack's 160 MB memory limit; when

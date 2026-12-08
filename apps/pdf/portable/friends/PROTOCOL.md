@@ -899,7 +899,8 @@ The new computer's side of joining a person's existing profile, with the helper 
     standing by with the person's other devices and their lanes (the You route: with any of the person's computers).
     Each is `{"method": …, "state": "carrying"|"idle"}`, `carrying` while file bytes or their acknowledgements
     (PART, CHUNK, HAVE, PROGRESS, either way) crossed it in the last 2 s. A dial still running, a lane being opened
-    and a session not yet established are never listed, so attempts change nothing drawn. Views that read it draw
+    and a session not yet established are never listed, so attempts change nothing drawn; nor is a link beside the
+    first one until it has stayed up 3 s or carries, so a dial the other side closes at once changes nothing either. Views that read it draw
     one icon per entry, in that order, where `carried`'s icons stood, in the route's colour while `carrying` and in
     the secondary text colour while `idle`, with no animation; the VPN shield as for `carried`. Views that do not
     read it go on drawing `carried` and `moving`, which stay as they were. The route's `label` names these ways too

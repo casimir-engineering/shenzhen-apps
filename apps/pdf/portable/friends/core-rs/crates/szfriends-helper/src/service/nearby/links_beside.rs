@@ -29,6 +29,21 @@ impl State {
             }
             return;
         };
+        // They dialed a route ours to them already runs on, though they dial only a route their group has no link on:
+        // theirs is gone. A TCP link they dropped stays open here behind a VPN's local stack, and while their other
+        // links deliver, its silence never ends it (sessions.rs), so every dial of theirs on the route was refused as
+        // a repeat and a Mac redialled a phone's LAN every second for hours (2026-12-07 and 08). Ours has said nothing
+        // for a while: the new one takes its place, as when two dials cross.
+        if self.stale_beside(id, existing) {
+            self.trace_race(
+                id,
+                Some(existing),
+                "they dialed again a route ours has heard nothing on: this one replaces it",
+            );
+            self.join_group_over(id, head, Some(existing));
+            self.close(existing, CloseReason::Superseded);
+            return;
+        }
         match self.race(id, existing) {
             Some(true) => {
                 self.trace_race(id, Some(existing), "both dialed this route: the other one closes, this one joins");
@@ -45,4 +60,20 @@ impl State {
             None => self.trace_race(id, Some(existing), "a duplicate on this route: waits for the initiator's close"),
         }
     }
+
+    /// Whether `existing`, our link to them on the route of their new dial `id`, is one they left: they dialed it (we
+    /// answer `id`), it has been up a while and has heard nothing from them for as long (crossing dials are seconds
+    /// apart).
+    fn stale_beside(&self, id: u64, existing: u64) -> bool {
+        let answered = self.sessions.map.get(&id).is_some_and(|s| !s.channel.is_initiator());
+        let Some(old) = self.sessions.map.get(&existing) else { return false };
+        let now = szfriends_core::session::monotonic_now();
+        let up_for = old.meta.live_at.map_or(0.0, |at| szfriends_core::store::unix_now() - at);
+        answered
+            && up_for >= STALE_SECONDS
+            && now.saturating_sub(old.channel.last_heard()).as_secs_f64() >= STALE_SECONDS
+    }
 }
+
+/// A link that has been up and heard nothing from them this long, when they dial its route again, is one they left.
+const STALE_SECONDS: f64 = 10.0;

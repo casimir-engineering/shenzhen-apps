@@ -122,6 +122,7 @@ impl State {
             views_at: None,
             moving_shown: Vec::new(),
             carrying_shown: Vec::new(),
+            settled_shown: Vec::new(),
             path_meter: Default::default(),
             waiting_shown: Vec::new(),
             gates: Default::default(),

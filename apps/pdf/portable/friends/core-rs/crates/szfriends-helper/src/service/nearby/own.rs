@@ -12,10 +12,11 @@
 
 use szfriends_core::identity::chain::DeviceChain;
 use szfriends_core::nearby::callbacks::{window, window_end};
+use szfriends_core::nearby::limits::HEALTHY_SESSION_SECONDS;
 use szfriends_core::nearby::merger::Candidate;
 use szfriends_core::nearby::racer::should_start;
 use szfriends_core::nearby::Tag;
-use szfriends_core::session::HandshakeOptions;
+use szfriends_core::session::{HandshakeOptions, SessionError};
 use szfriends_core::store::devices::{self, ChainMerge};
 use szfriends_core::store::unix_now;
 use szfriends_core::sync::{device_tag_secret, friend_device_tag_secret, SyncError, SyncExchange};
@@ -152,11 +153,18 @@ impl State {
             .collect();
         let mut started = false;
         let beside = live.filter(|id| self.runs_all_routes(*id));
+        // They closed our last dial beside the session they keep with us (repeated.rs): wait it out, or the next one
+        // is closed too. A Mac redialled a phone over LAN every second for hours (2026-12-07 and 08).
+        let refused = self.nearby.retry_after.get(&name).map(|t| t - now).filter(|w| *w > 0.0);
         for attempt in attempts.iter().filter(|a| !a.sighting.public) {
             let route = attempt.sighting.route;
             if let Some(head) = beside {
                 if self.group_has_route(head, route) {
                     notes.push(format!("{route} not dialed (a link of the group runs on it)"));
+                    continue;
+                }
+                if let Some(wait) = refused {
+                    notes.push(format!("{route} not dialed for {wait:.0} s (they closed our last dial beside it)"));
                     continue;
                 }
                 if route == RouteMethod::Bluetooth {
@@ -185,6 +193,22 @@ impl State {
             self.devices.dial_after.insert(device, now + OWN_DEVICE_REDIAL);
         }
         true
+    }
+
+    /// A dial of ours to another of our devices (`name`, "dev-" and its key) went live and ended. Closed by them as
+    /// one dial too many beside the session they keep with us (`RepeatedDial`), or as a duplicate of a route they
+    /// hold (`Superseded`): the next dial waits, twice as long each time in a row up to 5 minutes, or it is closed
+    /// too (`note_session_kept_elsewhere`, which the route planner leaves in place). One that lasted starts afresh.
+    pub(crate) fn own_device_dial_ended(&mut self, name: &str, live_at: Option<f64>, error: Option<&SessionError>) {
+        let refused = matches!(error, Some(SessionError::PeerClosed(reason))
+            if *reason == CloseReason::RepeatedDial as u8 || *reason == CloseReason::Superseded as u8);
+        let lasted = live_at.is_some_and(|at| unix_now() - at >= HEALTHY_SESSION_SECONDS);
+        if refused && !lasted {
+            self.note_session_kept_elsewhere(name);
+        } else if lasted {
+            self.nearby.kept_elsewhere.remove(name);
+            self.nearby.retry_after.remove(name);
+        }
     }
 
     /// A device that has not learned the own-devices secret yet cannot match its siblings' tags: IK at each

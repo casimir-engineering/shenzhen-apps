@@ -379,6 +379,28 @@ class ThreeDRelease(Release):
                          key=lambda d: [int(x) if x.isdigit() else 0 for x in re.split(r"[.-]", d)])[-1]
         return os.path.join(tools, version, name)
 
+    def gradle_home(self, log):
+        """Gradle's home for release builds, apart from ~/.gradle: a daemon of another build there holds its journal
+        lock as long as it lives, and a release build then waits a minute and fails ("Timeout waiting to lock journal
+        cache", 2026-12-08). Made once from ~/.gradle's downloads (APFS copies, no new downloads), kept in the cache."""
+        home = os.path.join(CACHE, "gradle-home")
+        if os.path.isdir(os.path.join(home, "caches", "modules-2")):
+            return home
+        source = os.path.expanduser("~/.gradle")
+        partial = home + ".partial"
+        shutil.rmtree(partial, ignore_errors=True)
+        os.makedirs(os.path.join(partial, "caches"))
+        os.makedirs(os.path.join(partial, "wrapper"))
+        for part in ("wrapper/dists", "caches/modules-2", "caches/jars-9"):
+            if os.path.isdir(os.path.join(source, part)):
+                run(["cp", "-c", "-R", os.path.join(source, part), os.path.join(partial, part)], log=log)
+        for folder, _, files in os.walk(partial):
+            for name in files:
+                if name.endswith(".lock"):  # another home's locks: this one takes its own
+                    os.remove(os.path.join(folder, name))
+        os.rename(partial, home)
+        return home
+
     def android(self, app_dir, out, cargo_env, no_frontend, log):
         """The release APK and AAB, the native library stripped; the APK aligned for 16 KB pages and signed with the
         Android debug key every published APK carries, then checked: that key, this version and versionCode."""
@@ -391,7 +413,8 @@ class ThreeDRelease(Release):
             if not jdks:
                 raise Failure("no JDK for the Android build: set JAVA_HOME (JDK 17)")
             java = jdks[0]
-        java_env = {"JAVA_HOME": java, "PATH": os.path.join(java, "bin") + os.pathsep + os.environ["PATH"]}
+        java_env = {"JAVA_HOME": java, "PATH": os.path.join(java, "bin") + os.pathsep + os.environ["PATH"],
+                    "GRADLE_USER_HOME": os.environ.get("GRADLE_USER_HOME") or self.gradle_home(log)}
         outputs = os.path.join(app_dir, "src-tauri/gen/android/app/build/outputs")
         shutil.rmtree(outputs, ignore_errors=True)
         run(["node", "scripts/platform-build.mjs", "android", "--friends", "--apk", "--aab", "--target", "aarch64",

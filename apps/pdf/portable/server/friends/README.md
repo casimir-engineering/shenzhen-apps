@@ -100,7 +100,7 @@ Environment variables, from the stack's `.env` in production:
 | `FRIENDS_DASHBOARD_SOCKET` | `$FRIENDS_DATA_DIR/dashboard.sock` | Where the dashboard listens (mode 0600) |
 | `FRIENDS_STATS_TZ` | `Asia/Hong_Kong` | Day boundaries for statistics; the same on every host |
 | `FRIENDS_MIN_PROTOCOL` | `1` | Older helpers are told online Friends needs an update |
-| `FRIENDS_RATE_CONNECTIONS_PER_MINUTE`, `FRIENDS_MAX_CONNECTIONS_PER_ADDRESS`, `FRIENDS_NEW_IDS_PER_ADDRESS_PER_DAY` | 30, 6, 3 | Per client address (HOST-PROTOCOL.md § Errors, close codes and limits) |
+| `FRIENDS_RATE_CONNECTIONS_PER_MINUTE`, `FRIENDS_MAX_CONNECTIONS_PER_ADDRESS`, `FRIENDS_NEW_IDS_PER_ADDRESS_PER_DAY` | 30, 64, 3 | Per client address (HOST-PROTOCOL.md § Errors, close codes and limits) |
 | `FRIENDS_NEW_IDS_PER_REPLICA_PER_DAY` | 200 | On the main host: new Friends IDs granted through each replica per day (DEPLOY.md, "Replicas that reach their limit") |
 | `FRIENDS_RATE_MESSAGES_PER_10S`, `FRIENDS_MAX_UNAUTHENTICATED`, `FRIENDS_MAX_CONNECTIONS` | 20, 200, 5000 | Per connection, and per host |
 | `FRIENDS_M2` | `off` | `on` lets apps with protocol 2 use online Friends here, and starts the STUN port |

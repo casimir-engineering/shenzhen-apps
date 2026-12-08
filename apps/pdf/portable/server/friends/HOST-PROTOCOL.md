@@ -293,7 +293,7 @@ it shows that the computer was removed from the profile and stops until the pers
 | New IDs through a replica | 200 per replica per day, on the main host, besides the replica's own per-address limit | `FRIENDS_NEW_IDS_PER_REPLICA_PER_DAY` |
 | Messages | 20 per 10 s per helper connection; host links exempt; online Friends messages have their own 200 per 10 s (HOST-PROTOCOL-ONLINE.md) | `FRIENDS_RATE_MESSAGES_PER_10S` |
 | New connections | 30 per minute per client address, refused with HTTP 429 before the upgrade | `FRIENDS_RATE_CONNECTIONS_PER_MINUTE` |
-| Open connections per address | 6, refused with HTTP 429 | `FRIENDS_MAX_CONNECTIONS_PER_ADDRESS` |
+| Open connections per address | 64, refused with HTTP 429 | `FRIENDS_MAX_CONNECTIONS_PER_ADDRESS` |
 | Connections not yet checked in | 200 per host, refused with HTTP 503; they never take a checked-in slot | `FRIENDS_MAX_UNAUTHENTICATED` |
 | Checked-in connections and host links | 5,000 per host, refused with HTTP 503 | `FRIENDS_MAX_CONNECTIONS` |
 
