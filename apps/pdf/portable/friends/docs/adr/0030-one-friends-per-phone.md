@@ -94,6 +94,33 @@ Kotlin half hands its number to Rust, which owns it from then on) instead of sta
 standalone app it runs its core as today. As the source of a move (§ 3) it answers `export` from its Kotlin half
 without its activity: the key through its Keystore, the folder from disk; its core, if running, is stopped first.
 
+### 6. As built (2026-12-08)
+
+Where the build differs from the above, and why:
+
+- **Creation time** is the store's own `meta.created_at`, written when the store is made, which is when its identity
+  is: nothing records the identity's own creation. `describe` reads it, the Friends ID (`profile.friends_id`) and the
+  number of friends (`friends.relation = 2`) from `friends.sqlite` without the core.
+- **The folder travels as a zip stream** (`java.util.zip`, deflate level 1) instead of tar: Android has no tar in its
+  platform library and the folder has no links or modes worth keeping.
+- **Settle runs again only when the candidates changed** (a fingerprint of their packages and update times), not at
+  every start, and only before the home's core first opens the account in a process. An app installed while the
+  home runs is settled at the home's next start.
+- **`retire`** is a call of its own (the identities that are neither kept nor moved), and **`open(path)`** (a
+  read-only file in the home's `Friends/` or `FriendsAnimals/`) lets a guest show its friends' pictures, thumbnails
+  and animals.
+- **`stage(path, name, fd)`** takes the guest's path with the open file, so the home answers the path itself when it
+  reads it (shared storage with all-files access) and copies only otherwise.
+- **`uri(path)`** answers a copy in the home's cache, shared through `FriendsShareProvider` and granted to the calling
+  app, as Share… already does: no app is ever handed a path into Friends' folder.
+- **A halted core does not start again in the same process.** After a move or a retirement the app connects as a
+  guest; if it should become home again (the home was uninstalled) it does so at its next start.
+- **Order override for tests**: `debug.szfriends.home` (a system property, read only by test-suffixed or debuggable
+  builds) puts one app first, so a home can be moved and moved back on a test phone without new identities.
+- **The home's Kotlin half before any activity**: started by a guest's bind, it runs on a stand-in activity made from
+  the application; dialogs and activities it starts go to the activity in front (`FriendsPlugin.uiActivity`), and the
+  shim's launches wait for `HomeActivity` (`PluginManager.needActivity`).
+
 ## Alternatives considered
 
 - **Each app a device of the same person (auto-join, ADR 0012/0013).** Same friends through sync, no cross-app
