@@ -165,6 +165,10 @@ impl State {
     /// dialed to that peer again for [`LAN_LEFT_FOR`]: it would only reach the same path and replace the session.
     #[cfg(feature = "quic")]
     pub(super) fn follow_online_paths(&mut self) {
+        // Sessions with a path still on this LAN: iroh may select another path (the peer's public address through
+        // the router), but the LAN carries beside it, so the session stays a LAN one.
+        let shown = self.path_meter.shown.iter();
+        let on_lan: Vec<u64> = shown.filter(|(_, route, _)| *route == RouteMethod::Lan).map(|(id, ..)| *id).collect();
         let platform = &self.routes.platform;
         let mut moved = false;
         let mut left_lan = Vec::new();
@@ -174,7 +178,12 @@ impl State {
                 continue;
             }
             let address = (path.0)();
-            let off_lan = address.filter(|a| !crate::nearby::quic::on_direct_link(*a) && off_our_lan(platform, a.ip()));
+            let off_lan = address.filter(|a| {
+                !on_lan.contains(id)
+                    && !crate::nearby::quic::on_direct_link(*a)
+                    && !szfriends_iroh::on_local_network(a.ip())
+                    && off_our_lan(platform, a.ip())
+            });
             if let Some(to) = off_lan.filter(|_| session.channel.initiator_route() == RouteMethod::Lan) {
                 session.channel.leave_lan_for_internet();
                 crate::log!("session #{id}: now on Internet (dialed over the LAN, its connection runs to {to})");
@@ -276,6 +285,22 @@ fn on_our_lan(platform: &PlatformStatus, ip: std::net::IpAddr) -> Option<bool> {
                 return Some(true);
             }
             platform.network.lan6.map(|lan6| lan6 == prefix64(v6))
+        }
+    }
+}
+
+impl State {
+    /// The route a path of an iroh connection is drawn as, by the peer's address on it (`path_meter.rs`): the relay,
+    /// direct Wi-Fi on a direct link, the LAN on this side's LAN, the Internet otherwise.
+    pub(crate) fn path_route(&self, at: Option<std::net::SocketAddr>) -> RouteMethod {
+        let Some(at) = at else { return RouteMethod::Relay };
+        #[cfg(feature = "quic")]
+        if crate::nearby::quic::on_direct_link(at) {
+            return RouteMethod::PeerToPeerWifi;
+        }
+        match on_our_lan(&self.routes.platform, at.ip()) {
+            Some(true) => RouteMethod::Lan,
+            _ => RouteMethod::Internet,
         }
     }
 }

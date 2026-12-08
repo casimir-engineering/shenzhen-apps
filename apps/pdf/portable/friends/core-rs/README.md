@@ -212,12 +212,13 @@ Where each acts:
 
 - **iroh** (every IP path of protocol 3): on every datagram of the iroh endpoint's own UDP sockets, through a hook of
   our vendored iroh (`vendor/iroh/src/szf.rs`), so iroh's hole punching runs as in a release and only the blocked kinds
-  are blocked; the relay is iroh's own transport and is not shaped. At a network change the tool sends (`drop-wifi`,
+  are blocked; the relay is iroh's own transport: `block relay` drops its datagrams and `status` counts them, but it is not shaped. At a network change the tool sends (`drop-wifi`,
   `leave-wifi`), iroh abandons at once the paths whose kind went with it. Loss drops datagrams; a rate queues them behind each other (about 100 ms of queue, then
   tail drops); delay and jitter hold them (jitter keeps their order). BBR, loss recovery, path validation and the 30 s
   idle timeout meet the real thing. A datagram's kind follows its own address (a connection runs on every path at
   once): 192.168.49.0/24 (Android's Wi-Fi Direct group) is `p2p_wifi`, loopback, private, link-local and unique-local
-  addresses `lan` (an AWDL peer's fe80:: address too), anything else `internet`. An iroh session is never ended by the
+  addresses `lan` (an AWDL peer's fe80:: address too, and a global IPv6 address in the device's own /64), anything
+  else `internet`. An iroh session is never ended by the
   tool: `drop-wifi` and a block's close time end TCP, Bluetooth and data-channel links, while an iroh connection loses
   only the paths of that kind and goes on over the others.
   Conditions set during a QUIC session meet BBR's 10-second minimum-RTT window: a delay added mid-transfer keeps the

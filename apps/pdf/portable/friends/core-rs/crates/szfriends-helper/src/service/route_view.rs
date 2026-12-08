@@ -44,16 +44,48 @@ impl State {
         let plan = evaluate(&input);
         let sessions = self.sessions_of_pair(&key);
         let now = szfriends_core::session::monotonic_now().as_secs_f64();
-        let moving = self.meter.borrow().moving(&sessions, now);
+        let moving = self.moving_by_paths(&sessions, now);
         let links = self.live_links(&key, context.head, context.own);
         let carrying = self.meter.borrow().carrying(&links, now);
         let mut live: Vec<(RouteMethod, bool)> = Vec::new();
-        for (_, route) in &links {
-            if !live.iter().any(|(r, _)| r == route) {
-                live.push((*route, carrying.contains(route)));
+        for (id, route) in &links {
+            // An iroh session draws each of its paths by where it runs; any other link its route.
+            let paths = self.path_routes(*id);
+            let drawn = if paths.is_empty() { vec![(*route, carrying.contains(route))] } else { paths };
+            for (route, carries) in drawn {
+                match live.iter_mut().find(|(r, _)| *r == route) {
+                    Some(entry) => entry.1 |= carries,
+                    None => live.push((route, carries)),
+                }
             }
         }
         RouteView { carried: plan.carried, vpn: plan.vpn.filter(|v| v.ours || v.theirs), moving, live }
+    }
+
+    /// The route meter's moving set, with an iroh session's route replaced by the paths of it that carry (when it
+    /// moved file bytes and a path carried them).
+    fn moving_by_paths(&self, sessions: &[u64], now: f64) -> szfriends_core::transfer::Moving {
+        let meter = self.meter.borrow();
+        let (iroh, other): (Vec<u64>, Vec<u64>) = sessions.iter().partition(|id| !self.path_routes(**id).is_empty());
+        let mut moving = meter.moving(&other, now);
+        let by_iroh = meter.moving(&iroh, now);
+        if by_iroh.routes.is_empty() {
+            return meter.moving(sessions, now);
+        }
+        let carrying: Vec<RouteMethod> =
+            iroh.iter().flat_map(|id| self.path_routes(*id)).filter(|(_, c)| *c).map(|(r, _)| r).collect();
+        let routes = if carrying.is_empty() { by_iroh.routes } else { carrying };
+        for route in routes {
+            if !moving.routes.contains(&route) {
+                moving.routes.push(route);
+            }
+        }
+        // The meter's order: the LAN, direct Wi-Fi, the Internet, Bluetooth, the relay.
+        let order = [RouteMethod::Lan, RouteMethod::PeerToPeerWifi, RouteMethod::Internet, RouteMethod::Bluetooth];
+        moving.routes.sort_by_key(|r| order.iter().position(|o| o == r).unwrap_or(order.len()));
+        moving.sending |= by_iroh.sending;
+        moving.receiving |= by_iroh.receiving;
+        moving
     }
 
     /// Every link up now with a person (their conversation) or one of our devices (`own`), each with its route: the

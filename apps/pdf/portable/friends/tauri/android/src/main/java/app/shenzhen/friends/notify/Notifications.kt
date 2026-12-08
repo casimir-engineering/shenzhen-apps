@@ -1,7 +1,9 @@
 // Friends' system notifications on Android (ADR 0017): the core decides what notifies and hands each request to the
 // plugin (src/phone/notify.rs), which posts it here. Four channels: Messages, Files, Requests, and "Reachable in the
 // background" for the ongoing notification of ReachableService. Their names come from the catalog, through Rust, and
-// are kept so the boot receiver and the service can name their channel without the core.
+// are kept so the boot receiver and the service can name their channel without the core. Every channel is silent, with
+// no vibration, unless the person gives it a sound in the system's settings. Android keeps a channel's sound once it is
+// made, so the three that earlier versions made with the default sound are replaced by silent ones under new ids.
 //
 // A notification's tap opens the app's launcher activity with the request's URL as an ACTION_VIEW intent
 // (`<scheme>://friends/conversation/<id>`): the deep-link plugin hears it as it hears a Friends link. Reply, on a
@@ -74,6 +76,9 @@ object Notifications {
   const val RESTART_BODY = "restart_body"
   private const val RESTARTED_TAG = "friends.restarted"
   private const val CHANNEL_NAME = "channel_name."
+  /** The system's id of each channel: the silent ones that replaced the sounding ones of earlier versions. */
+  private val SYSTEM_ID = mapOf(MESSAGES to "$MESSAGES.silent", FILES to "$FILES.silent", REQUESTS to "$REQUESTS.silent")
+  private fun systemId(id: String) = SYSTEM_ID[id] ?: id
 
   /** Where responses go: the core's channel while it runs in this process. */
   @Volatile var responses: Channel? = null
@@ -102,14 +107,13 @@ object Notifications {
       BACKGROUND -> NotificationManager.IMPORTANCE_LOW
       else -> NotificationManager.IMPORTANCE_DEFAULT
     }
-    val channel = NotificationChannel(id, name, importance)
-    if (id == BACKGROUND) {
-      channel.setShowBadge(false)
-      channel.setSound(null, null)
-      channel.enableVibration(false)
-    }
+    val channel = NotificationChannel(systemId(id), name, importance)
+    if (id == BACKGROUND) channel.setShowBadge(false)
+    channel.setSound(null, null)
+    channel.enableVibration(false)
     // Creating an existing channel updates its name only; the person's own choices for it stay.
     manager(context).createNotificationChannel(channel)
+    if (SYSTEM_ID.containsKey(id)) manager(context).deleteNotificationChannel(id)
   }
 
   private fun channelId(channel: String) = when (channel) {
@@ -141,7 +145,7 @@ object Notifications {
     if (!allowed(context)) return false
     val id = channelId(request.channel)
     ensureChannel(context, id)
-    val builder = NotificationCompat.Builder(context, id)
+    val builder = NotificationCompat.Builder(context, systemId(id))
       .setSmallIcon(R.drawable.szfriends_notification)
       .setContentTitle(request.title)
       .setContentText(request.body)

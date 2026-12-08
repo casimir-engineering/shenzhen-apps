@@ -58,7 +58,9 @@ bundles() { # bundle types, then a command prefix for the bundler
     (cd "$dir/3d" && CARGO_TARGET_DIR="$dir/target-app" "$@" node node_modules/@tauri-apps/cli/tauri.js build \
         --features friends --config src-tauri/friends/tauri.conf.json --config "$dir/no-frontend-build.json" \
         --bundles "$types" -- \
-        --config "patch.szfriends-pinned.tauri-plugin-szfriends.path=\"$dir/friends/tauri\"" 2>&1 | tail -6)
+        --config "patch.szfriends-pinned.tauri-plugin-szfriends.path=\"$dir/friends/tauri\"" \
+        --config "patch.crates-io.iroh.path=\"$dir/friends/core-rs/vendor/iroh\"" \
+        --config "patch.crates-io.noq-proto.path=\"$dir/friends/core-rs/vendor/noq-proto\"" 2>&1 | tail -6)
 }
 # The AppImage's runtime comes from the linuxdeploy the bundler already keeps (a type-2 AppImage starts with one),
 # so the check fetches nothing.

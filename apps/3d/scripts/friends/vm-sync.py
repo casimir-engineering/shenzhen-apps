@@ -30,7 +30,9 @@ def sha256(path):
 
 def local_manifest(tree, cache_path):
     """{relative path: sha256} of every file under `tree` (symbolic links as files of their target's path), with the
-    digests of files whose size and time have not changed taken from the last run's cache."""
+    digests of files whose size and times have not changed taken from the last run's cache. The change time counts
+    too: cargo vendor gives every file the same modification time, so a crate vendored at another version (url 2.5.8,
+    then 2.5.9) often has files of the same size and time that differ."""
     try:
         with open(cache_path) as f:
             cache = json.load(f)
@@ -46,7 +48,7 @@ def local_manifest(tree, cache_path):
                 out[rel] = "link:" + os.readlink(full)
                 continue
             st = os.stat(full)
-            key = f"{st.st_size}:{st.st_mtime_ns}:{st.st_mode & 0o111}"
+            key = f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_mode & 0o111}"
             known = cache.get(rel)
             digest = known[1] if known and known[0] == key else sha256(full)
             fresh[rel] = [key, digest]
@@ -66,7 +68,13 @@ class Guest:
     def sh(self, command, data=None, check=True):
         """A command in the guest (sh -c on Linux, cmd /c on Windows); its stdout."""
         cmd = self.exec + ([command] if self.platform == "linux" else ["cmd", "/c", command])
-        p = subprocess.run(cmd, input=data, capture_output=True)
+        # Parallels now and then fails a call before it reaches the guest (exit 255, "PrlJob_GetRetCode: Invalid
+        # argument", about one call in six right after a resume); every command here may run again, so try it again.
+        for attempt in range(4):
+            p = subprocess.run(cmd, input=data, capture_output=True)
+            if p.returncode != 255 or b"PrlJob_" not in p.stderr:
+                break
+            time.sleep(2)
         if check and p.returncode != 0:
             sys.stderr.write(p.stdout.decode(errors="replace")[-2000:] + p.stderr.decode(errors="replace")[-2000:])
             raise SystemExit(f"vm-sync: {self.vm}: failed ({p.returncode}): {command[:200]}")

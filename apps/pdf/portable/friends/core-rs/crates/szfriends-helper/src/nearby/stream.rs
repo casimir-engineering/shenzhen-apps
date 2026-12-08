@@ -61,6 +61,17 @@ impl std::fmt::Debug for RxWatch {
     }
 }
 
+/// Reads every path an iroh session's connection has now: the peer's address on it (`None` on the relay) and the bytes
+/// it carried so far.
+#[derive(Clone)]
+pub struct PathsWatch(pub std::sync::Arc<dyn Fn() -> Vec<(Option<std::net::SocketAddr>, u64)> + Send + Sync>);
+
+impl std::fmt::Debug for PathsWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PathsWatch")
+    }
+}
+
 /// Reads the peer's address on the path a session's connection takes now.
 #[derive(Clone)]
 pub struct PathWatch(pub std::sync::Arc<dyn Fn() -> Option<std::net::SocketAddr> + Send + Sync>);
@@ -117,6 +128,15 @@ impl LinkStream {
                     _ => None,
                 })))
             }
+            _ => None,
+        }
+    }
+
+    /// What reads every path of an iroh connection and the bytes each carried, for the routes drawn.
+    pub fn paths_watch(&self) -> Option<PathsWatch> {
+        match self {
+            #[cfg(feature = "quic")]
+            Self::Quic(stream) => Some(PathsWatch(std::sync::Arc::new(stream.paths_watcher()))),
             _ => None,
         }
     }

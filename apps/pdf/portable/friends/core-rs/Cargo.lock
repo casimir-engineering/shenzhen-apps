@@ -1476,6 +1476,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "smallvec",
+ "socket2",
  "strum 0.28.0",
  "time",
  "tokio",
@@ -3354,6 +3355,7 @@ dependencies = [
 name = "szfriends-iroh"
 version = "0.1.0"
 dependencies = [
+ "if-addrs",
  "iroh",
  "noq-proto",
  "socket2",

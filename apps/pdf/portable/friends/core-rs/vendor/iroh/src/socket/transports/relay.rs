@@ -131,6 +131,11 @@ impl RelayTransport {
                 self.pending_item = None;
                 continue;
             }
+            // szf: a test build's conditions may block the relay (`crate::szf`, change 7).
+            if !crate::szf::relay_passes(false, dm.datagrams.contents.len()) {
+                self.pending_item = None;
+                continue;
+            }
 
             // This *tries* to make the datagrams fit into our buffer by re-batching them.
             let num_segments = dm
@@ -335,6 +340,10 @@ impl RelaySender {
         dest_endpoint: EndpointId,
         transmit: &Transmit<'_>,
     ) -> Poll<io::Result<()>> {
+        // szf: a test build's conditions may block the relay (`crate::szf`, change 7): the datagram is lost.
+        if !crate::szf::relay_passes(true, transmit.contents.len()) {
+            return Poll::Ready(Ok(()));
+        }
         loop {
             match self.sender.try_reserve() {
                 Ok(permit) => {

@@ -18,6 +18,8 @@
 		B27FEAA4D04D81BA7F2BD107 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 82C4884389EE8EC8755AB813 /* Assets.xcassets */; };
 		B3B83E09DDD55DC3568BB96C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F8A5A08DD79D8A8604E6749F /* PrivacyInfo.xcprivacy */; };
 		B7314592F5081ED110A30101 /* CoreBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 530A9A8FF0424847029B060C /* CoreBluetooth.framework */; };
+		20B1CEC820ACA32AC8935BE9 /* libresolv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 0C776BC2BCDEDA519CE7AD67 /* libresolv.tbd */; };
+		708160D09015C5095E57C44C /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0AF828101F0B99F7A61E4CC3 /* SystemConfiguration.framework */; };
 		D0B0299099B6B13778F28305 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = EEF2136502D923692608F0F5 /* libapp.a */; };
 		E2E8614472D7FF08853CCEF8 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = D83A68FAA625CF9EBDED51C3 /* main.mm */; };
 		F119B6EF0ECEF6CBB1B6C4E4 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6144F5C149B36412180D415E /* QuartzCore.framework */; };
@@ -33,6 +35,8 @@
 		28D9900BC5858874446D5B88 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		4DBC119760E8389061F1F289 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		530A9A8FF0424847029B060C /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = System/Library/Frameworks/CoreBluetooth.framework; sourceTree = SDKROOT; };
+		0AF828101F0B99F7A61E4CC3 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
+		0C776BC2BCDEDA519CE7AD67 /* libresolv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libresolv.tbd; path = usr/lib/libresolv.tbd; sourceTree = SDKROOT; };
 		53ACF4E9891A216DC5CC9F21 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		6144F5C149B36412180D415E /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		7CCCEA74228417759A65455A /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
@@ -67,6 +71,8 @@
 				803721D2E2B8E05C480C917D /* UIKit.framework in Frameworks */,
 				7D157D63E5ED9BD9B1B4BFE8 /* libsqlite3.tbd in Frameworks */,
 				B7314592F5081ED110A30101 /* CoreBluetooth.framework in Frameworks */,
+				708160D09015C5095E57C44C /* SystemConfiguration.framework in Frameworks */,
+				20B1CEC820ACA32AC8935BE9 /* libresolv.tbd in Frameworks */,
 				12782DC0EC91CA69381C42CA /* Network.framework in Frameworks */,
 				39D94A7D9B1A3ADD668C46EA /* WebKit.framework in Frameworks */,
 			);
@@ -114,6 +120,8 @@
 			isa = PBXGroup;
 			children = (
 				530A9A8FF0424847029B060C /* CoreBluetooth.framework */,
+				0C776BC2BCDEDA519CE7AD67 /* libresolv.tbd */,
+				0AF828101F0B99F7A61E4CC3 /* SystemConfiguration.framework */,
 				28D9900BC5858874446D5B88 /* CoreGraphics.framework */,
 				EEF2136502D923692608F0F5 /* libapp.a */,
 				4DBC119760E8389061F1F289 /* libsqlite3.tbd */,

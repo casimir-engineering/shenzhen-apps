@@ -173,7 +173,16 @@ impl IpTransport {
     pub(crate) fn bind(config: Config, metrics: Arc<SocketMetrics>) -> io::Result<Self> {
         let addr: SocketAddr = config.into();
         debug!(?addr, "binding");
-        let socket = netwatch::UdpSocket::bind_full(addr).inspect_err(|err| {
+        // szf: on Apple platforms a socket on one interface's own address shares the port of the unspecified one, in
+        // either order of binding (a network change binds them again) (`crate::szf`, change 8).
+        let socket = if !cfg!(target_vendor = "apple") || addr.ip().is_loopback() {
+            netwatch::UdpSocket::bind_full(addr)
+        } else {
+            let opts = netwatch::BindOptions::new()
+                .configure_socket(|socket, _| socket2::SockRef::from(&socket).set_reuse_address(true));
+            netwatch::UdpSocket::bind_with(addr, opts)
+        }
+        .inspect_err(|err| {
             debug!(%addr, "failed to bind: {err:#}");
         })?;
         let local_addr = socket.local_addr()?;

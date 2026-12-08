@@ -23,13 +23,14 @@ mod congestion;
 pub mod netsim;
 mod select;
 mod stream;
+mod subnets;
 
 use std::collections::HashMap;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iroh::endpoint::{presets, BindOpts, ConnectOptions, Connection};
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr};
@@ -41,6 +42,7 @@ pub use around::{
 pub use around::{note_try as note_around_try, relay_around, relay_news, CAN_GO_AROUND};
 pub use config::{IDLE_TIMEOUT, KEEP_ALIVE};
 pub use stream::{QuicReader, QuicStream, QuicWriter, Via};
+pub use subnets::on_local_network;
 
 /// An iroh endpoint id: the device's iroh public key.
 pub type EndpointId = [u8; 32];
@@ -54,6 +56,8 @@ const OPENING: u8 = 3;
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Handshakes the endpoint runs at once; more are refused at once (the session's admission limits come after).
 const PENDING_MAX: usize = 16;
+/// How long a connection no claim takes waits for one while an online attempt still expects its friend's dial.
+const CLAIM_WAIT: Duration = Duration::from_secs(2);
 
 /// How the endpoint starts.
 #[derive(Clone)]
@@ -163,11 +167,20 @@ async fn bind(config: &Config, port: u16) -> io::Result<Endpoint> {
     // Every path of a connection carries its data at once (`select.rs`).
     builder = builder.path_selector(Arc::new(select::EveryPath));
     if config.loopback {
+        subnets::set_bound(&[]);
         builder = builder.bind_addr((Ipv4Addr::LOCALHOST, port)).map_err(other)?;
     } else {
+        // A Mac's other local networks each get a socket on the same port (`subnets.rs`), bound after these.
+        let subnets = subnets::local();
+        subnets::set_bound(&subnets);
+        let port = if port == 0 && !subnets.is_empty() { free_port(0, false) } else { port };
         builder = builder.bind_addr((Ipv4Addr::UNSPECIFIED, port)).map_err(other)?;
         let v6 = BindOpts::default().set_is_required(false);
         builder = builder.bind_addr_with_opts((Ipv6Addr::UNSPECIFIED, port), v6).map_err(other)?;
+        for (ip, prefix) in subnets {
+            let opts = BindOpts::default().set_prefix_len(prefix).set_is_default_route(false).set_is_required(false);
+            builder = builder.bind_addr_with_opts((ip, port), opts).map_err(other)?;
+        }
     }
     builder.bind().await.map_err(other)
 }
@@ -402,6 +415,33 @@ pub fn claim(peer: EndpointId, claim: Claim) {
     claims().0.get_or_insert_with(HashMap::new).insert(peer, claim);
 }
 
+/// Online attempts that may serve and wait for their friend's answer (by attempt connection id, until when): a friend
+/// that dials as soon as it answered can reach this endpoint before its answer comes through the host, so until the
+/// claim is made a connection nobody claims waits for one a moment instead of going to [`OnStream`].
+static EXPECTING: Mutex<Option<HashMap<u64, Instant>>> = Mutex::new(None);
+
+/// Attempt `key` may claim a connection soon (at most `within` from now).
+pub fn expect(key: u64, within: Duration) {
+    let mut expecting = EXPECTING.lock().unwrap_or_else(|e| e.into_inner());
+    expecting.get_or_insert_with(HashMap::new).insert(key, Instant::now() + within);
+}
+
+/// Attempt `key` claimed (or gave up): it expects nothing more.
+pub fn expected(key: u64) {
+    if let Some(expecting) = EXPECTING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        expecting.remove(&key);
+    }
+}
+
+fn expecting() -> bool {
+    let mut expecting = EXPECTING.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    expecting.as_mut().is_some_and(|e| {
+        e.retain(|_, until| *until > now);
+        !e.is_empty()
+    })
+}
+
 /// Connections from `peer` go to the endpoint's [`OnStream`] again.
 pub fn release(peer: &EndpointId) {
     if let Some(claims) = claims().0.as_mut() {
@@ -451,15 +491,18 @@ async fn accept_loop(endpoint: Endpoint, on_stream: Arc<OnStream>, handle: tokio
             });
             let accepted = accepted.await.ok().flatten();
             pending.fetch_sub(1, Ordering::SeqCst);
-            if let Some(stream) = accepted {
-                let mut claims = claims();
-                match claims.get_mut(&stream.remote_id()) {
-                    Some(claim) => claim(stream),
-                    None => {
-                        drop(claims);
-                        on_stream(stream);
-                    }
+            let Some(stream) = accepted else { return };
+            let (peer, until) = (stream.remote_id(), Instant::now() + CLAIM_WAIT);
+            loop {
+                if let Some(claim) = claims().get_mut(&peer) {
+                    claim(stream);
+                    break;
                 }
+                if !expecting() || Instant::now() >= until {
+                    on_stream(stream);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
         });
     }

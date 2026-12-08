@@ -52,6 +52,7 @@ mod online;
 #[path = "online_off.rs"]
 mod online;
 mod own_lanes;
+mod path_meter;
 mod pictures;
 mod probe;
 pub(crate) mod pulls;
@@ -450,6 +451,8 @@ pub(crate) struct State {
     /// The sessions carrying file bytes or acknowledgements when the views last heard: their links are drawn carrying,
     /// and idle once they stop (`live_routes`), without waiting for another change.
     pub carrying_shown: Vec<(u64, usize)>,
+    /// Which paths of each iroh session carry, as drawn (`path_meter.rs`).
+    pub(crate) path_meter: path_meter::PathMeter,
     /// The transfers waiting when the views last heard (nothing moved for a few seconds): their cards say so, and
     /// drop the speed and time left, without waiting for another change.
     pub waiting_shown: Vec<String>,
@@ -554,6 +557,9 @@ fn run(mut state: State, inbox: Receiver<Input>) {
             state.meter.borrow().carrying_sessions(szfriends_core::session::monotonic_now().as_secs_f64());
         if carrying_now != state.carrying_shown {
             state.carrying_shown = carrying_now;
+            state.changed();
+        }
+        if state.read_paths(szfriends_core::session::monotonic_now().as_secs_f64()) {
             state.changed();
         }
         let waiting_now = state.meter.borrow().waiting(szfriends_core::session::monotonic_now().as_secs_f64());
