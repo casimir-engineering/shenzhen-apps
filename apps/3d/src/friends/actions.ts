@@ -118,6 +118,8 @@ export function confirmedFields(
 export const CLIENT_ACTIONS = new Set([
   "open_file",
   "show_file",
+  // Phones that show files (`files.locate`): the received file among the person's files.
+  "locate_file",
   "open_settings",
   "choose_received_folder",
   // Shows the join view (PROTOCOL.md § Joining, Offering it).

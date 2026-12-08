@@ -562,18 +562,20 @@ export function SettingsBody() {
           }}
         />
       </div>
-      <div className="szf-field">
-        <span>{data.reset.label}</span>
-        <small>{data.reset.note}</small>
-        <ActionButton
-          action={{
-            action: "reset_friends",
-            label: data.reset.action_label,
-            style: "destructive",
-            confirm: data.reset.confirm,
-          }}
-        />
-      </div>
+      {data.reset && (
+        <div className="szf-field">
+          <span>{data.reset.label}</span>
+          <small>{data.reset.note}</small>
+          <ActionButton
+            action={{
+              action: "reset_friends",
+              label: data.reset.action_label,
+              style: "destructive",
+              confirm: data.reset.confirm,
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

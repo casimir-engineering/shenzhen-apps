@@ -378,6 +378,8 @@ pub(super) const CORE: &[(&str, &str)] = &[
     ("action.show_in", "Show in {app}"),
     // Phones: the system's share sheet, where saving to Files is one of the choices.
     ("action.share", "Share…"),
+    // Phones that show files (`files.locate`): the received file among the person's files, selected.
+    ("action.locate", "Locate"),
     ("action.block", "Block {first}"),
     ("action.unblock", "Unblock {first}"),
     ("action.remove", "Remove friend"),

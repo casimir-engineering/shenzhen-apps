@@ -183,6 +183,10 @@ impl SnapshotBuilder {
                                         "settings.reset.confirm.button", &[], true),
             },
         });
+        // A guest app (ADR 0030): Reset belongs to the app holding Friends for every app on the phone.
+        if self.in_guest() {
+            settings["reset"] = Value::Null;
+        }
         // Using an existing profile here, while offered (helper capability `devices`).
         if let Some(join) = self.settings_join() {
             settings["join"] = join;

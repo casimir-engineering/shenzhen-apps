@@ -31,7 +31,8 @@ fn non_empty(text: Option<&str>) -> Option<&str> {
 
 impl SnapshotBuilder {
     /// Open (for a format this app opens; `*` among the formats is every one, a phone app that opens any file with the
-    /// app the phone has for it) and Show in Finder, for a file that is on this computer.
+    /// app the phone has for it), Locate on a phone that shows files (`files.locate`) and Show in Finder (a phone's
+    /// Share…), for a file that is on this computer.
     fn file_actions(&self, item: &ItemFacts) -> Vec<Value> {
         let s = &self.strings;
         let mut actions = Vec::new();
@@ -44,6 +45,12 @@ impl SnapshotBuilder {
             let mut open = self.action("open_file", s.text("action.open"), "link");
             open.insert("path".into(), json!(item.local_path));
             actions.push(Value::Object(open));
+        }
+        // A phone app that shows files (`files.locate`): Locate, the file among the person's files, before Share….
+        if self.on_phone() && self.audience().has("files.locate") {
+            let mut locate = self.action("locate_file", s.text("action.locate"), "link");
+            locate.insert("path".into(), json!(item.local_path));
+            actions.push(Value::Object(locate));
         }
         let mut show = self.action("show_file", self.show_file_label(), "link");
         show.insert("path".into(), json!(item.local_path));

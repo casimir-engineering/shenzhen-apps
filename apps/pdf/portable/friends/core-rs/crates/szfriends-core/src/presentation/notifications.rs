@@ -221,7 +221,7 @@ impl SnapshotBuilder {
             "note": note,
             "action": action,
         });
-        if self.audience().has("background.reachable") {
+        if self.audience().has("background.reachable") && !self.in_guest() {
             block["background"] = json!({
                 "label": s.text("settings.notifications.background.label"),
                 "note": s.text_with("settings.notifications.background.note", &[("app", &app)]),
