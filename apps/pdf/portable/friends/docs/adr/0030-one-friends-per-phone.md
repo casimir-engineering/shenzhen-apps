@@ -40,8 +40,8 @@ Files first because shared folders (ADR 0029) are served by the home's core from
 people give all-files access. Every app computes the same answer from the same facts, so no election runs. When no
 capable app is installed, a `guest`-only app (Shenzhen 3D alone) runs its own core as today: *standalone*.
 
-The role is decided at each start and when a package is added or removed (`ACTION_PACKAGE_ADDED/REMOVED` while the
-app runs; at next start otherwise).
+The role is decided at each start and when a package is added, updated or removed (`ACTION_PACKAGE_ADDED`,
+`REPLACED`, `REMOVED` while the app runs; at next start otherwise).
 
 ### 2. One account: the oldest wins
 
@@ -107,8 +107,29 @@ Where the build differs from the above, and why:
 - **The folder travels as a zip stream** (`java.util.zip`, deflate level 1) instead of tar: Android has no tar in its
   platform library and the folder has no links or modes worth keeping.
 - **Settle runs again only when the candidates changed** (a fingerprint of their packages and update times), not at
-  every start, and only before the home's core first opens the account in a process. An app installed while the
-  home runs is settled at the home's next start.
+  every start: before the home's core first opens the account in a process, and while it runs, whenever an app is
+  installed, updated or removed (the home watches the packages from its core's start, whatever started it: its own
+  activity or a guest's bind), and when a guest connects after a settle that some app did not answer (an app the
+  system would not start for the home's bind, as some phone makers' systems refuse, answers once it runs itself).
+  Every candidate is asked, guest-only apps included: Shenzhen 3D's account is as likely to be the oldest as any.
+- **Taking an account while the home's core runs**: the core closes its store as at exit, without releasing the
+  identity at the host (`Service::close`, not Reset's `stop`), the folders are swapped (§ 3), and a core starts on
+  the moved account; every connection, the home's own page and each guest's, gets goodbye `reset` and reconnects,
+  as after Reset Friends (`PhoneService::reopen`, `SZFriendsNative.reopen`). Found on 2026-12-08: settled once per
+  process, a home whose process outlived the updates (its foreground service keeps it) kept its own account while
+  Shenzhen 3D, updated later, held the older one in its folder; the person's other devices know only the older one.
+- **A home that is no longer the home** (an app earlier in the order was installed) stops its core on the package
+  change; its guests reconnect to the new home, whose settle takes the account.
+- **Shenzhen 3D standalone becomes a guest without a new start**: the Kotlin half watches the packages while 3D runs
+  its own core and, as soon as a home is installed, stops that core (the same hook a move uses), whether or not 3D
+  holds an account; the link reconnects through the home. It also checks once the hook is in place, before the core
+  starts: a role read that failed (it is asked again for about ten seconds first) never leaves 3D running an account
+  of its own beside a home. The other way, a guest whose home was removed, still waits for the next start.
+- **The release apps are in `<queries>` by name as well as by `ACTION_HOME`**: Android sends a package's broadcasts
+  only to apps that can see it, and an app with no `HomeService` yet (SZ Files 0.1) is not seen through the action,
+  so its update to a version with one did not reach the watchers above.
+- **describe never reads a running core's store**: the facts are read before the home's core starts (and kept after
+  a move), since any descriptor on the live files closed in the core's process undoes SQLite's locks.
 - **`retire`** is a call of its own (the identities that are neither kept nor moved), and **`open(path)`** (a
   read-only file in the home's `Friends/` or `FriendsAnimals/`) lets a guest show its friends' pictures, thumbnails
   and animals.
@@ -146,3 +167,11 @@ On the emulator with test-suffixed builds: ShenzhenPDF set up first; SZ Files in
 account (same Friends ID), PDF shows the same friends and chats as a guest; a file sent from PDF arrives at a friend;
 a file received opens from PDF; Shenzhen 3D as guest shows the same account; uninstall SZ Files → PDF becomes home
 with no account (Start offered).
+
+2026-12-08, upgrade orders from SZ Files 0.1, ShenzhenPDF 0.2.0 and Shenzhen 3D 0.2.13 (each with its own account;
+3D's the oldest) to builds of this branch, on the emulator with a friend on a second one. Every order ends on 3D's
+account in SZ Files, the others' put aside, with no step from the person: SZ Files, PDF, 3D each opened in turn;
+3D updated and running standalone, then SZ Files installed while it runs (3D stops its core and becomes a guest at
+once), then PDF; PDF updated and home, 3D, then SZ Files installed while PDF runs (PDF stops and becomes a guest);
+all three updated before any is opened, 3D opened first. All three show the same ID and friends, and a message from
+the friend shows in each.
