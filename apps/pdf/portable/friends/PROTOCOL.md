@@ -218,7 +218,7 @@ Full examples: `fixtures/frames/reply-protocol-unsupported.json`, `fixtures/fram
 | `client.reveal_in` | The file manager's name, for "Show in Finder" |
 | `embedded_helper` | The helper inside this app's bundle, or `null` (a test client); drives handover |
 | `capabilities` | What this client can show or do (§ Capabilities) |
-| `open_formats` | Lowercase file extensions this app opens in place: received files in them offer Open; others offer Show in Finder. At most 512, each at most 128 characters |
+| `open_formats` | Lowercase file extensions this app opens in place: received files in them offer Open; others offer Show in Finder. `*` is every format (a phone app that opens any file with the app the phone has for it). At most 512, each at most 128 characters |
 | `locale` | BCP 47; M1 ships English, so the helper accepts any value and answers in English |
 
 Full examples: `fixtures/frames/hello.json`, `fixtures/frames/welcome.json`.

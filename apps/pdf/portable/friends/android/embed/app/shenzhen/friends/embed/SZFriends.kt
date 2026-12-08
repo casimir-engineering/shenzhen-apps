@@ -339,7 +339,8 @@ object SZFriends {
 
     /**
      * Runs one of Friends' own platform commands for the app's UI, as the Tauri plugin runs them for its page:
-     * `share` {path} (Save… or Share… for a received file), `pickFiles` {folder} (Attach: the system's picker, the
+     * `share` {path} (Save…, Share… or Show in SZ Files for a received file), `openFile` {path} (Open: a received
+     * file of any format in the app that opens it, an APK in the installer), `pickFiles` {folder} (Attach: the system's picker, the
      * files copied into `folder`), `sharedFiles` {folder} (what other apps sent with "Send to a friend"), `openUrl`
      * {url} (a web link, or `szfriends-settings:app|notifications|bluetooth|wifi`). `done` gets the resolved JSON or
      * the rejection's message, on whichever thread the command answers. Call start first. In a guest each runs in
@@ -350,7 +351,7 @@ object SZFriends {
         val bridge = bridge ?: return done(null, "Friends has not started")
         val link = guest
         if (mode == Mode.GUEST && link != null) {
-            if (name == "share") {
+            if (name == "share" || name == "openFile") {
                 val path = args.optString("path")
                 worker.execute {
                     val uri = try {
@@ -358,7 +359,8 @@ object SZFriends {
                     } catch (e: IOException) {
                         return@execute done(null, "That file isn’t there anymore.")
                     }
-                    bridge.run(name, JSONObject(args.toString()).put("path", uri.toString()).toString(), done)
+                    val through = JSONObject(args.toString()).put("path", uri.toString()).put("locate", path)
+                    bridge.run(name, through.toString(), done)
                 }
                 return
             }

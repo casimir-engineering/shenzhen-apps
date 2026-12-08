@@ -4,7 +4,8 @@
 // - dirs: the no-backup directory Friends keeps its files in (Auto Backup and device transfers skip it), and the
 //   Android version.
 // - seal, unseal, forget: the Friends key, sealed with an AES-GCM key the Android Keystore holds and never exports.
-// - share: a received file to Save… (the system's document picker) or Share… (the share sheet).
+// - share: a received file to Save… (the system's document picker), Share… (the share sheet) or Show in SZ Files.
+// - openFile: a received file, any format, in the app that opens it (an APK in the system's installer).
 // - pickFiles, sharedFiles: Attach files (the system's document picker, any type, several at once) and files other
 //   apps shared with this one (ShareActivity), each copied into the folder Rust names as it is read.
 // - publishDownload: a received file into the public Downloads through MediaStore (Android 10 and later, no
@@ -81,6 +82,8 @@ class KeyArgs {
 @InvokeArg
 class PathArgs {
   lateinit var path: String
+  /** Where the file is on this phone when `path` is a content URI the phone's Friends home gave (ADR 0030). */
+  var locate: String? = null
 }
 
 @InvokeArg
@@ -275,6 +278,19 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
      */
     @JvmStatic
     var uiActivity: (() -> Activity?)? = null
+
+    /**
+     * Shows a received file where the person keeps their files, with it selected; false when it cannot. SZ Files
+     * sets its own (it opens the folder itself); unset, the file goes to SZ Files when it is installed.
+     */
+    @JvmStatic
+    var locate: ((path: String) -> Boolean)? = null
+
+    /** What SZ Files answers to show a file (its own entry point), and the extra naming the file. */
+    const val ACTION_SHOW_FILE = "com.intuition.szfiles.action.SHOW_FILE"
+    const val EXTRA_PATH = "com.intuition.szfiles.extra.PATH"
+    private const val SZ_FILES = "com.intuition.szfiles"
+    private const val APK = "application/vnd.android.package-archive"
   }
 
   private val ui: Activity get() = uiActivity?.invoke() ?: activity
@@ -525,23 +541,143 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
       ?: "application/octet-stream"
 
+  /** SZ Files beside this app (the same test suffix), when it is installed. */
+  private fun filesApp(): String? {
+    val suffix = app.shenzhen.friends.home.FriendsHome.suffixOf(activity.packageName)
+    val name = if (suffix.isEmpty()) SZ_FILES else "$SZ_FILES.$suffix"
+    return try {
+      activity.packageManager.getPackageInfo(name, 0)
+      name
+    } catch (e: PackageManager.NameNotFoundException) {
+      null
+    }
+  }
+
+  /** Whether Locate can show `path` (a file on this phone, by its path). */
+  private fun canLocate(path: String?): Boolean =
+    path != null && path.startsWith("/") && (locate != null || filesApp() != null)
+
+  /** Locate's words: SZ Files opens the folder itself. */
+  private val locateLabel: String
+    get() = if (app.shenzhen.friends.home.FriendsHome.baseOf(activity.packageName) == SZ_FILES) "Show in folder"
+    else "Show in SZ Files"
+
+  /** Locate: the file in SZ Files, selected. */
+  private fun locateFile(path: String): Boolean {
+    locate?.let { return it(path) }
+    val app = filesApp() ?: return false
+    val intent = Intent(ACTION_SHOW_FILE).setPackage(app).putExtra(EXTRA_PATH, path)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return try {
+      ui.startActivity(intent)
+      true
+    } catch (e: Exception) {
+      false
+    }
+  }
+
   /**
-   * Save… or Share… for a received file. The person tapped Share… on it; they choose whether to keep a copy where
-   * they like (the system's document picker) or send it with another app.
+   * Save…, Share… or Show in SZ Files for a received file. The person tapped Share… on it; they choose whether to
+   * keep a copy where they like (the system's document picker), send it with another app, or see it among their
+   * files.
    */
   @Command
   fun share(invoke: Invoke) {
     val args = invoke.parseArgs(PathArgs::class.java)
     val file = received(args.path) ?: return done(invoke, false)
+    val where = args.locate ?: args.path
+    val items = arrayListOf("Save…", "Share…")
+    if (canLocate(where)) items.add(locateLabel)
     val ui = this.ui
     ui.runOnUiThread {
       AlertDialog.Builder(ui)
         .setTitle(file.name)
-        .setItems(arrayOf("Save…", "Share…")) { _, which ->
-          if (which == 0) save(invoke, file) else send(invoke, file)
+        .setItems(items.toTypedArray()) { _, which ->
+          when (which) {
+            0 -> save(invoke, file)
+            1 -> send(invoke, file)
+            else -> done(invoke, locateFile(where))
+          }
         }
         .setOnCancelListener { done(invoke, false) }
         .show()
+    }
+  }
+
+  /** A copy of `file` in the cache's share folder, as a content URI other apps may be granted. */
+  private fun shareCopy(file: Received): Uri? {
+    val root = File(activity.cacheDir, "szfriends-share")
+    // Copies from earlier days go; a recent one may still be open in another app.
+    root.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 24 * 3600 * 1000L) it.deleteRecursively() }
+    val directory = File(root, java.util.UUID.randomUUID().toString().replace("-", ""))
+    directory.mkdirs()
+    val copy = File(directory, file.name)
+    val copied = copy.outputStream().use { out -> file.open()?.use { it.copyTo(out) } != null }
+    if (!copied) {
+      directory.deleteRecursively()
+      return null
+    }
+    return FileProvider.getUriForFile(activity, "${activity.packageName}.szfriends.share", copy)
+  }
+
+  /** The file Open waits to open once the person allowed installing apps from this one (an APK). */
+  private var installing: Pair<Uri, String>? = null
+
+  /**
+   * Open for a received file, any format: the app that opens it on this phone; an app (APK) goes to the system's
+   * installer, after the person allows this app to install apps if they have not. When no app opens the format,
+   * the person is told so, with Show in SZ Files when it can.
+   */
+  @Command
+  fun openFile(invoke: Invoke) {
+    val args = invoke.parseArgs(PathArgs::class.java)
+    val file = received(args.path) ?: return done(invoke, false)
+    val where = args.locate ?: args.path
+    Thread {
+      val uri = try {
+        // A content URI is opened as it is (MediaStore's, or the home's copy); a file goes through a copy.
+        if (args.path.startsWith("content://")) Uri.parse(args.path) else shareCopy(file)
+      } catch (e: Exception) {
+        null
+      } ?: return@Thread done(invoke, false)
+      val type = mimeType(file.name)
+      if (type == APK && Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
+        installing = uri to type
+        val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))
+        activity.runOnUiThread { startActivityForResult(invoke, settings, "installAllowed") }
+        return@Thread
+      }
+      view(invoke, uri, type, file.name, where)
+    }.start()
+  }
+
+  @ActivityCallback
+  fun installAllowed(invoke: Invoke, result: ActivityResult) {
+    val (uri, type) = installing ?: return done(invoke, false)
+    installing = null
+    if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) return done(invoke, false)
+    view(invoke, uri, type, null, null)
+  }
+
+  private fun view(invoke: Invoke, uri: Uri, type: String, name: String?, where: String?) {
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    val ui = this.ui
+    ui.runOnUiThread {
+      try {
+        ui.startActivity(intent)
+        done(invoke, true)
+      } catch (e: android.content.ActivityNotFoundException) {
+        val dialog = AlertDialog.Builder(ui)
+          .setTitle(name ?: "This file")
+          .setMessage("No app on this phone opens this kind of file.")
+          .setPositiveButton("OK", null)
+        if (canLocate(where)) dialog.setNeutralButton(locateLabel) { _, _ -> locateFile(where!!) }
+        dialog.show()
+        done(invoke, false)
+      } catch (e: Exception) {
+        done(invoke, false)
+      }
     }
   }
 
@@ -576,13 +712,7 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     Thread {
       try {
         // A copy in the cache, so no other app is ever handed a path into the Friends directory.
-        val directory = File(activity.cacheDir, "szfriends-share")
-        directory.deleteRecursively()
-        directory.mkdirs()
-        val copy = File(directory, file.name)
-        val copied = copy.outputStream().use { out -> file.open()?.use { it.copyTo(out) } != null }
-        if (!copied) return@Thread done(invoke, false)
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.szfriends.share", copy)
+        val uri = shareCopy(file) ?: return@Thread done(invoke, false)
         val intent = Intent(Intent.ACTION_SEND)
           .setType(mimeType(file.name))
           .putExtra(Intent.EXTRA_STREAM, uri)
