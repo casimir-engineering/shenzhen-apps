@@ -18,7 +18,7 @@ G_DECLARE_FINAL_TYPE(SpdfApp, spdf_app, SPDF, APP, AdwApplication)
 // by spdf_updater.c and shown in the about dialog. cut-release.sh must bump
 // these alongside the Mac Info.plist locations.
 #define SPDF_APP_VERSION "26.12.8"
-#define SPDF_APP_BUILD "1"
+#define SPDF_APP_BUILD "6"
 #define SPDF_CLOSED_RING_CAPACITY 10
 #define SPDF_RECENT_MENU_LIMIT 10
 
