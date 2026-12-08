@@ -78,3 +78,8 @@
 {"type":"boost_transfer","id":"79","transfer_id":"t_5a90c3e1"}
 {"type":"skip_boost","id":"80","transfer_id":"t_5a90c3e1"}
 {"type":"send_files","id":"81","conversation_id":"c_mei","client_token":"5f4e3d2c1b0a9f8e7d6c5b4a","files":[{"path":"/var/folders/zw/T/ShenzhenPDF Friends sends/6F1C2A9E/Report.zip","display_name":"Report.md","revision":null,"document":{"comments":3,"pictures":2,"files":1}}]}
+{"type":"set_shared_folders","id":"82","conversation_id":"c_mei","folders":[{"path":"/Users/raph/Documents/Site visit"},{"name":"Unified Download","items":["/Users/raph/Downloads/Site photos.zip","/Users/raph/Downloads/Bracket rev B"]}]}
+{"type":"list_shared_folders","id":"83"}
+{"type":"browse_shared","id":"84","conversation_id":"c_mei","folder_id":"5c1e9a0b7d3f4e26","path":"Drawings"}
+{"type":"stat_shared","id":"85","conversation_id":"c_mei","folder_id":"5c1e9a0b7d3f4e26","path":"Drawings/Bracket.pdf"}
+{"type":"copy_shared","id":"86","conversation_id":"c_mei","folder_id":"5c1e9a0b7d3f4e26","path":"Drawings","destination":"/Users/raph/Documents/From Mei"}
