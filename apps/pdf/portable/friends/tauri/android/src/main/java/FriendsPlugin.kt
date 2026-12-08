@@ -541,21 +541,17 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
       ?: "application/octet-stream"
 
-  /** SZ Files beside this app (the same test suffix), when it is installed. */
+  /** SZ Files beside this app (the same test suffix), when it is installed and shows files for other apps. */
   private fun filesApp(): String? {
     val suffix = app.shenzhen.friends.home.FriendsHome.suffixOf(activity.packageName)
     val name = if (suffix.isEmpty()) SZ_FILES else "$SZ_FILES.$suffix"
-    return try {
-      activity.packageManager.getPackageInfo(name, 0)
-      name
-    } catch (e: PackageManager.NameNotFoundException) {
+    val found = try {
+      Intent(ACTION_SHOW_FILE).setPackage(name).resolveActivity(activity.packageManager)
+    } catch (e: Exception) {
       null
     }
+    return if (found?.packageName == name) name else null
   }
-
-  /** Whether Locate can show `path` (a file on this phone, by its path). */
-  private fun canLocate(path: String?): Boolean =
-    path != null && path.startsWith("/") && (locate != null || filesApp() != null)
 
   /** Locate's words: SZ Files opens the folder itself. */
   private val locateLabel: String
