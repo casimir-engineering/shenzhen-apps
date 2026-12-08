@@ -58,7 +58,14 @@
         <intent>
             <action android:name="app.shenzhen.friends.action.HOME" />
         </intent>
+        <!-- Show in SZ Files on a received file (FriendsPlugin.share, openFile). -->
+        <intent>
+            <action android:name="com.intuition.szfiles.action.SHOW_FILE" />
+        </intent>
     </queries>
+
+    <!-- Open on a received app (an APK): the system's installer, once the person allows this app to install apps. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />

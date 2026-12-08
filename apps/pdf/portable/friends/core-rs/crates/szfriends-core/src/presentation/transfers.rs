@@ -30,7 +30,8 @@ fn non_empty(text: Option<&str>) -> Option<&str> {
 }
 
 impl SnapshotBuilder {
-    /// Open (for a format this app opens) and Show in Finder, for a file that is on this computer.
+    /// Open (for a format this app opens; `*` among the formats is every one, a phone app that opens any file with the
+    /// app the phone has for it) and Show in Finder, for a file that is on this computer.
     fn file_actions(&self, item: &ItemFacts) -> Vec<Value> {
         let s = &self.strings;
         let mut actions = Vec::new();
@@ -38,7 +39,8 @@ impl SnapshotBuilder {
             .map(str::to_owned)
             .unwrap_or_else(|| path_extension(item.file_name.as_deref().unwrap_or("")))
             .to_lowercase();
-        if self.audience().open_formats.contains(&extension) {
+        let formats = &self.audience().open_formats;
+        if formats.contains("*") || formats.contains(&extension) {
             let mut open = self.action("open_file", s.text("action.open"), "link");
             open.insert("path".into(), json!(item.local_path));
             actions.push(Value::Object(open));

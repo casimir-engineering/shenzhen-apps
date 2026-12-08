@@ -15,10 +15,10 @@ object Settle {
     private const val PREFERENCES = "szfriends_home"
     private const val SETTLED = "settled"
 
-    /** What the candidates looked like when the account was last settled. */
-    private fun fingerprint(context: Context, others: List<FriendsHome.Candidate>): String {
+    /** What the candidates looked like when the account was last settled: who, in which order, updated when. */
+    private fun fingerprint(context: Context, candidates: List<FriendsHome.Candidate>): String {
         val pm = context.packageManager
-        return (others.map { it.packageName } + context.packageName).sorted().joinToString(";") { name ->
+        return candidates.map { it.packageName }.joinToString(";") { name ->
             val updated = try {
                 pm.getPackageInfo(name, 0).lastUpdateTime
             } catch (e: Exception) {
@@ -41,8 +41,10 @@ object Settle {
         val candidates = FriendsHome.candidates(context)
         val others = candidates.filter { it.packageName != context.packageName }
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-        val fingerprint = fingerprint(context, others)
-        if (preferences.getString(SETTLED, null) == fingerprint) return
+        val fingerprint = fingerprint(context, candidates)
+        // With no identity here, another app's may be waiting to move in (the home moved away and back): always look,
+        // so the core never makes a new identity while the phone holds one.
+        if (preferences.getString(SETTLED, null) == fingerprint && Account.hasIdentity(context)) return
         val links = ArrayList<HomeLink>()
         try {
             val holders = ArrayList<Holder>()
