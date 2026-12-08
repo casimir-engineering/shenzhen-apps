@@ -58,6 +58,12 @@
         <intent>
             <action android:name="app.shenzhen.friends.action.HOME" />
         </intent>
+        <!-- The release apps with Friends, by name as well: Android sends a package's broadcasts only to apps that
+             saw it, so without these an update that first gives an app a HomeService (SZ Files 0.1 to 0.2) would
+             not reach the package watchers of the apps already running (FriendsHome.watchPackages). -->
+        <package android:name="com.intuition.szfiles" />
+        <package android:name="com.intuition.shenzhenpdf" />
+        <package android:name="com.shenzhen3d.viewer" />
         <!-- Show in SZ Files on a received file (FriendsPlugin.share, openFile). -->
         <intent>
             <action android:name="com.intuition.szfiles.action.SHOW_FILE" />
