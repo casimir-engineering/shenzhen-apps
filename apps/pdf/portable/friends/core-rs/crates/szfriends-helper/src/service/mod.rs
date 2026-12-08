@@ -296,6 +296,21 @@ impl Service {
         activated
     }
 
+    /// Stops the service as at exit, keeping its identity (the host releases nothing): a phone's Friends home that
+    /// takes another app's account while it runs (ADR 0030 § 3) closes this store before the folder changes, then
+    /// starts a service on the account now there. Whether the person had opened Friends here (Nearby activated).
+    pub fn close(&self) -> bool {
+        let (tell, told) = channel();
+        self.send(Input::Deferred(Box::new(move |state| {
+            let _ = tell.send(state.store.nearby_permissions_requested());
+        })));
+        let activated = told.recv_timeout(STOP_WAIT).unwrap_or(false);
+        let (done, wait) = channel();
+        self.send(Input::Shutdown(done));
+        let _ = wait.recv_timeout(STOP_WAIT);
+        activated
+    }
+
     /// Starts Nearby in full, as the person opening Friends does (`activate`).
     pub fn activate_nearby(&self) {
         self.send(Input::Deferred(Box::new(State::activate_nearby)));

@@ -79,6 +79,46 @@ object FriendsHome {
 
         /** HomeActivity was created: permissions and pickers the core asked for while no activity was there run on it. */
         fun activity(activity: androidx.activity.ComponentActivity) {}
+
+        /**
+         * The home takes another app's account while its core runs (ADR 0030 § 3): `swap` (the import) runs with the
+         * store closed, then the core opens what is in the folder now and every connection reconnects. Blocking.
+         */
+        fun reopen(swap: () -> Unit) {
+            swap()
+        }
+    }
+
+    private val watchers = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    private var watching = false
+
+    /**
+     * Calls `changed` (on the main thread) whenever an app is installed, updated or removed while this process runs:
+     * the role and the account are decided again then (ADR 0030 § 1, § 2), not only at the next start.
+     */
+    @Synchronized
+    fun watchPackages(context: Context, changed: () -> Unit) {
+        watchers += changed
+        if (watching) return
+        watching = true
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                // An update sends REMOVED, ADDED and REPLACED: REPLACED alone stands for it.
+                if (intent?.action != Intent.ACTION_PACKAGE_REPLACED &&
+                    intent?.getBooleanExtra(Intent.EXTRA_REPLACING, false) == true
+                ) return
+                watchers.forEach { it() }
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context.applicationContext, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+        )
     }
 
     /** The application, once HomeService or the app's own Friends code has run in this process. */

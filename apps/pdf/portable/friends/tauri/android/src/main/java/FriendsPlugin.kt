@@ -955,7 +955,14 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
   private fun onThread(work: () -> Unit) = Thread(work, "szfriends-home").start()
 
   @Command
-  fun homeRole(invoke: Invoke) = onThread { answer(invoke, app.shenzhen.friends.home.TauriGuest.role(activity)) }
+  fun homeRole(invoke: Invoke) = onThread {
+    // Always an answer: Rust waits for one before it runs a core of its own or reaches the home's.
+    try {
+      answer(invoke, app.shenzhen.friends.home.TauriGuest.role(activity))
+    } catch (e: Exception) {
+      invoke.reject(e.toString())
+    }
+  }
 
   @Command
   fun homeConnect(invoke: Invoke) = onThread {
@@ -986,7 +993,7 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
   @Command
   fun homeStopHook(invoke: Invoke) {
     val channel = invoke.parseArgs(HomeStopArgs::class.java).channel
-    app.shenzhen.friends.home.TauriGuest.standalone { channel.send(JSObject().put("kind", "stop")) }
+    app.shenzhen.friends.home.TauriGuest.standalone(activity) { channel.send(JSObject().put("kind", "stop")) }
     answer(invoke, emptyMap())
   }
 

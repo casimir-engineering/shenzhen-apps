@@ -239,6 +239,38 @@ impl PhoneService {
         reset::reset(&self.current, start, (&self.state_dir, &*keys), &self.connections, (connection, reply));
     }
 
+    /// A Friends home taking another app's account while it runs (ADR 0030 § 3): the service stops as at exit
+    /// (its store closed, the identity kept at the host), `swap` puts the other account's folder in place, and a
+    /// service starts on what is there now, Nearby as it was. Then every connection is closed with goodbye `reset`,
+    /// so each page and each guest app reconnects and subscribes to the account it now shows. A swap that changed
+    /// nothing starts the same account again.
+    #[allow(dead_code)] // only a plain Android app's library is ever a home; a Tauri app compiles this unused
+    pub fn reopen(&self, swap: impl FnOnce()) {
+        let mut current = self.current.write().unwrap_or_else(|e| e.into_inner());
+        let activated = match current.service() {
+            Some(service) => service.close(),
+            None => {
+                current.presentation().shutdown();
+                false
+            }
+        };
+        swap();
+        *current = begin(&self.state_dir, &self.keys, &self.received, self.notify.as_ref());
+        if let (true, Some(service)) = (activated, current.service()) {
+            service.activate_nearby();
+        }
+        drop(current);
+        crate::link::log("Friends opened again on the account now in this app's folder");
+        let goodbye = szfriends_contract::handshake::goodbye(
+            szfriends_contract::handshake::GoodbyeReason::Reset,
+            None,
+            None,
+        );
+        for connection in self.connections.all() {
+            connection.send_and_close(&goodbye);
+        }
+    }
+
     /// The app left the foreground: after the grace period, unless it came back, the service pauses.
     pub fn suspended(self: &Arc<Self>) {
         let generation = {

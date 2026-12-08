@@ -1,7 +1,10 @@
-// One account for the phone (ADR 0030 § 2, § 3), settled by the home before its core starts: every candidate says
-// what account it holds; the oldest identity is kept and, when another app holds it, moved into the home; every
-// other identity is retired (put aside, never deleted). Run again only when the candidates changed (installed,
-// updated or removed apps), so an ordinary start costs one look at the package manager.
+// One account for the phone (ADR 0030 § 2, § 3), settled by the home before its core starts, and again while it
+// runs whenever an app with Friends is installed, updated or removed (or a guest connects after a settle some app did
+// not answer): every candidate, guest-only apps (Shenzhen 3D) included, says what account it holds; the oldest
+// identity is kept and, when another app holds it, moved into the home (with the home's core running, the core
+// closes its store for the move and opens the moved account); every other identity is retired (put aside, never
+// deleted). Nothing runs when the candidates did not change since the last complete settle, so an ordinary start
+// costs one look at the package manager.
 
 package app.shenzhen.friends.home
 
@@ -32,16 +35,30 @@ object Settle {
         val createdAt: Double get() = facts.getDouble(Account.CREATED_AT, Double.MAX_VALUE)
     }
 
+    /** Whether the account was settled, completely, for the apps installed now. */
+    @JvmStatic
+    fun current(context: Context): Boolean {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        return preferences.getString(SETTLED, null) == fingerprint(context, FriendsHome.candidates(context)) &&
+            Account.hasIdentity(context)
+    }
+
     /**
-     * Settles the phone's account into this app, the home. Blocking (it binds to the other apps): never on the main
-     * thread. Whatever fails leaves every app's account as it was, and the next start tries again.
+     * Settles the phone's account into this app, the home. `core`: this process's core, when it may be running (a
+     * move then goes through [FriendsHome.Core.reopen]). Blocking (it binds to the other apps): never on the main
+     * thread. Whatever fails leaves every app's account as it was, and the next start, app change or guest tries
+     * again.
      */
     @JvmStatic
-    fun run(context: Context) {
+    @Synchronized
+    fun run(context: Context, core: FriendsHome.Core? = null) {
         val candidates = FriendsHome.candidates(context)
         val others = candidates.filter { it.packageName != context.packageName }
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val fingerprint = fingerprint(context, candidates)
+        val running = core?.running() == true
+        // What describe answers while the core runs: read now, before it starts, never from the live store later.
+        if (!running && !Account.described(context)) Account.describe(context)
         // With no identity here, another app's may be waiting to move in (the home moved away and back): always look,
         // so the core never makes a new identity while the phone holds one.
         if (preferences.getString(SETTLED, null) == fingerprint && Account.hasIdentity(context)) return
@@ -67,7 +84,24 @@ object Settle {
             val kept = holders.minWithOrNull(compareBy<Holder>({ it.createdAt }, { order.indexOf(it.packageName) }))
             if (kept != null) {
                 Log.i(TAG, "Friends account kept: ${kept.facts.getString(Account.FRIENDS_ID)} from ${kept.packageName}")
-                if (kept.link != null) move(context, kept.link)
+                if (kept.link != null) {
+                    if (running) {
+                        // The core closes its store while the folders change, then opens the moved account; the
+                        // pages and guests connected to it reconnect.
+                        var failure: Throwable? = null
+                        core!!.reopen {
+                            try {
+                                move(context, kept.link)
+                            } catch (e: Throwable) {
+                                failure = e
+                            }
+                        }
+                        failure?.let { throw it }
+                    } else {
+                        move(context, kept.link)
+                    }
+                    Account.remember(context, kept.facts)
+                }
                 for (holder in holders) {
                     if (holder === kept || holder.link == null) continue
                     try {

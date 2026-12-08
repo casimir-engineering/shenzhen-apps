@@ -55,15 +55,29 @@ impl RoleAnswer {
     }
 }
 
-/// Asks the Kotlin half which role this app has now; standalone when it cannot tell (an older Kotlin half).
+/// Asks the Kotlin half which role this app has now. A question it did not answer is asked again (for about ten
+/// seconds): a guest that guessed standalone would run an account of its own beside the home's. If it never
+/// answers, standalone; the Kotlin half checks again once the core's stop hook is in place and makes this app a
+/// guest then if a home is installed (`TauriGuest.standalone`), before the core has started.
 pub fn role(native: &Native) -> Role {
-    match native.half().call("homeRole", json!({})) {
-        Ok(answer) => serde_json::from_value::<RoleAnswer>(answer).map_or(Role::Standalone, RoleAnswer::role),
-        Err(error) => {
-            log(&format!("no Friends role from the platform half ({error}): standalone"));
-            Role::Standalone
+    let mut delay = std::time::Duration::from_millis(250);
+    for attempt in 1.. {
+        match native.half().call("homeRole", json!({})) {
+            Ok(answer) => {
+                return serde_json::from_value::<RoleAnswer>(answer).map_or(Role::Standalone, RoleAnswer::role)
+            }
+            Err(error) if attempt < 8 => {
+                log(&format!("no Friends role from the platform half yet ({error}): asking again"));
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(std::time::Duration::from_secs(3));
+            }
+            Err(error) => {
+                log(&format!("no Friends role from the platform half ({error}): standalone until it says otherwise"));
+                break;
+            }
         }
     }
+    Role::Standalone
 }
 
 /// The home's core, reached through the descriptor the home hands over.
@@ -168,8 +182,9 @@ impl Connector for GuestConnector {
 }
 
 /// Shenzhen 3D's connector on Android: its own core (standalone), or the home's (guest). A standalone app becomes a
-/// guest when the home took its account (the home stopped its core first, [`PhoneConnector::stop_for_move`]); the
-/// other way round, a guest whose home was removed, waits for the next start (ADR 0030 § 1).
+/// guest as soon as a home is installed (the Kotlin half watches the packages) or takes its account, whichever comes
+/// first; either stops its core through [`PhoneConnector::stop_for_move`]. The other way round, a guest whose home
+/// was removed, waits for the next start (ADR 0030 § 1).
 pub struct PhoneConnector {
     standalone: Option<EmbeddedConnector>,
     guest: GuestConnector,
@@ -198,15 +213,15 @@ impl PhoneConnector {
         }
     }
 
-    /// The home is about to copy this app's Friends folder (ADR 0030 § 3): this app's core stops and closes its
-    /// store, every page's connection ends, and from now on the link reaches the home's core instead. Returns when
-    /// the store is closed.
+    /// Another app on the phone is the Friends home now, or is about to copy this app's Friends folder (ADR 0030
+    /// § 3): this app's core stops and closes its store (if it had started), every page's connection ends, and from
+    /// now on the link reaches the home's core instead. Returns when the store is closed.
     pub fn stop_for_move(&self) {
         let Some(standalone) = &self.standalone else { return };
         if self.as_guest.swap(true, Ordering::SeqCst) {
             return;
         }
-        log("the Friends home is taking this app's account: stopping the core here");
+        log("another app on this phone is the Friends home: the core here stops, and Friends here is its guest");
         standalone.halt();
     }
 }
@@ -241,9 +256,9 @@ impl Connector for PhoneConnector {
     }
 }
 
-/// Lets the home stop this app's core before it takes its account (`TauriGuest.stopCore` in the Kotlin half, which
-/// `HomeService` calls in this app's process). The Kotlin half calls the channel and waits: the core is stopped when
-/// the call returns.
+/// Lets the Kotlin half stop this app's core (`TauriGuest.stopCore`): when a home is installed while this app runs
+/// standalone, or when the home takes its account (`HomeService` calls it in this app's process). The Kotlin half
+/// calls the channel and waits: the core is stopped when the call returns.
 pub fn install_stop_hook(native: &Native, connector: &Arc<PhoneConnector>) {
     let weak = Arc::downgrade(connector);
     let channel = native.half().channel(Box::new(move |event| {

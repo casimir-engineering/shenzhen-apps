@@ -140,6 +140,17 @@ pub fn halt() {
     log("Friends stopped in this app: another app on this phone holds it now");
 }
 
+/// The home takes another app's account while its core runs (ADR 0030 § 3): `swap` (the Kotlin half's import) runs
+/// with the store closed, then the core opens the account now in the folder and every connection, the app's own and
+/// each guest's, reconnects. Before Friends was located, or once halted, `swap` alone. Blocks: never on the main
+/// thread.
+pub fn reopen(swap: impl FnOnce()) {
+    match located(Duration::from_secs(10)) {
+        Some((embedded, connector)) if !embedded.halted.load(Ordering::SeqCst) => connector.reopen(swap),
+        _ => swap(),
+    }
+}
+
 fn locate(embedded: &Embedded, config: &Config) {
     let half: Arc<dyn NativeHalf> = embedded.half.clone();
     // Nearby's discovery and radio, and mobile data beside Wi-Fi, before the core starts (as the plugin's setup).

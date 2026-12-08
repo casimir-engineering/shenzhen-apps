@@ -90,6 +90,17 @@ impl EmbeddedConnector {
             szfriends_helper::presentation::Presentation::shutdown(&**service);
         }
     }
+
+    /// The home takes another app's account while the core runs: `swap` runs with the store closed, then the core
+    /// opens what is there and every connection reconnects ([`PhoneService::reopen`]). Before the core started,
+    /// `swap` alone.
+    #[allow(dead_code)] // a Tauri app is never a home
+    pub fn reopen(&self, swap: impl FnOnce()) {
+        match self.server.get() {
+            Some((_, service)) => service.reopen(swap),
+            None => swap(),
+        }
+    }
 }
 
 impl Connector for EmbeddedConnector {

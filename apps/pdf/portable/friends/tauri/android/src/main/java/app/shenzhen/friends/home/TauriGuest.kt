@@ -114,16 +114,38 @@ object TauriGuest {
     @Volatile
     private var stopper: (() -> Unit)? = null
 
-    /** This app's own core runs (standalone): a home taking its account stops it through [FriendsHome.Core.halt]. */
-    fun standalone(stop: () -> Unit) {
+    @Volatile
+    private var watching = false
+
+    /**
+     * This app's own core runs (standalone). It stops, and the app becomes a guest, as soon as a home is on the phone:
+     * now (the role read before may have failed), when one is installed while this app runs, or when the home takes
+     * its account ([FriendsHome.Core.halt]), whichever comes first. The home's settle then takes this app's account,
+     * if it is the oldest, from its folder.
+     */
+    fun standalone(context: Context, stop: () -> Unit) {
         stopper = stop
         if (FriendsHome.core == null) FriendsHome.core = TauriCore
+        val app = context.applicationContext
+        if (!watching) {
+            watching = true
+            FriendsHome.watchPackages(app) { Thread({ guestIfHomed(app) }, "szfriends-home").start() }
+        }
+        Thread({ guestIfHomed(app) }, "szfriends-home").start()
+    }
+
+    private fun guestIfHomed(context: Context) {
+        if (stopper == null) return
+        val role = FriendsHome.role(context) as? FriendsHome.Role.Guest ?: return
+        android.util.Log.i("SZFriends.Home", "the Friends home on this phone is ${role.homePackage}: Friends here is its guest from now on")
+        stopCore()
     }
 
     /**
      * Stops this app's core for good in this process, if it runs; returns once its store is closed. HomeService calls
      * it (through FriendsHome.core.halt) before it exports or retires this app's Friends folder.
      */
+    @Synchronized
     fun stopCore(): Boolean {
         val stop = stopper ?: return false
         stopper = null

@@ -148,6 +148,23 @@ mod exports {
         crate::embed::halt();
     }
 
+    /// The home takes another app's account while its core runs: `swap` (a Runnable: the Kotlin half's import) runs
+    /// on this thread with the store closed, then the core opens the account now in the folder and every connection
+    /// reconnects. Blocks: never on the main thread.
+    #[no_mangle]
+    pub extern "system" fn Java_app_shenzhen_friends_embed_SZFriendsNative_reopen<'local>(
+        mut env: JNIEnv<'local>,
+        _class: JClass<'local>,
+        swap: JObject<'local>,
+    ) {
+        crate::embed::reopen(|| {
+            if env.call_method(&swap, "run", "()V", &[]).is_err() {
+                // The Runnable catches its own failures; an exception that got through ends here, not in the core.
+                let _ = env.exception_clear();
+            }
+        });
+    }
+
     /// One client-protocol frame from the app; false when no connection is open (it is dropped).
     #[no_mangle]
     pub extern "system" fn Java_app_shenzhen_friends_embed_SZFriendsNative_send<'local>(

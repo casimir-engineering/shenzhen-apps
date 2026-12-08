@@ -23,6 +23,12 @@ internal object SZFriendsNative {
     /** Stops the core for good in this process (its account moved or was put aside); blocks a few seconds at most. */
     @JvmStatic external fun halt()
 
+    /**
+     * The home takes another app's account while the core runs: `swap` (the import) runs on this thread with the
+     * store closed, then the core opens the account now in the folder and every connection reconnects. Blocking.
+     */
+    @JvmStatic external fun reopen(swap: Runnable)
+
     /** What a Channel sent, for the Rust callback registered under `id`. */
     @JvmStatic external fun channel(id: Long, data: String)
 }

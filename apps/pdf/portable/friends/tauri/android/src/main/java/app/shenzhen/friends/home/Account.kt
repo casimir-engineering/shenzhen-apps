@@ -106,13 +106,7 @@ internal object Account {
                     if (it.moveToFirst()) out.putInt(FRIENDS, it.getInt(0))
                 }
             }
-            if (out.containsKey(CREATED_AT)) {
-                cache.edit()
-                    .putLong(CREATED_AT, java.lang.Double.doubleToRawLongBits(out.getDouble(CREATED_AT)))
-                    .putString(FRIENDS_ID, out.getString(FRIENDS_ID))
-                    .putInt(FRIENDS, out.getInt(FRIENDS))
-                    .apply()
-            }
+            if (out.containsKey(CREATED_AT)) remember(context, out)
         } catch (e: Exception) {
             // A store this cannot read still holds an identity; it is the newest possible, so never the one kept
             // over a readable one.
@@ -121,6 +115,20 @@ internal object Account {
             copy.deleteRecursively()
         }
         return out
+    }
+
+    /** Whether describe has what to answer while the core runs (it never reads the live store then). */
+    fun described(context: Context): Boolean =
+        context.getSharedPreferences(DESCRIBED, Context.MODE_PRIVATE).contains(CREATED_AT)
+
+    /** What describe answers from now on while the core runs: `facts` of the account now in this app's folder. */
+    fun remember(context: Context, facts: Bundle) {
+        if (!facts.containsKey(CREATED_AT)) return
+        context.getSharedPreferences(DESCRIBED, Context.MODE_PRIVATE).edit()
+            .putLong(CREATED_AT, java.lang.Double.doubleToRawLongBits(facts.getDouble(CREATED_AT)))
+            .putString(FRIENDS_ID, facts.getString(FRIENDS_ID))
+            .putInt(FRIENDS, facts.getInt(FRIENDS))
+            .commit()
     }
 
     // --- The key ---------------------------------------------------------------------------------------------

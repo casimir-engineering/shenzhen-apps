@@ -1,7 +1,9 @@
 // This app's core as the phone's Friends home sees it (ADR 0030): HomeService finds this object by name
 // (FriendsHome.core), so a home started by a guest's bind, with no activity and before the app's own code ran,
 // still starts its core and serves the guest. The app's own start (SZFriends.start) comes through here too, so the
-// account is settled once per process before the core first opens it.
+// account is settled before the core first opens it; and while the core runs, an app with Friends installed, updated
+// or removed settles it again (or, when another app is the home now, stops this core), as does a guest connecting
+// after a settle some app did not answer.
 
 package app.shenzhen.friends.embed
 
@@ -12,6 +14,7 @@ import app.shenzhen.friends.home.FriendsHome
 import app.shenzhen.friends.home.HomeService
 import app.shenzhen.friends.home.Settle
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 object HomeCore : FriendsHome.Core {
     private const val TAG = "SZFriends.Home"
@@ -20,6 +23,10 @@ object HomeCore : FriendsHome.Core {
 
     private val lock = Any()
     private var settled = false
+    private var watching = false
+
+    /** Where an app change's settle runs: one at a time, off the main thread. */
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "szfriends-settle") }
 
     /** The core was started (the app's start, or a boot for a guest) in this process. */
     @Volatile
@@ -67,8 +74,41 @@ object HomeCore : FriendsHome.Core {
         settle(context)
         loadLibrary()
         val started = SZFriendsNative.start(config, bridge)
-        if (started) located = true
+        if (started) {
+            located = true
+            watch(context)
+        }
         started
+    }
+
+    /** From the core's start on: apps installed, updated or removed are looked at while it runs. */
+    private fun watch(context: Context) {
+        if (watching) return
+        watching = true
+        FriendsHome.watchPackages(context) { worker.execute { packagesChanged() } }
+    }
+
+    /**
+     * An app with Friends may have come, changed or gone: still the home, the account is settled again (an app
+     * updated to one that answers may hold an older account, or one to put aside); no longer the home, this core
+     * stops and the new home takes the account at its start.
+     */
+    private fun packagesChanged() {
+        val context = FriendsHome.appContext ?: return
+        if (halted || !located) return
+        if (FriendsHome.role(context) == FriendsHome.Role.Home) {
+            resettle(context)
+        } else {
+            Log.i(TAG, "another app on this phone is the Friends home now: Friends stops here")
+            halt()
+        }
+    }
+
+    private fun resettle(context: Context) {
+        synchronized(lock) {
+            if (halted || FriendsHome.role(context) != FriendsHome.Role.Home) return
+            Settle.run(context, this)
+        }
     }
 
     override fun serve(socket: android.os.ParcelFileDescriptor): Boolean {
@@ -82,6 +122,11 @@ object HomeCore : FriendsHome.Core {
                 located = true
                 SZFriendsNative.foreground(HomeService.Presence.inFront())
                 Log.i(TAG, "Friends started for another app on this phone")
+                watch(context)
+            } else if (!Settle.current(context())) {
+                // The last settle missed an app (it did not answer, or was not running where the system blocks
+                // starting it): a guest connecting is a chance it answers now.
+                worker.execute { resettle(context()) }
             }
         }
         return SZFriendsNative.serve(socket.detachFd())
@@ -92,6 +137,13 @@ object HomeCore : FriendsHome.Core {
     }
 
     override fun running(): Boolean = located && !halted
+
+    override fun reopen(swap: () -> Unit) {
+        synchronized(lock) {
+            if (!located || halted) return swap()
+            SZFriendsNative.reopen(Runnable { swap() })
+        }
+    }
 
     override fun halt() {
         synchronized(lock) {
