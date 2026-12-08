@@ -905,6 +905,72 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     }
   }
 
+  // ---- One Friends per phone (ADR 0030 § 5): the home commands for src/link/guest.rs, answered by
+  // app.shenzhen.friends.home.TauriGuest. Those that wait on the home run on a thread of their own. ----
+
+  @InvokeArg
+  class HomeForegroundArgs {
+    var inFront: Boolean = false
+  }
+
+  @InvokeArg
+  class HomeFetchArgs {
+    lateinit var path: String
+    lateinit var folder: String
+    var inFriends: Boolean = false
+  }
+
+  @InvokeArg
+  class HomeStopArgs {
+    lateinit var channel: Channel
+  }
+
+  private fun answer(invoke: Invoke, values: Map<String, Any?>) {
+    val result = JSObject()
+    values.forEach { (key, value) -> if (value != null) result.put(key, value) }
+    invoke.resolve(result)
+  }
+
+  private fun onThread(work: () -> Unit) = Thread(work, "szfriends-home").start()
+
+  @Command
+  fun homeRole(invoke: Invoke) = onThread { answer(invoke, app.shenzhen.friends.home.TauriGuest.role(activity)) }
+
+  @Command
+  fun homeConnect(invoke: Invoke) = onThread {
+    answer(invoke, app.shenzhen.friends.home.TauriGuest.connect(activity))
+  }
+
+  @Command
+  fun homeForeground(invoke: Invoke) {
+    val inFront = invoke.parseArgs(HomeForegroundArgs::class.java).inFront
+    answer(invoke, emptyMap())
+    onThread { app.shenzhen.friends.home.TauriGuest.foreground(activity, inFront) }
+  }
+
+  @Command
+  fun homeStage(invoke: Invoke) = onThread {
+    val path = invoke.parseArgs(PathArgs::class.java).path
+    answer(invoke, mapOf("path" to app.shenzhen.friends.home.TauriGuest.stage(activity, path)))
+  }
+
+  @Command
+  fun homeFetch(invoke: Invoke) = onThread {
+    val args = invoke.parseArgs(HomeFetchArgs::class.java)
+    val copy = app.shenzhen.friends.home.TauriGuest.fetch(activity, args.path, args.folder, args.inFriends)
+    answer(invoke, mapOf("path" to copy))
+  }
+
+  /** Standalone: Rust's channel that stops this app's core; a home taking the account calls it (TauriGuest). */
+  @Command
+  fun homeStopHook(invoke: Invoke) {
+    val channel = invoke.parseArgs(HomeStopArgs::class.java).channel
+    app.shenzhen.friends.home.TauriGuest.standalone { channel.send(JSObject().put("kind", "stop")) }
+    answer(invoke, emptyMap())
+  }
+
+  // ---- end of the home commands ----
+
   @Command
   fun openUrl(invoke: Invoke) {
     val url = invoke.parseArgs(UrlArgs::class.java).url

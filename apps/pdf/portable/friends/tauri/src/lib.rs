@@ -248,6 +248,17 @@ fn locate<R: Runtime>(app: &AppHandle<R>, config: &Config<R>) -> Option<Located>
             return None;
         }
         let native = app.try_state::<phone::native::Native>()?.inner().clone();
+        // ADR 0030: another app on the phone is the Friends home; this one runs no core and reaches the home's.
+        #[cfg(target_os = "android")]
+        if let link::guest::Role::Guest { home, friends } = link::guest::role(&native) {
+            let (base, _, log_dirs) = native.dirs()?;
+            phone::start::keep_log(&log_dirs, &base);
+            link::log(&format!("the Friends home on this phone is {home}: Friends here is its guest"));
+            let animals = config.animals.clone().or_else(|| phone::animals::unpack(&base));
+            let state_dir = friends.clone().unwrap_or_else(|| base.join("Friends"));
+            let connector = Arc::new(link::guest::PhoneConnector::guest(native, friends));
+            return Some(Located { connector, state_dir, animals, data_dir: Some(base) });
+        }
         let embedding = phone::start::Embedding {
             link_scheme: &config.link_scheme,
             app_name: &config.app_name,
@@ -256,6 +267,14 @@ fn locate<R: Runtime>(app: &AppHandle<R>, config: &Config<R>) -> Option<Located>
         };
         let embedded = phone::start::locate(&native, embedding)?;
         let (state_dir, animals) = (embedded.state_dir, embedded.animals);
+        // Standalone on Android: a home installed later may take this account, and stops this core first.
+        #[cfg(target_os = "android")]
+        let connector = {
+            let connector = Arc::new(link::guest::PhoneConnector::standalone(native.clone(), embedded.connector));
+            link::guest::install_stop_hook(&native, &connector);
+            connector
+        };
+        #[cfg(target_os = "ios")]
         let connector = Arc::new(embedded.connector);
         return Some(Located { connector, state_dir, animals, data_dir: Some(embedded.base) });
     }

@@ -45,11 +45,7 @@ pub fn locate(native: &Native, embedding: Embedding<'_>) -> Option<Embedded> {
         None => (base.join("Friends"), super::native::key_store(native, &base)),
     };
     super::keys::private_directory(&state_dir).ok()?;
-    // Friends log file: Android keeps it in the first of the app's external folders it can write to, which
-    // `adb pull` reads and other apps cannot; elsewhere, and if none can be written, next to the store.
-    let log_dir = log_dirs.iter().find_map(|dir| writable_log_dir(dir)).unwrap_or_else(|| state_dir.clone());
-    szfriends_helper::log::keep_on_phone(&log_dir);
-    crate::link::log(&format!("log file in {}", log_dir.display()));
+    keep_log(&log_dirs, &state_dir);
     if cfg!(target_os = "ios") && !native.exclude_from_backup(&state_dir) {
         crate::link::log("Friends could not be kept out of backups; it stays off");
         return None;
@@ -80,6 +76,14 @@ pub fn locate(native: &Native, embedding: Embedding<'_>) -> Option<Embedded> {
     let connector = EmbeddedConnector::new(state_dir.clone(), keys, received).with_notify(notify);
     let animals = embedding.animals.or_else(|| super::animals::unpack(&base));
     Some(Embedded { connector, state_dir, animals, base })
+}
+
+/// Friends log file: Android keeps it in the first of the app's external folders it can write to, which `adb pull`
+/// reads and other apps cannot; elsewhere, and if none can be written, in `fallback`.
+pub fn keep_log(log_dirs: &[PathBuf], fallback: &Path) {
+    let log_dir = log_dirs.iter().find_map(|dir| writable_log_dir(dir)).unwrap_or_else(|| fallback.to_path_buf());
+    szfriends_helper::log::keep_on_phone(&log_dir);
+    crate::link::log(&format!("log file in {}", log_dir.display()));
 }
 
 /// `<dir>/friends`, made if needed, when a file can be created in it: a folder `adb shell` made belongs to the shell

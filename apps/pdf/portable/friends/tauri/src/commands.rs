@@ -99,7 +99,22 @@ pub async fn image<R: Runtime>(
 ) -> Answer<Response> {
     let host = available(&app, &friends, &webview)?;
     let state_dir = host.state_dir();
-    let read = blocking(move || crate::files::read_helper_image(state_dir.as_deref(), &kind, &path, (width, height)));
+    let read = blocking(move || {
+        // A guest reads the home's picture or preview from a copy, once the path passed the same checks.
+        if host.guest() {
+            let folder = if kind == "thumbnail" { "thumbnails" } else { "pictures" };
+            let home = state_dir.as_deref()?;
+            if !crate::files::directly_inside(&path, home, folder) {
+                return None;
+            }
+            let (copy, made) = host.fetch_from_home(&path, folder)?;
+            let copied = copy.to_str().map(str::to_owned);
+            let read = copied.and_then(|c| crate::files::read_helper_image(Some(&made), &kind, &c, (width, height)));
+            let _ = std::fs::remove_dir_all(&made);
+            return read;
+        }
+        crate::files::read_helper_image(state_dir.as_deref(), &kind, &path, (width, height))
+    });
     let Some((size, bytes)) = read.await? else { return Ok(Response::new(Vec::new())) };
     let header = json!({"type": size.kind, "width": size.width, "height": size.height}).to_string();
     let mut body = (header.len() as u32).to_be_bytes().to_vec();
@@ -280,6 +295,16 @@ pub async fn open_file<R: Runtime>(
     if !extension.is_some_and(|e| host.config.open_formats.contains(&e)) {
         return Ok(false);
     }
+    // A guest opens its own copy of the home's file.
+    let path = if host.guest() {
+        let fetching = host.clone();
+        match blocking(move || fetching.fetch_from_home(&path, "open")).await? {
+            Some((copy, _)) => copy.to_string_lossy().into_owned(),
+            None => return Ok(false),
+        }
+    } else {
+        path
+    };
     let checked = path.clone();
     if blocking(move || crate::files::classify_path(&checked)).await? != "file" {
         return Ok(false);
@@ -307,8 +332,19 @@ pub async fn show_file<R: Runtime>(
         use tauri::Manager;
         let native = app.try_state::<crate::phone::native::Native>().map(|n| n.inner().clone());
         let Some(native) = native.filter(|_| host.was_offered(&path)) else { return Ok(false) };
-        return blocking(move || (media_item || crate::files::classify_path(&path) == "file") && native.share(&path))
-            .await;
+        return blocking(move || {
+            // A guest shares its own copy of the home's file (the home's folder and its Downloads items are not its).
+            if host.guest() {
+                let Some((copy, made)) = host.fetch_from_home(&path, "share") else { return false };
+                let shared = native.share(&copy.to_string_lossy());
+                if !shared {
+                    let _ = std::fs::remove_dir_all(made);
+                }
+                return shared;
+            }
+            (media_item || crate::files::classify_path(&path) == "file") && native.share(&path)
+        })
+        .await;
     }
     #[allow(unreachable_code)]
     {
