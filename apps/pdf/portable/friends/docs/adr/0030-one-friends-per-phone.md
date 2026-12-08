@@ -100,7 +100,10 @@ Where the build differs from the above, and why:
 
 - **Creation time** is the store's own `meta.created_at`, written when the store is made, which is when its identity
   is: nothing records the identity's own creation. `describe` reads it, the Friends ID (`profile.friends_id`) and the
-  number of friends (`friends.relation = 2`) from `friends.sqlite` without the core.
+  number of friends (`friends.relation = 2`) from `friends.sqlite` without the core, from a private copy of the store and
+  its log, never the live files: a second SQLite in the core's process undoes the core's locks, and Android's, finding
+  itself alone, deleted the log the core was writing to (writes after a describe were lost at the next process end).
+  While the core runs, describe answers what it last read.
 - **The folder travels as a zip stream** (`java.util.zip`, deflate level 1) instead of tar: Android has no tar in its
   platform library and the folder has no links or modes worth keeping.
 - **Settle runs again only when the candidates changed** (a fingerprint of their packages and update times), not at
