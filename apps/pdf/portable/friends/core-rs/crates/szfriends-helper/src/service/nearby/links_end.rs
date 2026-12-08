@@ -117,6 +117,11 @@ impl State {
             }
             self.deliver_to(conversation);
         }
+        if initiator && meta.purpose == Purpose::OwnDevice && meta.live && !meta.probe {
+            if let Some(name) = meta.race_name.as_deref() {
+                self.own_device_dial_ended(name, meta.live_at, error.as_ref());
+            }
+        }
         self.schedule_reconsider();
         self.changed();
     }
