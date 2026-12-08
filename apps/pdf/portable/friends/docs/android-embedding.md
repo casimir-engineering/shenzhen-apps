@@ -1,5 +1,8 @@
 # Friends in an Android app without Tauri
 
+To add Friends to an app, follow [ANDROID-PLUGIN.md](ANDROID-PLUGIN.md): one vendored module, Compose entry points and
+theming. This page explains what is inside that module.
+
 For an Android app written in Kotlin (SZ Files) that wants Shenzhen Friends with its own UI. The app gets the same
 core Shenzhen 3D runs on Android (the Tauri plugin's embedded mode, `tauri/README.md` § Phones), in its own process,
 and speaks the client protocol to it ([PROTOCOL.md](../PROTOCOL.md)): it sends `hello`, subscribes to views and sends
