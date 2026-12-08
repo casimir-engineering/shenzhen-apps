@@ -4,7 +4,9 @@
 //! moments comes from the route meter (`meter.rs`): only those are drawn in their colours. Beside them, every link up
 //! with the person or device (`live`): the carrying session's, its lanes', the sessions standing by with their other
 //! devices; each carrying while file bytes or their acknowledgements crossed it in the last 2 s, idle otherwise. A dial
-//! still running is never one of them, so attempts change nothing drawn.
+//! still running is never one of them, so attempts change nothing drawn. Nor is a link beside the first one until it
+//! has stayed up a few seconds (`SETTLE_SECONDS`) or carries: a dial the other side closes at once as one too many
+//! beside the link it keeps would otherwise flash its icon on and off with every dial.
 
 use szfriends_core::routes::{evaluate, Work};
 use szfriends_core::wire::RouteMethod;
@@ -12,6 +14,10 @@ use szfriends_core::wire::RouteMethod;
 pub(crate) use szfriends_core::routes::RouteVpn;
 
 use super::State;
+
+/// How long a link beside the first one with a person or device stays up before it is drawn, unless it carries file
+/// bytes first. Dials closed as one too many beside a live link last well under a second.
+const SETTLE_SECONDS: f64 = 3.0;
 
 /// The routes a conversation or own device is carried by, and whose VPN stands on the path.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,19 +53,63 @@ impl State {
         let moving = self.moving_by_paths(&sessions, now);
         let links = self.live_links(&key, context.head, context.own);
         let carrying = self.meter.borrow().carrying(&links, now);
+        let unix_now = szfriends_core::store::unix_now();
         let mut live: Vec<(RouteMethod, bool)> = Vec::new();
+        // Routes only a link that has not settled yet stands on: drawn neither in `live` nor in `carried`.
+        let mut unsettled: Vec<RouteMethod> = Vec::new();
         for (id, route) in &links {
             // An iroh session draws each of its paths by where it runs; any other link its route.
             let paths = self.path_routes(*id);
             let drawn = if paths.is_empty() { vec![(*route, carrying.contains(route))] } else { paths };
+            // A link beside the first one is drawn once it has stayed up a while, or while it carries: one closed as
+            // soon as it is up (a repeated dial, a lost race) changes nothing drawn (Mac, 2026-12-08: the LAN icon of
+            // the You row blinked every second while the phone closed each LAN dial beside the Bluetooth link).
+            let settled = Some(*id) == context.head || self.settled(*id, unix_now);
             for (route, carries) in drawn {
+                if !settled && !carries {
+                    unsettled.push(route);
+                    continue;
+                }
                 match live.iter_mut().find(|(r, _)| *r == route) {
                     Some(entry) => entry.1 |= carries,
                     None => live.push((route, carries)),
                 }
             }
         }
-        RouteView { carried: plan.carried, vpn: plan.vpn.filter(|v| v.ours || v.theirs), moving, live }
+        let mut carried = plan.carried;
+        carried.retain(|route| !unsettled.contains(route) || live.iter().any(|(r, _)| r == route));
+        RouteView { carried, vpn: plan.vpn.filter(|v| v.ours || v.theirs), moving, live }
+    }
+
+    /// Whether session `id` has been up at least `SETTLE_SECONDS` (`now`: unix seconds).
+    fn settled(&self, id: u64, now: f64) -> bool {
+        let live_at = self.sessions.map.get(&id).and_then(|s| s.meta.live_at);
+        live_at.is_some_and(|at| now - at >= SETTLE_SECONDS)
+    }
+
+    /// Whether the established sessions that have settled (`SETTLE_SECONDS`) changed since the views last heard: a
+    /// link is then drawn as soon as it settles, without waiting for another change.
+    pub(crate) fn note_settled(&mut self) -> bool {
+        let settled = self.settled_sessions();
+        if settled == self.settled_shown {
+            return false;
+        }
+        self.settled_shown = settled;
+        true
+    }
+
+    fn settled_sessions(&self) -> Vec<u64> {
+        let now = szfriends_core::store::unix_now();
+        let mut ids: Vec<u64> = self
+            .sessions
+            .map
+            .iter()
+            .filter(|(_, s)| s.channel.is_established() && !s.channel.is_closed())
+            .filter(|(id, _)| self.settled(**id, now))
+            .map(|(id, _)| *id)
+            .collect();
+        ids.sort_unstable();
+        ids
     }
 
     /// The route meter's moving set, with an iroh session's route replaced by the paths of it that carry (when it
