@@ -29,6 +29,7 @@ import {
   type FriendsRequest,
 } from "./requests";
 import { ariaShortcut, useKeyHints } from "../core/shortcuts";
+import "./theme.css";
 import "./button.css";
 
 const FriendsPanel = lazy(() => import("./FriendsPanel"));

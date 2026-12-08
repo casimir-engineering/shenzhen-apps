@@ -27,6 +27,7 @@ import { ConversationPage } from "./ConversationPage";
 import { DetailsPage, JoinPage, LinkPage } from "./MorePages";
 import { ProfilePage } from "./ProfilePage";
 import type { AttachSource } from "./Composer";
+import "./theme.css";
 import "./friends.css";
 import "./friends-chat.css";
 import "./friends-pages.css";

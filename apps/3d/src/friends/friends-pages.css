@@ -12,10 +12,10 @@
 }
 .szf-request p {
   margin: 0;
-  color: var(--secondary);
+  color: var(--szf-secondary);
 }
 .szf-code {
-  font: 600 20px var(--mono);
+  font: 600 calc(20px * var(--szf-font-scale)) var(--szf-font-mono);
   letter-spacing: 2px;
   user-select: text;
   margin: 6px 0;
@@ -40,19 +40,19 @@
 .szf-field small,
 .szf-section small,
 .szf-section p {
-  color: var(--muted);
+  color: var(--szf-muted);
   margin: 0;
   line-height: 1.4;
 }
 .szf-device-add ol {
   margin: 4px 0 0;
   padding-left: 18px;
-  color: var(--muted);
+  color: var(--szf-muted);
   line-height: 1.4;
 }
 .szf-label {
-  color: var(--secondary);
-  font-size: 11.5px;
+  color: var(--szf-secondary);
+  font-size: calc(11.5px * var(--szf-font-scale));
 }
 .szf-line {
   display: flex;
@@ -66,7 +66,7 @@
   min-width: 0;
 }
 .szf-id {
-  font-family: var(--mono);
+  font-family: var(--szf-font-mono);
   user-select: text;
 }
 .szf-folder {
@@ -91,7 +91,7 @@
   gap: 3px;
 }
 .szf-switch small {
-  color: var(--muted);
+  color: var(--szf-muted);
   line-height: 1.4;
 }
 .szf-switch.compact {
@@ -99,14 +99,14 @@
   margin-left: 8px;
 }
 .szf-switch input {
-  accent-color: var(--jade);
+  accent-color: var(--szf-accent);
   margin-top: 2px;
 }
 .szf-confirmed-line {
   display: inline-flex;
   gap: 4px;
   align-items: center;
-  color: var(--jade);
+  color: var(--szf-accent);
 }
 .szf-animal-grid {
   display: grid;
@@ -117,11 +117,11 @@
 .szf-animal-grid button {
   width: 48px;
   height: 48px;
-  border-radius: 24px;
+  border-radius: var(--szf-avatar-radius);
   padding: 4px;
 }
 .szf-animal-grid button.selected {
-  outline: 2px solid var(--jade);
+  outline: 2px solid var(--szf-accent);
 }
 .szf-crop {
   display: flex;
@@ -132,10 +132,10 @@
 .szf-crop-view {
   position: relative;
   overflow: hidden;
-  border-radius: 50%;
+  border-radius: var(--szf-avatar-radius);
   cursor: grab;
   touch-action: none;
-  background: var(--inset);
+  background: var(--szf-inset);
 }
 .szf-crop-view img {
   position: absolute;
@@ -153,16 +153,16 @@
   flex-direction: column;
 }
 .szf-device-text small {
-  color: var(--muted);
+  color: var(--szf-muted);
 }
 .szf-dot {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
+  border-radius: var(--szf-radius-pill);
+  background: var(--szf-muted);
 }
 .szf-dot.connected {
-  background: var(--jade);
+  background: var(--szf-accent);
 }
 .szf-confirm {
   position: absolute;
@@ -171,7 +171,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--bench), transparent 25%);
+  background: color-mix(in srgb, var(--szf-bench), transparent 25%);
   padding: 16px;
 }
 .szf-settings .szf-confirm {
@@ -183,14 +183,14 @@
   flex-direction: column;
   gap: 8px;
   padding: 16px;
-  border-radius: 10px;
-  background: var(--raised);
-  border: 1px solid var(--line-strong);
+  border-radius: var(--szf-radius-l);
+  background: var(--szf-raised);
+  border: 1px solid var(--szf-line-strong);
   max-width: 340px;
 }
 .szf-confirm-box p {
   margin: 0;
-  color: var(--secondary);
+  color: var(--szf-secondary);
   line-height: 1.45;
 }
 .szf-confirm-box .szf-actions {
@@ -202,7 +202,7 @@
   gap: 12px;
   margin: 8px 0 16px;
   padding-top: 16px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--szf-line);
 }
 .szf-settings .szf-form {
   padding: 0;
@@ -221,12 +221,12 @@
     bottom: var(--keyboard-inset, 0px);
     width: auto;
     height: auto;
-    border-radius: 14px 14px 0 0;
+    border-radius: calc(var(--szf-radius-xl) + 2px) calc(var(--szf-radius-xl) + 2px) 0 0;
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
     padding-bottom: var(--safe-bottom);
-    font-size: 14px;
+    font-size: var(--szf-font-size);
   }
   /* The keyboard covers the home indicator: the composer sits right on the keyboard. */
   :root[data-keyboard] .szf-panel {
@@ -235,14 +235,11 @@
   .szf-panel input,
   .szf-panel textarea,
   .szf-editor {
-    font-size: 16px;
+    font-size: calc(16px * var(--szf-font-scale));
   }
   .szf-panel .szf-tabs button,
   .szf-panel .szf-button {
-    min-height: 36px;
-  }
-  .szf-row {
-    min-height: 56px;
+    min-height: var(--szf-touch-target);
   }
 }
 /* A keyboard up on a wider screen (a phone turned sideways, a tablet): the dropdown takes the whole height that is
@@ -270,7 +267,7 @@
     display: none;
   }
   :root[data-keyboard] .szf-panel .szf-page-header {
-    min-height: 36px;
+    min-height: calc(var(--szf-header-height) * 0.75);
     padding: 2px 6px;
   }
   :root[data-keyboard] .szf-panel .szf-composer {
@@ -288,7 +285,7 @@
     background: inherit;
   }
   .szf-panel button:not(:disabled):active {
-    background: var(--raised);
+    background: var(--szf-raised);
   }
 }
 .szf-inline .szf-button {

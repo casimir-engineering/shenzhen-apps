@@ -16,13 +16,14 @@ const ICON: Record<string, string> = {
     '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4.6 12.4h7a2.8 2.8 0 0 0 .4-5.6 4 4 0 0 0-7.7.9 2.4 2.4 0 0 0 .3 4.7Z"/></svg>',
 };
 
-/** The route's colour, the same in light and dark; never grey or red, which say "not working". */
+/** The route's colour, the same in light and dark; never grey or red, which say "not working". The theme tokens
+ * (theme.css) hold the colours, so a host app can change them. */
 export const ROUTE_COLOR: Record<string, string> = {
-  lan: "#22a35a",
-  p2p_wifi: "#0ea5b0",
-  internet: "#8b5cf6",
-  bluetooth: "#f59e0b",
-  relay: "#3983f7",
+  lan: "var(--szf-route-lan)",
+  p2p_wifi: "var(--szf-route-p2p-wifi)",
+  internet: "var(--szf-route-internet)",
+  bluetooth: "var(--szf-route-bluetooth)",
+  relay: "var(--szf-route-relay)",
 };
 
 export function RouteIcons({ progress }: { progress: Progress }) {

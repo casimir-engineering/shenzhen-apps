@@ -36,6 +36,21 @@
   --toolbar-gutter: 12px;
   --tree-width: 244px;
   --inspector-width: 292px;
+  /* Friends' colour tokens (friends/theme.css): this app's palette, in both themes. */
+  --szf-bench: var(--bench);
+  --szf-surface: var(--surface);
+  --szf-raised: var(--raised);
+  --szf-inset: var(--inset);
+  --szf-line: var(--line);
+  --szf-line-strong: var(--line-strong);
+  --szf-ink: var(--ink);
+  --szf-secondary: var(--secondary);
+  --szf-muted: var(--muted);
+  --szf-accent: var(--jade);
+  --szf-accent-wash: var(--jade-wash);
+  --szf-accent-ink: var(--jade-ink);
+  --szf-error: var(--error);
+  --szf-font-mono: var(--mono);
 }
 :root[data-theme="light"] {
   color-scheme: light;

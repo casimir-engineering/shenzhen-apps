@@ -14,18 +14,22 @@
   );
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+  background: var(--szf-surface);
+  color: var(--szf-ink);
+  border: 1px solid var(--szf-line-strong);
+  border-radius: var(--szf-radius-xl);
+  box-shadow: var(--szf-shadow-panel);
   overflow: hidden;
-  font-size: 12.5px;
+  font-family: var(--szf-font);
+  font-size: var(--szf-font-size);
   white-space: normal;
+}
+.szf-settings {
+  font-family: var(--szf-font);
 }
 .szf-panel button:not(:disabled):hover,
 .szf-settings button:not(:disabled):hover {
-  background: var(--raised);
+  background: var(--szf-raised);
 }
 .szf-page,
 .szf-list-page {
@@ -42,21 +46,21 @@
 .szf-connection,
 .szf-notice {
   padding: 8px 14px;
-  font-size: 12px;
-  color: var(--secondary);
-  background: var(--inset);
-  border-bottom: 1px solid var(--line);
+  font-size: calc(12px * var(--szf-font-scale));
+  color: var(--szf-secondary);
+  background: var(--szf-inset);
+  border-bottom: 1px solid var(--szf-line);
   text-align: left;
   justify-content: flex-start;
   white-space: normal;
 }
 .szf-notice {
-  color: var(--ink);
+  color: var(--szf-ink);
   width: 100%;
   border-radius: 0;
 }
 .szf-quiet {
-  color: var(--muted);
+  color: var(--szf-muted);
   padding: 16px;
   margin: 0;
 }
@@ -65,17 +69,17 @@
   align-items: center;
   gap: 6px;
   padding: 10px 12px 0;
-  color: var(--ink);
-  font-size: 13px;
+  color: var(--szf-ink);
+  font-size: calc(13px * var(--szf-font-scale));
 }
 /* Friends is a beta: a small tag beside the dropdown's title, and beside Enable Shenzhen Friends in Settings. */
 .szf-beta {
   display: inline-block;
   padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--jade-wash);
-  color: var(--jade);
-  font-size: 10px;
+  border-radius: var(--szf-radius-xs);
+  background: var(--szf-accent-wash);
+  color: var(--szf-accent);
+  font-size: calc(10px * var(--szf-font-scale));
   font-weight: 600;
   line-height: 14px;
   vertical-align: middle;
@@ -92,11 +96,11 @@
 .szf-name-prompt input,
 .szf-footer input {
   width: 100%;
-  height: 30px;
-  border-radius: 6px;
-  border: 1px solid var(--line-strong);
-  background: var(--inset);
-  color: var(--ink);
+  height: var(--szf-field-height);
+  border-radius: var(--szf-radius-s);
+  border: 1px solid var(--szf-line-strong);
+  background: var(--szf-inset);
+  color: var(--szf-ink);
   padding: 0 10px;
 }
 .szf-tabs {
@@ -106,14 +110,14 @@
 }
 .szf-tabs button {
   flex: 1;
-  height: 28px;
-  border-radius: 6px;
-  color: var(--secondary);
+  height: var(--szf-control-height);
+  border-radius: var(--szf-radius-s);
+  color: var(--szf-secondary);
   font-weight: 550;
 }
 .szf-tabs button.active {
-  background: var(--jade-wash);
-  color: var(--jade);
+  background: var(--szf-accent-wash);
+  color: var(--szf-accent);
 }
 .szf-outgoing {
   display: flex;
@@ -121,10 +125,10 @@
   justify-content: space-between;
   gap: 8px;
   padding: 10px 14px;
-  background: var(--jade-wash);
-  color: var(--jade);
+  background: var(--szf-accent-wash);
+  color: var(--szf-accent);
   font-weight: 600;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--szf-line);
 }
 .szf-rows {
   list-style: none;
@@ -134,15 +138,16 @@
 .szf-row {
   display: flex;
   align-items: center;
-  border-radius: 8px;
+  min-height: var(--szf-row-height, auto);
+  border-radius: var(--szf-radius-m);
   position: relative;
 }
 .szf-row.drop-target {
-  background: var(--jade-wash);
-  outline: 1px dashed var(--jade);
+  background: var(--szf-accent-wash);
+  outline: 1px dashed var(--szf-accent);
 }
 .szf-row.drop-refused .szf-row-subtitle {
-  color: var(--error);
+  color: var(--szf-error);
 }
 .szf-row.unavailable {
   opacity: 0.45;
@@ -154,8 +159,8 @@
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
-  padding: 8px;
-  border-radius: 8px;
+  padding: var(--szf-row-padding);
+  border-radius: var(--szf-radius-m);
   text-align: left;
   white-space: normal;
 }
@@ -167,7 +172,7 @@
   user-select: none;
 }
 .szf-row.menu-open .szf-row-main {
-  background: var(--raised);
+  background: var(--szf-raised);
 }
 .szf-row-menu {
   position: absolute;
@@ -176,34 +181,34 @@
   flex-direction: column;
   min-width: 150px;
   padding: 4px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 22%);
+  border: 1px solid var(--szf-line-strong);
+  border-radius: var(--szf-radius-m);
+  background: var(--szf-surface);
+  box-shadow: var(--szf-shadow-menu);
 }
 .szf-panel .szf-row-menu button {
   padding: 7px 10px;
   border: 0;
-  border-radius: 5px;
+  border-radius: calc(var(--szf-radius-s) - 1px);
   background: transparent;
-  color: var(--ink);
+  color: var(--szf-ink);
   font: inherit;
   justify-content: flex-start;
   text-align: left;
   cursor: pointer;
 }
 .szf-panel .szf-row-menu button.destructive {
-  color: var(--error);
+  color: var(--szf-error);
 }
 @media (pointer: coarse) {
   .szf-panel .szf-row-menu button {
     padding: 11px 16px;
-    font-size: 15px;
+    font-size: calc(15px * var(--szf-font-scale));
   }
 }
 .szf-panel .szf-row-menu button:hover,
 .szf-panel .szf-row-menu button:focus-visible {
-  background: var(--raised);
+  background: var(--szf-raised);
 }
 .szf-row-avatar {
   position: relative;
@@ -216,8 +221,8 @@
   width: 7px;
   height: 7px;
   margin-top: -3.5px;
-  border-radius: 50%;
-  background: var(--jade);
+  border-radius: var(--szf-radius-pill);
+  background: var(--szf-accent);
 }
 .szf-row-text {
   display: flex;
@@ -236,17 +241,17 @@
   text-overflow: ellipsis;
 }
 .szf-row.muted .szf-row-title {
-  color: var(--secondary);
+  color: var(--szf-secondary);
 }
 .szf-row-subtitle {
-  color: var(--secondary);
+  color: var(--szf-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--szf-font-scale));
 }
 .szf-row-subtitle.emphasis {
-  color: var(--ink);
+  color: var(--szf-ink);
   font-weight: 550;
 }
 /* A friend's row: how they were found nearby (icons only), then their latest message, on one line. */
@@ -260,7 +265,7 @@
   min-width: 0;
 }
 .szf-row-subtitle.unread {
-  color: var(--ink);
+  color: var(--szf-ink);
 }
 .szf-row-meta {
   display: flex;
@@ -268,13 +273,13 @@
   align-items: flex-end;
   gap: 4px;
   flex-shrink: 0;
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--szf-muted);
+  font-size: calc(11px * var(--szf-font-scale));
 }
 .szf-waiting {
-  color: var(--jade);
+  color: var(--szf-accent);
   font-weight: 600;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--szf-font-scale));
 }
 .szf-row-actions {
   display: flex;
@@ -284,34 +289,34 @@
 .szf-row-action {
   width: 26px;
   height: 26px;
-  border-radius: 13px;
-  color: var(--secondary);
-  border: 1px solid var(--line-strong);
+  border-radius: var(--szf-radius-pill);
+  color: var(--szf-secondary);
+  border: 1px solid var(--szf-line-strong);
 }
 .szf-row-action.accept {
-  color: var(--jade);
+  color: var(--szf-accent);
 }
 .szf-row-action.worded {
   width: auto;
   padding: 0 10px;
   font-weight: 650;
-  color: var(--ink);
+  color: var(--szf-ink);
 }
 .szf-row-action.worded.accept {
-  background: var(--jade);
-  color: var(--surface);
+  background: var(--szf-accent);
+  color: var(--szf-surface);
   border-color: transparent;
 }
 .szf-row-action.armed {
   width: auto;
   padding: 0 10px;
-  background: var(--error);
-  color: var(--surface);
+  background: var(--szf-error);
+  color: var(--szf-surface);
   border-color: transparent;
   font-weight: 650;
 }
 .szf-confirmed {
-  color: var(--jade);
+  color: var(--szf-accent);
   display: inline-flex;
 }
 /* How a person nearby was found: the method icons, then their words, under the subtitle. */
@@ -320,8 +325,8 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  color: var(--secondary);
-  font-size: 11px;
+  color: var(--szf-secondary);
+  font-size: calc(11px * var(--szf-font-scale));
 }
 .szf-found > span {
   white-space: nowrap;
@@ -333,10 +338,10 @@
 }
 .szf-route {
   display: inline-flex;
-  color: var(--secondary);
+  color: var(--szf-secondary);
 }
 .szf-route.offline {
-  color: var(--muted);
+  color: var(--szf-muted);
 }
 /* What carries data now, each icon in its route's colour, a little apart (header, details). */
 .szf-route-carried {
@@ -354,9 +359,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: var(--szf-avatar-radius);
   overflow: hidden;
-  color: #fff;
+  color: var(--szf-on-color);
   font-weight: 650;
   flex-shrink: 0;
 }
@@ -372,18 +377,18 @@
 .szf-banner {
   margin: 6px 12px 8px;
   padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--raised);
+  border: 1px solid var(--szf-line);
+  border-radius: var(--szf-radius-m);
+  background: var(--szf-raised);
 }
 .szf-card p,
 .szf-banner p {
   margin: 4px 0 8px;
-  color: var(--secondary);
+  color: var(--szf-secondary);
   line-height: 1.45;
 }
 .szf-alert {
-  border-color: color-mix(in srgb, var(--error), transparent 50%);
+  border-color: color-mix(in srgb, var(--szf-error), transparent 50%);
 }
 .szf-name-prompt label {
   display: flex;
@@ -392,7 +397,7 @@
 }
 .szf-name-prompt small {
   display: block;
-  color: var(--muted);
+  color: var(--szf-muted);
   margin-top: 6px;
 }
 .szf-name-prompt .szf-name-row {
@@ -405,7 +410,7 @@
   min-width: 0;
 }
 .szf-name-prompt small.szf-refusal {
-  color: var(--error);
+  color: var(--szf-error);
 }
 /* Use my existing profile…: the button, then what it does. */
 .szf-join-offer {
@@ -414,23 +419,23 @@
 }
 .szf-join-offer p {
   margin: 0 0 8px;
-  color: var(--secondary);
+  color: var(--szf-secondary);
 }
 .szf-empty {
   padding: 28px 20px;
   text-align: center;
-  color: var(--secondary);
+  color: var(--szf-secondary);
 }
 .szf-empty p {
-  color: var(--muted);
+  color: var(--szf-muted);
 }
 .szf-footer {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border-top: 1px solid var(--line);
-  background: var(--inset);
+  border-top: 1px solid var(--szf-line);
+  background: var(--szf-inset);
 }
 .szf-footer-text {
   flex: 1;
@@ -440,8 +445,8 @@
   gap: 2px;
 }
 .szf-footer-text small {
-  color: var(--muted);
-  font-size: 10.5px;
+  color: var(--szf-muted);
+  font-size: calc(10.5px * var(--szf-font-scale));
   line-height: 1.35;
 }
 .szf-footer-name {
@@ -453,53 +458,53 @@
   text-overflow: ellipsis;
 }
 .szf-footer-name.placeholder {
-  color: var(--secondary);
+  color: var(--szf-secondary);
   font-weight: 500;
 }
 .szf-footer-id {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: var(--secondary);
-  font-size: 11.5px;
+  color: var(--szf-secondary);
+  font-size: calc(11.5px * var(--szf-font-scale));
 }
 .szf-copy {
   height: 22px;
   padding: 0 6px;
-  border-radius: 5px;
-  color: var(--secondary);
-  font-size: 11px;
+  border-radius: calc(var(--szf-radius-s) - 1px);
+  color: var(--szf-secondary);
+  font-size: calc(11px * var(--szf-font-scale));
   gap: 4px;
 }
 .szf-button {
-  min-height: 28px;
+  min-height: var(--szf-control-height);
   padding: 4px 11px;
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--szf-radius-s);
+  font-size: calc(12px * var(--szf-font-scale));
   font-weight: 550;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--szf-line-strong);
   white-space: normal;
 }
 .szf-panel .szf-button.primary,
 .szf-settings .szf-button.primary {
-  background: var(--jade);
-  color: var(--jade-ink);
+  background: var(--szf-accent);
+  color: var(--szf-accent-ink);
   border-color: transparent;
 }
 .szf-button.destructive {
-  color: var(--error);
-  border-color: color-mix(in srgb, var(--error), transparent 55%);
+  color: var(--szf-error);
+  border-color: color-mix(in srgb, var(--szf-error), transparent 55%);
 }
 .szf-panel .szf-button.armed,
 .szf-settings .szf-button.armed,
 .szf-button.destructive.armed {
-  background: var(--error);
-  color: var(--surface);
+  background: var(--szf-error);
+  color: var(--szf-surface);
   border-color: transparent;
 }
 .szf-button.link {
   border-color: transparent;
-  color: var(--jade);
+  color: var(--szf-accent);
   padding-left: 4px;
   padding-right: 4px;
 }
@@ -516,16 +521,16 @@
   gap: 3px;
 }
 .szf-note {
-  color: var(--muted);
-  font-size: 10.5px;
+  color: var(--szf-muted);
+  font-size: calc(10.5px * var(--szf-font-scale));
   max-width: 320px;
 }
 .szf-nearby {
   padding-bottom: 8px;
 }
 .szf-countdown {
-  font: 600 18px var(--mono);
-  color: var(--jade);
+  font: 600 calc(18px * var(--szf-font-scale)) var(--szf-font-mono);
+  color: var(--szf-accent);
 }
 .szf-methods {
   list-style: none;
@@ -539,16 +544,16 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--secondary);
-  font-size: 11.5px;
+  color: var(--szf-secondary);
+  font-size: calc(11.5px * var(--szf-font-scale));
 }
 .szf-method.denied,
 .szf-method.radio_off,
 .szf-method.unavailable {
-  color: var(--muted);
+  color: var(--szf-muted);
 }
 .szf-method.working {
-  color: var(--jade);
+  color: var(--szf-accent);
 }
 .szf-quiet-line {
   display: flex;
@@ -556,8 +561,8 @@
   gap: 6px;
   flex-wrap: wrap;
   margin: 2px 12px 8px;
-  color: var(--secondary);
-  font-size: 11.5px;
+  color: var(--szf-secondary);
+  font-size: calc(11.5px * var(--szf-font-scale));
 }
 .szf-people-header {
   display: flex;
@@ -566,5 +571,5 @@
   padding: 8px 14px 2px;
 }
 .szf-people-header small {
-  color: var(--muted);
+  color: var(--szf-muted);
 }
