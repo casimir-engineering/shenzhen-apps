@@ -813,8 +813,9 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
 
   @Command
   fun homeForeground(invoke: Invoke) {
-    app.shenzhen.friends.home.TauriGuest.foreground(activity, invoke.parseArgs(HomeForegroundArgs::class.java).inFront)
+    val inFront = invoke.parseArgs(HomeForegroundArgs::class.java).inFront
     answer(invoke, emptyMap())
+    onThread { app.shenzhen.friends.home.TauriGuest.foreground(activity, inFront) }
   }
 
   @Command
