@@ -14,12 +14,18 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Test builds: -PidSuffix=<name> (or ORG_GRADLE_PROJECT_idSuffix) installs beside the release as
+// com.shenzhen3d.viewer.<name>, and pairs with other apps' test builds of the same suffix for one Friends per phone
+// (ADR 0030 § 1), as SZ Files' and ShenzhenPDF's do.
+val idSuffix: String = providers.gradleProperty("idSuffix").orNull?.trim().orEmpty()
+require(idSuffix.matches(Regex("[a-z0-9_]*"))) { "idSuffix must be lower-case letters, digits or _: $idSuffix" }
+
 android {
     compileSdk = 36
     namespace = "com.shenzhen3d.viewer"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.shenzhen3d.viewer"
+        applicationId = "com.shenzhen3d.viewer" + (if (idSuffix.isEmpty()) "" else ".$idSuffix")
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

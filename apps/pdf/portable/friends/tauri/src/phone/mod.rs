@@ -299,6 +299,28 @@ impl PhoneService {
         self.lifecycle.lock().unwrap_or_else(|e| e.into_inner()).reachable = on;
     }
 
+    /// Another app on the phone takes this identity (ADR 0030 § 3): the service stops as at exit, so its store is
+    /// closed before this returns, and nothing serves it again in this process; every connection ends. The folder
+    /// stays as it is for the other app to copy.
+    pub fn stop_for_move(&self) {
+        {
+            let mut current = self.current.write().unwrap_or_else(|e| e.into_inner());
+            current.presentation().shutdown();
+            *current = Current::Stub(Arc::new(StubPresentation::failed()));
+        }
+        if let Some(notify) = &self.notify {
+            notify.set_background(false);
+        }
+        let goodbye = szfriends_contract::handshake::goodbye(
+            szfriends_contract::handshake::GoodbyeReason::Shutdown,
+            None,
+            None,
+        );
+        for connection in self.connections.all() {
+            connection.send_and_close(&goodbye);
+        }
+    }
+
     /// Whether the grace period ended in the background (for tests).
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn paused(&self) -> bool {

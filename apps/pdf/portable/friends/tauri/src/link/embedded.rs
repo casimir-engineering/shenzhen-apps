@@ -72,6 +72,17 @@ impl EmbeddedConnector {
     }
 }
 
+impl EmbeddedConnector {
+    /// Stops the core, if it started, for good in this process (ADR 0030 § 3: another app takes this account): its
+    /// store closes, every connection ends, and connections from now on are told Friends has not started here.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn stop_core(&self) {
+        if let Some((_, service)) = self.server.get() {
+            service.stop_for_move();
+        }
+    }
+}
+
 impl Connector for EmbeddedConnector {
     fn connect(&self) -> Result<ClientConnection, NotConnected> {
         let (ours, theirs) = memory_pair();

@@ -10,6 +10,8 @@
 pub mod desktop;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub mod embedded;
+#[cfg(target_os = "android")]
+pub mod guest;
 #[cfg(target_os = "macos")]
 pub mod mac;
 mod watch;
@@ -141,6 +143,23 @@ pub trait Connector: Send + Sync + 'static {
     /// The helper stopped answering: end it so the next connect starts a new one. Whether one was ended.
     fn end_unresponsive(&self) -> bool {
         false
+    }
+    /// Android, ADR 0030: another app's core serves this one (`guest.rs`), so this app's paths are not the core's.
+    fn guest(&self) -> bool {
+        false
+    }
+    /// A file this app sends, where the core can read it: the same path, or (a guest) a copy in the home's folder.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    fn stage_for_home(&self, path: &str) -> Option<String> {
+        Some(path.to_owned())
+    }
+    /// A guest: a copy, inside `folder`, of a file in the home's folder (a received file, a friend's picture).
+    fn fetch_from_home(&self, _path: &str, _folder: &std::path::Path) -> Option<PathBuf> {
+        None
+    }
+    /// The Friends folder the core keeps its pictures and previews in, when it is not the one found at the start.
+    fn state_dir(&self) -> Option<PathBuf> {
+        None
     }
 }
 

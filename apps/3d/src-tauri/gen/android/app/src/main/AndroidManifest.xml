@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Updates (UpdatePlugin.kt): no daily check on a metered connection; the downloaded APK goes to PackageInstaller. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -222,6 +223,13 @@
             
             <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->
         </activity>
+
+        <!-- One Friends per phone (ADR 0030 § 5): Shenzhen 3D is a guest, never the Friends home. It speaks to the home
+             app's core when one is installed and runs its own only when none is. The plugin's manifest declares the
+             service with "home"; this replaces that value. -->
+        <service android:name="app.shenzhen.friends.home.HomeService" tools:ignore="MissingClass">
+            <meta-data android:name="szfriends.home" android:value="guest" tools:replace="android:value" />
+        </service>
 
         <provider
           android:name="androidx.core.content.FileProvider"
