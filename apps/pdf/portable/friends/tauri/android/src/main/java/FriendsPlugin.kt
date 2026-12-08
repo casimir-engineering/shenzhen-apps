@@ -553,6 +553,10 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     return if (found?.packageName == name) name else null
   }
 
+  /** Whether Locate can show `path` (a file on this phone, by its path). */
+  private fun canLocate(path: String?): Boolean =
+    path != null && path.startsWith("/") && (locate != null || filesApp() != null)
+
   /** Locate's words: SZ Files opens the folder itself. */
   private val locateLabel: String
     get() = if (app.shenzhen.friends.home.FriendsHome.baseOf(activity.packageName) == SZ_FILES) "Show in folder"
