@@ -44,6 +44,7 @@ internal object Account {
     const val ROLE = "role"
 
     private const val STORE = "friends.sqlite"
+    private const val DESCRIBED = "szfriends_described"
     private const val IDENTITY_KEY = "identity"
     private const val KEYSTORE = "AndroidKeyStore"
     private const val SEALED_VERSION: Byte = 1
@@ -69,12 +70,30 @@ internal object Account {
         val store = File(friends(context), STORE)
         out.putBoolean(HAS_IDENTITY, identity && store.isFile)
         if (!identity || !store.isFile) return out
+        // Never open the core's own store files here: the core is SQLite of its own in this same process, and a second
+        // SQLite on the same files (or any descriptor on them closed) undoes its locks, so Android's SQLite, finding
+        // itself alone, checkpoints and deletes the write-ahead log the core is still writing to; whatever the core
+        // writes after that is lost when the process ends. While the core runs, answer what was read before it
+        // started (its identity and creation time do not change); otherwise read a private copy.
+        val cache = context.getSharedPreferences(DESCRIBED, Context.MODE_PRIVATE)
+        if (FriendsHome.core?.running() == true && cache.contains(CREATED_AT)) {
+            out.putDouble(CREATED_AT, java.lang.Double.longBitsToDouble(cache.getLong(CREATED_AT, 0L)))
+            cache.getString(FRIENDS_ID, null)?.let { out.putString(FRIENDS_ID, it) }
+            out.putInt(FRIENDS, cache.getInt(FRIENDS, 0))
+            return out
+        }
+        val copy = File(context.cacheDir, "szfriends-describe")
         try {
-            // Read-write, creating nothing (a WAL store closed cleanly has no -shm a read-only open could use): kept in
-            // WAL, as the core keeps it, and without Android's own locale table.
+            copy.deleteRecursively()
+            copy.mkdirs()
+            for (suffix in listOf("", "-wal")) {
+                val source = File(store.path + suffix)
+                if (source.isFile) source.copyTo(File(copy, STORE + suffix), overwrite = true)
+            }
+            // Read-write on the copy, kept in WAL, so its log is replayed; without Android's own locale table.
             val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS or
                 SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING
-            SQLiteDatabase.openDatabase(store.path, null, flags).use { db ->
+            SQLiteDatabase.openDatabase(File(copy, STORE).path, null, flags).use { db ->
                 db.rawQuery("SELECT value FROM meta WHERE key = 'created_at'", null).use {
                     if (it.moveToFirst()) out.putDouble(CREATED_AT, it.getString(0).toDoubleOrNull() ?: 0.0)
                 }
@@ -85,10 +104,19 @@ internal object Account {
                     if (it.moveToFirst()) out.putInt(FRIENDS, it.getInt(0))
                 }
             }
+            if (out.containsKey(CREATED_AT)) {
+                cache.edit()
+                    .putLong(CREATED_AT, java.lang.Double.doubleToRawLongBits(out.getDouble(CREATED_AT)))
+                    .putString(FRIENDS_ID, out.getString(FRIENDS_ID))
+                    .putInt(FRIENDS, out.getInt(FRIENDS))
+                    .apply()
+            }
         } catch (e: Exception) {
             // A store this cannot read still holds an identity; it is the newest possible, so never the one kept
             // over a readable one.
             out.putDouble(CREATED_AT, Double.MAX_VALUE)
+        } finally {
+            copy.deleteRecursively()
         }
         return out
     }
