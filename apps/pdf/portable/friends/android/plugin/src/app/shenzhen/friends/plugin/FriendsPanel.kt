@@ -117,14 +117,20 @@ fun FriendsPanel(
 fun FriendsSettings(modifier: Modifier = Modifier, theme: FriendsTheme = FriendsTheme.fromMaterial()) {
     val page = PanelPage.get(LocalContext.current.activity(), PanelPage.SETTINGS, theme)
     // Which app on this phone holds Friends for every app (null: this one keeps it to itself).
-    var homeName by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     LaunchedEffect(Unit) {
-        homeName = withContext(Dispatchers.IO) { runCatching { SZFriends.homeName() }.getOrNull() }
+        note = withContext(Dispatchers.IO) {
+            val home = runCatching { SZFriends.homeName() }.getOrNull() ?: return@withContext null
+            val own = context.applicationInfo.loadLabel(context.packageManager).toString()
+            if (home == own) "Your other apps with Friends use this same account."
+            else "Friends here uses the same account as $home."
+        }
     }
     Column(modifier.background(theme.colors.surface)) {
-        homeName?.let { name ->
+        note?.let { text ->
             Text(
-                "Friends for all your apps is in $name.",
+                text,
                 style = TextStyle(color = theme.colors.secondary, fontSize = with(LocalDensity.current) { (theme.type.fontSize ?: 14.dp).toSp() }),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
