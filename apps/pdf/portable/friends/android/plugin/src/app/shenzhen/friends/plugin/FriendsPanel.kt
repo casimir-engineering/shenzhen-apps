@@ -36,7 +36,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.shenzhen.friends.embed.SZFriends
+import app.shenzhen.friends.home.Access
 import app.shenzhen.friends.home.FriendsHome
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -164,6 +172,90 @@ private fun HomeNotice(theme: FriendsTheme) {
                     Text("Start a new account here", color = theme.colors.accent, fontSize = size)
                 }
             }
+            is FriendsHome.Notice.Asking -> {
+                CircularProgressIndicator(color = theme.colors.accent)
+                Text(
+                    "Answer in ${shown.home} to use Friends here",
+                    style = TextStyle(color = theme.colors.ink, fontSize = size, textAlign = TextAlign.Center),
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+            is FriendsHome.Notice.NotAllowed -> {
+                val app = ownName()
+                Text(
+                    "Friends is off in $app",
+                    style = TextStyle(color = theme.colors.ink, fontSize = size * 1.2f, textAlign = TextAlign.Center),
+                )
+                Text(
+                    if (shown.refused) "Your Friends account is kept in ${shown.home}, and you chose not to let $app use it."
+                    else "Your Friends account is kept in ${shown.home}. $app can use it once you allow it there.",
+                    style = TextStyle(color = theme.colors.secondary, fontSize = size, textAlign = TextAlign.Center),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                TextButton(onClick = { SZFriends.askAgain() }, modifier = Modifier.padding(top = 16.dp)) {
+                    Text("Ask again", color = theme.colors.accent, fontSize = size)
+                }
+            }
+        }
+    }
+}
+
+/** The app's name as Friends says it (FriendsConfig.appName), else its launcher label. */
+@Composable
+private fun ownName(): String {
+    val context = LocalContext.current
+    return remember {
+        runCatching { FriendsHost.config.appName }.getOrNull()
+            ?: context.applicationInfo.loadLabel(context.packageManager).toString()
+    }
+}
+
+/**
+ * In the home's Settings: the apps from other developers the person answered (ADR 0031), with a way to take access
+ * back or give it. Nothing when there are none.
+ */
+@Composable
+private fun OtherApps(theme: FriendsTheme) {
+    val context = LocalContext.current
+    var entries by remember { mutableStateOf(emptyList<Access.Entry>()) }
+    DisposableEffect(Unit) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        // Every answer, installed or not: this app may not see other apps until they come to it, and an answer
+        // stays with the app if it comes back.
+        val load = { entries = Access.entries(context) }
+        load()
+        val stop = Access.watch { main.post(load) }
+        onDispose { stop() }
+    }
+    if (entries.isEmpty()) return
+    val size = with(LocalDensity.current) { (theme.type.fontSize ?: 14.dp).toSp() }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            "Other apps using your Friends account",
+            style = TextStyle(color = theme.colors.ink, fontSize = size * 1.1f, fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        for (entry in entries) {
+            val allowed = entry.decision == Access.Decision.ALLOWED
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val icon = remember(entry.packageName) {
+                    runCatching { context.packageManager.getApplicationIcon(entry.packageName).toBitmap(96, 96).asImageBitmap() }
+                        .getOrNull()
+                }
+                if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(36.dp))
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(entry.label, style = TextStyle(color = theme.colors.ink, fontSize = size))
+                    Text(
+                        if (allowed) "Sees your friends and conversations, and can send as you" else "Not allowed",
+                        style = TextStyle(color = theme.colors.secondary, fontSize = size * 0.9f),
+                    )
+                }
+                TextButton(onClick = {
+                    Access.set(context, entry.packageName, if (allowed) Access.Decision.REFUSED else Access.Decision.ALLOWED)
+                }) {
+                    Text(if (allowed) "Remove access" else "Allow", color = theme.colors.accent, fontSize = size)
+                }
+            }
         }
     }
 }
@@ -183,15 +275,20 @@ fun FriendsSettings(modifier: Modifier = Modifier, theme: FriendsTheme = Friends
             else "Friends here uses the same account as $home."
         }
     }
-    Column(modifier.background(theme.colors.surface)) {
-        note?.let { text ->
-            Text(
-                text,
-                style = TextStyle(color = theme.colors.secondary, fontSize = with(LocalDensity.current) { (theme.type.fontSize ?: 14.dp).toSp() }),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            )
+    Box(modifier.background(theme.colors.surface)) {
+        Column(Modifier.fillMaxSize()) {
+            note?.let { text ->
+                Text(
+                    text,
+                    style = TextStyle(color = theme.colors.secondary, fontSize = with(LocalDensity.current) { (theme.type.fontSize ?: 14.dp).toSp() }),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+            OtherApps(theme)
+            PageView(page, theme, Modifier.fillMaxSize())
         }
-        PageView(page, theme, Modifier.fillMaxSize())
+        // An app from another developer that may not use the phone's account: the same notice as the panel's.
+        if (FriendsHome.thirdParty(context)) HomeNotice(theme)
     }
 }
 

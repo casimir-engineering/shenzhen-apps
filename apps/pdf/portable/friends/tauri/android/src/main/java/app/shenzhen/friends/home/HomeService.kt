@@ -255,6 +255,8 @@ class HomeService : Service() {
     object Presence {
         private val guests = HashMap<IBinder, Boolean>()
         private val callbacks = LinkedHashSet<IBinder>()
+        /** The callbacks of apps from another developer (ADR 0031): they start HomeActivity through this. */
+        private val pending = HashMap<IBinder, android.app.PendingIntent>()
         private var self = false
         private var reported: Boolean? = null
 
@@ -280,13 +282,15 @@ class HomeService : Service() {
             report()
         }
 
-        internal fun callback(token: IBinder) {
+        internal fun callback(token: IBinder, activity: android.app.PendingIntent? = null) {
             synchronized(this) {
+                if (activity != null) pending[token] = activity
                 if (!callbacks.add(token)) return
                 try {
-                    token.linkToDeath({ synchronized(this) { callbacks.remove(token) } }, 0)
+                    token.linkToDeath({ synchronized(this) { callbacks.remove(token); pending.remove(token) } }, 0)
                 } catch (e: Exception) {
                     callbacks.remove(token)
+                    pending.remove(token)
                 }
             }
         }
@@ -298,12 +302,18 @@ class HomeService : Service() {
         /** A guest is in front now, and was asked to open HomeActivity. */
         @JvmStatic
         fun askForActivity(): Boolean {
-            val targets = synchronized(this) { if (guests.values.any { it }) callbacks.toList() else emptyList() }
+            val targets = synchronized(this) {
+                if (guests.values.any { it }) callbacks.map { it to pending[it] } else emptyList()
+            }
             var asked = false
-            for (target in targets) {
+            for ((target, activity) in targets) {
                 val data = Parcel.obtain()
                 try {
                     data.writeInterfaceToken(app.shenzhen.friends.home.Calls.CALLBACK_DESCRIPTOR)
+                    if (activity != null) {
+                        data.writeInt(1)
+                        android.app.PendingIntent.writePendingIntentOrNullToParcel(activity, data)
+                    }
                     target.transact(app.shenzhen.friends.home.Calls.START_ACTIVITY, data, null, IBinder.FLAG_ONEWAY)
                     asked = true
                 } catch (e: Exception) {

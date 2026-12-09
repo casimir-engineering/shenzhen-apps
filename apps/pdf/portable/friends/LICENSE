@@ -1,0 +1,19 @@
+Shenzhen Friends
+
+Copyright (c) 2026 the Shenzhen Friends authors
+
+Everything in this folder (apps/pdf/portable/friends: the Rust core, the Kotlin and Compose library, the panel's
+code, the animal avatars and the documentation), and the panel's sources it builds from (apps/3d/src/friends and the
+apps/3d/src files they import), is licensed under either of
+
+  - the Apache License, Version 2.0 (LICENSE-APACHE or https://www.apache.org/licenses/LICENSE-2.0), or
+  - the MIT License (LICENSE-MIT or https://opensource.org/licenses/MIT),
+
+at your option. Unless you explicitly state otherwise, any contribution you submit for inclusion in this work, as
+defined in the Apache-2.0 license, is licensed as above, without any additional terms or conditions.
+
+Friends builds on third-party software under its own licences (all permissive, apart from libdatachannel and
+libjuice under the Mozilla Public License 2.0, whose files stay under that licence): ACKNOWLEDGEMENTS.txt lists them,
+and the Android library carries every notice in its assets (friends-licenses/THIRD-PARTY-NOTICES.txt).
+
+The rest of this repository is not covered by this file.

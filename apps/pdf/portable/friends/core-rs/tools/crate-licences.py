@@ -8,7 +8,10 @@ build that ships; build dependencies such as cc are tools, not shipped). For eac
 expression and repository from `cargo metadata`, then the licence and notice files it carries (LICENSE*, LICENCE*,
 COPYING*, NOTICE*, at its root and one level below, where -sys crates keep the C library's own). A text already
 printed for another crate is named instead of repeated. The workspace's own crates are left out. Run by
-service/helper/rust-bundle.mk after the cargo build, so every source is in cargo's registry."""
+service/helper/rust-bundle.mk after the cargo build, so every source is in cargo's registry.
+
+CRATE_LICENCES_PACKAGE names another crate of the workspace instead (szfriends-android for the Android library,
+android/tools/package.sh)."""
 
 import hashlib
 import json
@@ -41,7 +44,8 @@ def main():
         sys.exit(__doc__)
     manifest, triple, output = sys.argv[1:4]
     cargo = sys.argv[4:] or ["cargo"]
-    tree = run(cargo, "tree", "--manifest-path", manifest, "--locked", "-p", "szfriends-helper", "-e", "normal",
+    package = os.environ.get("CRATE_LICENCES_PACKAGE", "szfriends-helper")
+    tree = run(cargo, "tree", "--manifest-path", manifest, "--locked", "-p", package, "-e", "normal",
                "--target", triple, "--prefix", "none", "-f", "{p}")
     wanted = set()
     for line in tree.splitlines():
@@ -55,7 +59,8 @@ def main():
     if missing:
         sys.exit(f"crate-licences: no metadata for {missing}")
     seen = {}
-    out = ["Shenzhen Friends (Rust helper): third-party Rust crates and the C libraries they build",
+    what = "Rust helper" if package == "szfriends-helper" else package
+    out = [f"Shenzhen Friends ({what}): third-party Rust crates and the C libraries they build",
            "", f"{len(wanted)} crates, from Cargo.lock, for {triple}.", ""]
     for key in sorted(wanted, key=lambda k: (k[0].lower(), k[1])):
         package = packages[key]

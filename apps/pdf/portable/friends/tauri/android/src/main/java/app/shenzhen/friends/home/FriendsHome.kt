@@ -7,6 +7,11 @@
 // candidate in the order SZ Files, ShenzhenPDF, then any other by package name; every app computes the same answer
 // from the same facts, so nothing is elected. With no capable candidate a guest-only app runs its own core:
 // standalone.
+//
+// Apps from other developers (ADR 0031) carry the published library, which has no HomeService: they are never a
+// home or a candidate. Each finds the home among the apps answering ACTION_GUEST that hold one of SIGNERS, and uses
+// its account only once the person allowed it there (Access, AccessActivity); with no such app on the phone it runs
+// its own core, standalone.
 
 package app.shenzhen.friends.home
 
@@ -23,6 +28,21 @@ object FriendsHome {
 
     /** The signature permission guarding HomeService and HomeActivity. */
     const val PERMISSION = "app.shenzhen.friends.permission.HOME"
+
+    /**
+     * What an app from another developer binds to (GuestService, ADR 0031): exported without a permission, every call
+     * checked against the person's answer for that app and its signing certificate.
+     */
+    const val ACTION_GUEST = "app.shenzhen.friends.action.GUEST"
+
+    /** The home's prompt for an app from another developer (AccessActivity), started for a result. */
+    const val ACTION_ALLOW = "app.shenzhen.friends.action.ALLOW"
+
+    /**
+     * The SHA-256 of the certificates the apps that can be a Friends home are signed with (ADR 0030): an app from
+     * another developer trusts only these with its Friends.
+     */
+    val SIGNERS = setOf("3CBA6BD5760EED14AE08B4C911B49AEA18A8AE17D61722554B67F9C2C12E04AD")
 
     /** HomeService's meta-data: `home` or `guest`. */
     const val META_ROLE = "szfriends.home"
@@ -231,8 +251,71 @@ object FriendsHome {
         return found.values.sortedWith(compareBy<Candidate>({ rank(it.packageName) }, { it.packageName }))
     }
 
+    /**
+     * Whether this app is from another developer (ADR 0031): it carries the published library, which declares no
+     * HomeService, so it is never a home and joins one only with the person's leave.
+     */
+    fun thirdParty(context: Context): Boolean {
+        thirdParty?.let { return it }
+        val found = try {
+            context.packageManager.getServiceInfo(android.content.ComponentName(context, HomeService::class.java), 0)
+            false
+        } catch (e: PackageManager.NameNotFoundException) {
+            true
+        }
+        thirdParty = found
+        return found
+    }
+
+    @Volatile
+    private var thirdParty: Boolean? = null
+
+    /** The SHA-256 of `packageName`'s signing certificates, upper-case hex, sorted and joined by `,`; null if unknown. */
+    fun signer(context: Context, packageName: String): String? = try {
+        val info = context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val current = info.signingInfo?.apkContentsSigners.orEmpty()
+        if (current.isEmpty()) null else current.map { sha256(it.toByteArray()) }.sorted().joinToString(",")
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02X".format(it) }
+
+    /**
+     * For an app from another developer: the homes it may ask, in home order. Apps answering ACTION_GUEST, signed
+     * with one of SIGNERS and able to be a home; the one each names as the home (GuestService's status) is the one
+     * used.
+     */
+    fun guestHomes(context: Context): List<String> {
+        val pm = context.packageManager
+        val services = try {
+            @Suppress("DEPRECATION")
+            pm.queryIntentServices(Intent(ACTION_GUEST), PackageManager.GET_META_DATA)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val found = services.mapNotNull { it.serviceInfo }
+            .filter { it.packageName != context.packageName && it.metaData?.getString(META_ROLE) != "guest" }
+            .map { it.packageName }.distinct()
+            .filter { name -> signer(context, name)?.split(",")?.all { it in SIGNERS } == true }
+        val first = debugFirst(context)
+        fun rank(name: String): Int {
+            val base = baseOf(name)
+            if (first != null && base == first) return -2
+            if (name != base) return ORDER.size + 1 // test builds after release builds
+            val i = ORDER.indexOf(base)
+            return if (i >= 0) i else ORDER.size
+        }
+        return found.sortedWith(compareBy<String>({ rank(it) }, { it }))
+    }
+
     /** This app's role now (ADR 0030 § 1). Reads the package manager: not for every frame. */
     fun role(context: Context): Role {
+        if (thirdParty(context)) {
+            val home = guestHomes(context).firstOrNull() ?: return Role.Standalone
+            return Role.Guest(home)
+        }
         val home = candidates(context).firstOrNull { it.homeCapable } ?: return Role.Standalone
         return if (home.packageName == context.packageName) Role.Home else Role.Guest(home.packageName)
     }
@@ -243,6 +326,7 @@ object FriendsHome {
      * cannot see until it is updated. Their names, as people see them.
      */
     fun outdated(context: Context): List<String> {
+        if (thirdParty(context)) return emptyList()
         val suffix = suffixOf(context.packageName)
         val answering = candidates(context).map { it.packageName }.toSet()
         return KNOWN.map { if (suffix.isEmpty()) it else "$it.$suffix" }
@@ -267,6 +351,15 @@ object FriendsHome {
 
         /** No account here, and the apps named `apps` need an update before theirs can be used here. */
         data class Outdated(val apps: List<String>) : Notice()
+
+        /** An app from another developer: the home (`home`) is asking the person whether this app may use Friends. */
+        data class Asking(val home: String) : Notice()
+
+        /**
+         * An app from another developer may not use the account the home (`home`) keeps: the person refused
+         * (`refused`), or closed the question without answering. Friends is off in this app until they allow it.
+         */
+        data class NotAllowed(val home: String, val refused: Boolean) : Notice()
     }
 
     private val noticeListeners = java.util.concurrent.CopyOnWriteArrayList<(Notice?) -> Unit>()

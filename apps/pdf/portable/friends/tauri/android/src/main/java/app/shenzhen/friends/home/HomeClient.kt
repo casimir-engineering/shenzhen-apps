@@ -21,13 +21,18 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
 
-class HomeClient(context: Context) {
+class HomeClient(context: Context, home: String? = null) {
     private val context = context.applicationContext
 
-    /** The home this client speaks to, or null when this app is not a guest now. */
-    val homePackage: String? = (FriendsHome.role(this.context) as? FriendsHome.Role.Guest)?.homePackage
+    /** An app from another developer speaks to the home's GuestService, with the person's leave (ADR 0031). */
+    private val thirdParty = FriendsHome.thirdParty(this.context)
 
-    private val link: HomeLink? = homePackage?.let { HomeLink(this.context, it) }
+    /** The home this client speaks to (`home`, else this app's home now), or null when this app is not a guest. */
+    val homePackage: String? = home ?: (FriendsHome.role(this.context) as? FriendsHome.Role.Guest)?.homePackage
+
+    private val link: HomeLink? = homePackage?.let {
+        HomeLink(this.context, it, if (thirdParty) FriendsHome.ACTION_GUEST else FriendsHome.ACTION_HOME)
+    }
 
     /** Who this client is to the home: its in-front state is counted under this token until the guest goes. */
     private val token = Binder()
@@ -38,6 +43,27 @@ class HomeClient(context: Context) {
             if (code != Calls.START_ACTIVITY) return super.onTransact(code, data, reply, flags)
             data.enforceInterface(Calls.CALLBACK_DESCRIPTOR)
             val home = homePackage ?: return true
+            // An app from another developer may not start the home's activity itself: the home sends its own
+            // PendingIntent for it (ADR 0031), which this app, in front, lets start.
+            val pending = if (data.dataAvail() > 0 && data.readInt() == 1) {
+                android.app.PendingIntent.readPendingIntentOrNullFromParcel(data)
+            } else {
+                null
+            }
+            if (pending != null) {
+                try {
+                    val options = android.app.ActivityOptions.makeBasic()
+                    if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        options.setPendingIntentBackgroundActivityStartMode(
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                    }
+                    pending.send(this@HomeClient.context, 0, null, null, null, null, options.toBundle())
+                } catch (e: Exception) {
+                    // Not in front any more, or the home went: the home's request answers as refused.
+                }
+                return true
+            }
             val intent = Intent().setClassName(home, HomeActivity::class.java.name)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             try {
@@ -53,6 +79,20 @@ class HomeClient(context: Context) {
 
     /** The home's facts (FriendsHome Account keys): its Friends folder (`base`), its name (`label`). */
     fun describe(): Bundle = link?.describe() ?: Bundle()
+
+    /**
+     * An app from another developer (ADR 0031): the person's answer for this app at the home (`decision`: `allowed`,
+     * `refused`, `unknown`), the package that is the home now (`home`) and its name (`label`). Null when the home
+     * cannot be reached. Blocking.
+     */
+    fun status(): Bundle? {
+        val link = link ?: return null
+        return try {
+            link.call(Calls.STATUS) { it.readBundle(javaClass.classLoader) }
+        } catch (e: IOException) {
+            null
+        }
+    }
 
     /**
      * A new connection to the home's core: newline-delimited client-protocol frames both ways, closed when either

@@ -21,7 +21,7 @@ internal class GuestLink(
     val homePackage: String,
     private val listener: () -> SZFriends.Listener?,
 ) {
-    val client = HomeClient(context)
+    val client = HomeClient(context, homePackage)
 
     @Volatile private var stopped = false
     @Volatile private var inFront = false
@@ -42,6 +42,14 @@ internal class GuestLink(
                 break
             }
             if (pfd == null) {
+                // An app from another developer whose access was removed in the home: Friends is off here.
+                if (FriendsHome.thirdParty(context)) {
+                    val decision = client.status()?.getString("decision")
+                    if (decision != null && decision != "allowed") {
+                        SZFriends.accessEnded(homePackage)
+                        return
+                    }
+                }
                 // The home may have changed (installed, removed, moved): the facade decides again.
                 if (FriendsHome.role(context) != FriendsHome.Role.Guest(homePackage)) {
                     SZFriends.reconsider()

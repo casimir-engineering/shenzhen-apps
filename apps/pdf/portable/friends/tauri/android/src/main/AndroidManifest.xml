@@ -17,6 +17,10 @@
   activity a guest opens when the home needs one. The meta-data `szfriends.home` says whether this app can run the
   core from that service (`home`, an app with the embedded library) or not (`guest`): a Tauri app overrides it in its
   own manifest with tools:replace="android:value".
+  Apps from other developers (ADR 0031) bind to GuestService (no permission: it asks the person through
+  AccessActivity and checks their answer on every call). The published library (android/package) leaves out what is
+  between the home-only markers: an app from another developer is never a home, and declaring the signature
+  permission there would stop the apps above from installing beside it.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -49,14 +53,21 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- home-only:begin -->
     <permission
         android:name="app.shenzhen.friends.permission.HOME"
         android:protectionLevel="signature" />
     <uses-permission android:name="app.shenzhen.friends.permission.HOME" />
+    <!-- The prompt for apps from other developers (AccessActivity) keeps other apps' windows off itself. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <!-- home-only:end -->
 
     <queries>
         <intent>
             <action android:name="app.shenzhen.friends.action.HOME" />
+        </intent>
+        <intent>
+            <action android:name="app.shenzhen.friends.action.GUEST" />
         </intent>
         <!-- The release apps with Friends, by name as well: Android sends a package's broadcasts only to apps that
              saw it, so without these an update that first gives an app a HomeService (SZ Files 0.1 to 0.2) would
@@ -126,6 +137,7 @@
             android:name="app.shenzhen.friends.notify.ReplyReceiver"
             android:exported="false" />
 
+        <!-- home-only:begin -->
         <service
             android:name="app.shenzhen.friends.home.HomeService"
             android:exported="true"
@@ -145,5 +157,29 @@
             android:noHistory="false"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Apps from other developers (ADR 0031). -->
+        <service
+            android:name="app.shenzhen.friends.home.GuestService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.shenzhen.friends.action.GUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="szfriends.home"
+                android:value="home" />
+        </service>
+        <activity
+            android:name="app.shenzhen.friends.home.AccessActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="app.shenzhen.friends.action.ALLOW" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <!-- home-only:end -->
     </application>
 </manifest>

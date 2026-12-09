@@ -584,6 +584,6 @@ channels' libraries; that build has not yet been run on an emulator.
   the hardened runtime and no entitlements, still starts, and that it and ShenzhenPDF's helper read the Keychain item
   without prompting. The Team ID check runs only in team-signed builds.
 - **Architecture.** The app is packaged for Apple Silicon only, so are its helper and addon.
-- **Licence.** shenzhen-pdf, the helper and its client library are GPL-3.0; Shenzhen 3D links the client library into
-  `friends-link.node` and ships the helper. Shenzhen 3D is GPL-3.0-or-later, so the combined app is under the same
-  licence.
+- **Licence.** Friends (apps/pdf/portable/friends: the helper, its client library and the panel's sources) is
+  MIT OR Apache-2.0 (its LICENSE); Shenzhen 3D links the client library into `friends-link.node` and ships the helper,
+  and stays GPL-3.0-or-later as a whole.

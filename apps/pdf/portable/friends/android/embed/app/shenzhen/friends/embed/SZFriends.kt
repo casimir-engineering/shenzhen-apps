@@ -168,6 +168,7 @@ object SZFriends {
         Log.i(TAG, "Friends here: $role" + ((role as? FriendsHome.Role.Guest)?.let { " of ${it.homePackage}" } ?: ""))
         when (role) {
             is FriendsHome.Role.Guest -> {
+                if (FriendsHome.thirdParty(context)) return join(context, role.homePackage, askAgain = false)
                 mode = Mode.GUEST
                 guest?.stop()
                 guest = GuestLink(context, role.homePackage) { listener }.also {
@@ -175,18 +176,138 @@ object SZFriends {
                     it.start()
                 }
             }
-            else -> {
-                mode = Mode.LOCAL
-                val config = config ?: return
-                val started = try {
-                    HomeCore.startOwn(config, bridge(context))
-                } catch (e: Throwable) {
-                    Log.e(TAG, "start", e)
-                    false
+            else -> local(context)
+        }
+    }
+
+    /** This app's own core: home or standalone. On the worker. */
+    private fun local(context: Context) {
+        mode = Mode.LOCAL
+        val config = config ?: return
+        val started = try {
+            HomeCore.startOwn(config, bridge(context))
+        } catch (e: Throwable) {
+            Log.e(TAG, "start", e)
+            false
+        }
+        // Waiting for another app's update: the panel says so and Friends starts once it is there.
+        if (!started && FriendsHome.notice !is FriendsHome.Notice.Outdated) listener?.onUnavailable()
+    }
+
+    // --- An app from another developer (ADR 0031) ------------------------------------------------------------
+
+    /** The home's name while this app asks it, or may not use it (for askAgain). */
+    @Volatile private var askedHome: String? = null
+    @Volatile private var asking = false
+
+    /**
+     * Joins the phone's Friends home as an app from another developer: the home says whether the person allowed this
+     * app; if not asked yet (or `askAgain`, the person's own request after a refusal), the home asks them. Allowed:
+     * a guest as any other. Refused: Friends is off here (FriendsHome.Notice.NotAllowed) until they allow it, in this
+     * app (askAgain) or in the home's Settings. On the worker.
+     */
+    private fun join(context: Context, candidate: String, askAgain: Boolean) {
+        guest?.stop()
+        guest = null
+        mode = Mode.NONE
+        var status = app.shenzhen.friends.home.HomeClient(context, candidate).let { c -> c.status().also { c.close() } }
+        val named = status?.getString("home")
+        if (status != null && named != null && named != candidate) {
+            status = app.shenzhen.friends.home.HomeClient(context, named).let { c -> c.status().also { c.close() } }
+        }
+        val home = status?.getString("home")
+        if (status == null || home == null) {
+            // No app here runs Friends for the others now: this app keeps Friends to itself.
+            Log.i(TAG, "no Friends home answers here: Friends runs in this app")
+            FriendsHome.notice = null
+            current = FriendsHome.Role.Standalone
+            return local(context)
+        }
+        val label = status.getString("label") ?: FriendsHome.label(context, home)
+        askedHome = home
+        current = FriendsHome.Role.Guest(home)
+        when (status.getString("decision")) {
+            "allowed" -> {
+                FriendsHome.notice = null
+                mode = Mode.GUEST
+                guest = GuestLink(context, home) { listener }.also {
+                    it.foreground(inFront)
+                    it.start()
                 }
-                // Waiting for another app's update: the panel says so and Friends starts once it is there.
-                if (!started && FriendsHome.notice !is FriendsHome.Notice.Outdated) listener?.onUnavailable()
             }
+            "refused" -> if (askAgain) ask(context, home, label, true) else {
+                FriendsHome.notice = FriendsHome.Notice.NotAllowed(label, refused = true)
+            }
+            else -> ask(context, home, label, askAgain)
+        }
+    }
+
+    /** The home's question, started from this app's activity for a result; then joins again with the answer. */
+    private fun ask(context: Context, home: String, label: String, askAgain: Boolean) {
+        FriendsHome.notice = FriendsHome.Notice.Asking(label)
+        asking = true
+        main.post {
+            val activity = foremost() as? ComponentActivity
+            if (activity == null) {
+                asking = false
+                FriendsHome.notice = FriendsHome.Notice.NotAllowed(label, refused = false)
+                return@post
+            }
+            var launcher: androidx.activity.result.ActivityResultLauncher<Intent>? = null
+            launcher = activity.activityResultRegistry.register(
+                "szfriends-access-" + System.nanoTime(),
+                androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+            ) {
+                launcher?.unregister()
+                answered(context, home)
+            }
+            val intent = Intent(FriendsHome.ACTION_ALLOW).setPackage(home)
+                .putExtra(app.shenzhen.friends.home.AccessActivity.EXTRA_ASK_AGAIN, askAgain)
+            try {
+                launcher.launch(intent)
+            } catch (e: Exception) {
+                Log.w(TAG, "the Friends home did not ask: $e")
+                launcher.unregister()
+                asking = false
+                FriendsHome.notice = FriendsHome.Notice.NotAllowed(label, refused = false)
+            }
+        }
+    }
+
+    private fun answered(context: Context, home: String) {
+        if (!asking) return
+        asking = false
+        worker.execute {
+            val status = app.shenzhen.friends.home.HomeClient(context, home).let { c -> c.status().also { c.close() } }
+            when (status?.getString("decision")) {
+                "allowed" -> join(context, home, askAgain = false)
+                else -> FriendsHome.notice = FriendsHome.Notice.NotAllowed(
+                    status?.getString("label") ?: FriendsHome.label(context, home),
+                    refused = status?.getString("decision") == "refused",
+                )
+            }
+        }
+    }
+
+    /** The person asked, in this app, to use the phone's Friends account after all: the home asks them again. */
+    fun askAgain() {
+        val context = FriendsHome.appContext ?: return
+        worker.execute {
+            val role = FriendsHome.role(context)
+            if (role is FriendsHome.Role.Guest) join(context, askedHome ?: role.homePackage, askAgain = true) else begin(context)
+        }
+    }
+
+    /** The home stopped serving this app (its access was removed): say so, and stop connecting. */
+    internal fun accessEnded(home: String) {
+        worker.execute {
+            val context = FriendsHome.appContext ?: return@execute
+            if (mode != Mode.GUEST || guest?.homePackage != home) return@execute
+            guest?.stop()
+            guest = null
+            mode = Mode.NONE
+            FriendsHome.notice = FriendsHome.Notice.NotAllowed(FriendsHome.label(context, home), refused = true)
+            listener?.onUnavailable()
         }
     }
 
@@ -222,7 +343,14 @@ object SZFriends {
     internal fun reconsider() {
         worker.execute {
             val context = FriendsHome.appContext ?: return@execute
-            if (listener == null || mode == Mode.NONE) return@execute
+            val waiting = FriendsHome.notice is FriendsHome.Notice.NotAllowed
+            if (listener == null || (mode == Mode.NONE && !waiting)) return@execute
+            if (mode == Mode.NONE && waiting) {
+                // An app from another developer, not allowed by the home: a change of home asks anew.
+                val role = FriendsHome.role(context)
+                if (role != current) begin(context)
+                return@execute
+            }
             // Waiting for an app to be updated: an app change may be that update (or its removal).
             if (FriendsHome.notice is FriendsHome.Notice.Outdated && mode == Mode.LOCAL && !HomeCore.running()) {
                 begin(context)
@@ -266,6 +394,11 @@ object SZFriends {
     /** The app came to the foreground or left it; attach already reports the activity's start and stop. */
     fun foreground(inFront: Boolean) {
         this.inFront = inFront
+        // Back from the home's question with no answer delivered (the activity was recreated meanwhile): ask the home.
+        val home = askedHome
+        if (inFront && asking && home != null) {
+            main.postDelayed({ FriendsHome.appContext?.let { if (asking) answered(it, home) } }, 1500)
+        }
         if (mode == Mode.GUEST) {
             guest?.foreground(inFront)
         } else {
