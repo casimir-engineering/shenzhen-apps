@@ -7,7 +7,8 @@
 // - share: a received file to Save… (the system's document picker), Share… (the share sheet) or Show in SZ Files.
 // - locate: a received file shown in SZ Files, selected (Locate).
 // - openFile: a received file, any format, in the app that opens it (an APK in the system's installer).
-// - pickFiles, sharedFiles: Attach files (the system's document picker, any type, several at once) and files other
+// - pickFiles, sharedFiles: Attach files (SZ Files' picker when it is installed, else the system's document picker;
+//   any type, several at once) and files other
 //   apps shared with this one (ShareActivity), each copied into the folder Rust names as it is read.
 // - publishDownload: a received file into the public Downloads through MediaStore (Android 10 and later, no
 //   permission), hidden while it is written (IS_PENDING), named "Name (2).ext" beside one of the same name.
@@ -388,15 +389,23 @@ class FriendsPlugin(private val activity: Activity) : NearbyPlugin(activity) {
     }.start()
   }
 
-  /** Attach files: the system's document picker for any type, several at once. Cancelled answers no files. */
+  /**
+   * Attach files: any type, several at once, in SZ Files' picker when SZ Files is beside the app (the same test
+   * suffix), else in the system's document picker. Cancelled answers no files.
+   */
   @Command
   fun pickFiles(invoke: Invoke) {
     val folder = File(invoke.parseArgs(FolderArgs::class.java).folder)
     picking = folder
-    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+    var intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
       .addCategory(Intent.CATEGORY_OPENABLE)
       .setType("*/*")
       .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+    filesAppFor(activity)?.let { files ->
+      val direct = Intent(intent).setPackage(files)
+      val found = try { direct.resolveActivity(activity.packageManager) } catch (e: Exception) { null }
+      if (found?.packageName == files) intent = direct
+    }
     startActivityForResult(invoke, intent, "picked")
   }
 
