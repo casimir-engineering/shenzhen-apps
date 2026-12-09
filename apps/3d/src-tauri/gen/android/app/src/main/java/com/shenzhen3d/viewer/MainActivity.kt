@@ -68,6 +68,8 @@ class MainActivity : TauriActivity() {
     // The page's calls carry its own address, even those it makes before onPageStarted (PageIpc.kt says why).
     webView.post { PageIpc.install(webView) }
     webView.addJavascriptInterface(Bridge(), "ShenzhenInsets")
+    // Open and the other file choices: SZ Files' picker when it is installed (SzFilesChooser.kt).
+    SzFilesChooser.install(this, webView)
     ViewCompat.setOnApplyWindowInsetsListener(webView) { view, given ->
       val all = if (withholdIme) {
         WindowInsetsCompat.Builder(given).setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
