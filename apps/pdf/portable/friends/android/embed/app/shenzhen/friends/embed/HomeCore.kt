@@ -10,6 +10,7 @@ package app.shenzhen.friends.embed
 import android.content.Context
 import android.util.Log
 import androidx.activity.ComponentActivity
+import app.shenzhen.friends.home.Account
 import app.shenzhen.friends.home.FriendsHome
 import app.shenzhen.friends.home.HomeService
 import app.shenzhen.friends.home.Settle
@@ -67,11 +68,37 @@ object HomeCore : FriendsHome.Core {
         }
     }
 
+    private const val START_ANYWAY = "startWithoutOutdated"
+
+    /**
+     * Whether this home must wait before its core starts: it holds no account, and an app with Friends on the phone
+     * is a version that cannot hand its account over (from before ADR 0030), so it may hold the person's account; a
+     * core started now would make a new, empty one beside it. The panel says which app to update
+     * (FriendsHome.Notice.Outdated), and the person may start here anyway ([startAnyway]). Settled again next time.
+     */
+    private fun held(context: Context): Boolean {
+        if (Account.hasIdentity(context)) return false
+        if (context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(START_ANYWAY, false)) return false
+        val outdated = FriendsHome.outdated(context)
+        if (outdated.isEmpty()) return false
+        Log.i(TAG, "Friends waits: no account here, and ${outdated.joinToString()} cannot share theirs yet")
+        FriendsHome.notice = FriendsHome.Notice.Outdated(outdated)
+        settled = false
+        return true
+    }
+
+    /** The person chose to start Friends here without waiting for the apps the panel named. */
+    internal fun startAnyway(context: Context) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(START_ANYWAY, true).apply()
+    }
+
     /** The app's own start, in this process (home or standalone). Blocking: on a worker thread. */
     internal fun startOwn(config: String, bridge: Bridge): Boolean = synchronized(lock) {
         if (halted) return false
         val context = context()
         settle(context)
+        if (held(context)) return false
+        if (FriendsHome.notice is FriendsHome.Notice.Outdated) FriendsHome.notice = null
         loadLibrary()
         val started = SZFriendsNative.start(config, bridge)
         if (started) {
@@ -117,6 +144,7 @@ object HomeCore : FriendsHome.Core {
             if (!located) {
                 val context = context()
                 settle(context)
+                if (held(context)) return false
                 loadLibrary()
                 if (!SZFriendsNative.boot(savedConfig(context), SZFriends.bridge(context))) return false
                 located = true

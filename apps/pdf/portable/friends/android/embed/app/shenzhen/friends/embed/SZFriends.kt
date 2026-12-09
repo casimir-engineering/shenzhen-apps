@@ -184,7 +184,8 @@ object SZFriends {
                     Log.e(TAG, "start", e)
                     false
                 }
-                if (!started) listener?.onUnavailable()
+                // Waiting for another app's update: the panel says so and Friends starts once it is there.
+                if (!started && FriendsHome.notice !is FriendsHome.Notice.Outdated) listener?.onUnavailable()
             }
         }
     }
@@ -207,11 +208,26 @@ object SZFriends {
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
     }
 
+    /**
+     * Friends was waiting for an app to be updated (FriendsHome.Notice.Outdated) and the person chose to start it
+     * here now.
+     */
+    fun startAnyway() {
+        val context = FriendsHome.appContext ?: return
+        HomeCore.startAnyway(context)
+        worker.execute { if (mode == Mode.LOCAL && !HomeCore.running()) begin(context) }
+    }
+
     /** Decides the role again and moves the connection if it changed. */
     internal fun reconsider() {
         worker.execute {
             val context = FriendsHome.appContext ?: return@execute
             if (listener == null || mode == Mode.NONE) return@execute
+            // Waiting for an app to be updated: an app change may be that update (or its removal).
+            if (FriendsHome.notice is FriendsHome.Notice.Outdated && mode == Mode.LOCAL && !HomeCore.running()) {
+                begin(context)
+                return@execute
+            }
             val role = FriendsHome.role(context)
             if (role == current) return@execute
             Log.i(TAG, "Friends here changes from $current to $role")

@@ -10,10 +10,14 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -22,14 +26,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.shenzhen.friends.embed.SZFriends
+import app.shenzhen.friends.home.FriendsHome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -109,7 +116,56 @@ fun FriendsPanel(
             if (result?.trim('"') != "pop") onClose()
         }
     }
-    PageView(page, theme, modifier)
+    Box(modifier) {
+        PageView(page, theme, Modifier.fillMaxSize())
+        HomeNotice(theme)
+    }
+}
+
+/**
+ * Over the panel while this phone's Friends account cannot be used here yet: it is being brought over from another
+ * app, or an app that may hold it needs an update first (with a way to start here without it).
+ */
+@Composable
+private fun HomeNotice(theme: FriendsTheme) {
+    var notice by remember { mutableStateOf(FriendsHome.notice) }
+    DisposableEffect(Unit) {
+        val stop = FriendsHome.watchNotice { next -> android.os.Handler(android.os.Looper.getMainLooper()).post { notice = next } }
+        onDispose { stop() }
+    }
+    val shown = notice ?: return
+    val size = with(LocalDensity.current) { (theme.type.fontSize ?: 14.dp).toSp() }
+    Column(
+        Modifier.fillMaxSize().background(theme.colors.surface).padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        when (shown) {
+            is FriendsHome.Notice.Moving -> {
+                CircularProgressIndicator(color = theme.colors.accent)
+                Text(
+                    "Bringing your Friends account over from ${shown.from}…",
+                    style = TextStyle(color = theme.colors.ink, fontSize = size, textAlign = TextAlign.Center),
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+            is FriendsHome.Notice.Outdated -> {
+                val apps = shown.apps.joinToString(" and ")
+                Text(
+                    "Update $apps first",
+                    style = TextStyle(color = theme.colors.ink, fontSize = size * 1.2f, textAlign = TextAlign.Center),
+                )
+                Text(
+                    "If you use Friends in $apps, your account there comes here once $apps is updated.",
+                    style = TextStyle(color = theme.colors.secondary, fontSize = size, textAlign = TextAlign.Center),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                TextButton(onClick = { SZFriends.startAnyway() }, modifier = Modifier.padding(top = 16.dp)) {
+                    Text("Start a new account here", color = theme.colors.accent, fontSize = size)
+                }
+            }
+        }
+    }
 }
 
 /** Friends' part of the app's Settings: notifications, received files, your devices, in the app's look. */

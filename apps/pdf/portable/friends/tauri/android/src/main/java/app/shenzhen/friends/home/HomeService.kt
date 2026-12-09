@@ -36,7 +36,7 @@ class HomeService : Service() {
         private val context: Context get() = service.applicationContext
 
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code !in app.shenzhen.friends.home.Calls.DESCRIBE..app.shenzhen.friends.home.Calls.OPEN) {
+            if (code !in app.shenzhen.friends.home.Calls.DESCRIBE..app.shenzhen.friends.home.Calls.LAST) {
                 return super.onTransact(code, data, reply, flags)
             }
             data.enforceInterface(app.shenzhen.friends.home.Calls.DESCRIPTOR)
@@ -63,6 +63,7 @@ class HomeService : Service() {
                 c.DESCRIBE -> {
                     val facts = Account.describe(context)
                     facts.putString(Account.ROLE, FriendsHome.role(context).toString())
+                    facts.putParcelableArrayList(Account.RETIRED, Account.describeRetired(context))
                     reply.writeNoException()
                     reply.writeBundle(facts)
                 }
@@ -118,6 +119,34 @@ class HomeService : Service() {
                 c.ACTIVITY -> {
                     data.readStrongBinder()?.let { Presence.callback(it) }
                     reply.writeNoException()
+                }
+                c.FILES -> {
+                    val slot = data.readString().orEmpty()
+                    if (slot.isEmpty()) halt()
+                    val secrets = Account.secrets(context, slot)
+                    val keys = Bundle()
+                    for ((name, secret) in secrets) keys.putByteArray(name, secret)
+                    val listing = Account.files(context, slot)
+                        .joinToString("") { (name, size) -> "$size\t$name\n" }.toByteArray()
+                    val pipe = ParcelFileDescriptor.createPipe()
+                    Thread({
+                        try {
+                            ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { it.write(listing) }
+                        } catch (e: IOException) {
+                            Log.w(TAG, "files: $e")
+                        }
+                    }, "szfriends-files").start()
+                    reply.writeNoException()
+                    reply.writeBundle(keys)
+                    reply.writeDescriptor(pipe[0])
+                    secrets.values.forEach { it.fill(0) }
+                }
+                c.FILE -> {
+                    val slot = data.readString().orEmpty()
+                    val file = Account.file(context, slot, data.readString().orEmpty())
+                        ?: throw IOException("no such file")
+                    reply.writeNoException()
+                    reply.writeDescriptor(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
                 }
                 c.OPEN -> {
                     val file = inFriends(data.readString().orEmpty())

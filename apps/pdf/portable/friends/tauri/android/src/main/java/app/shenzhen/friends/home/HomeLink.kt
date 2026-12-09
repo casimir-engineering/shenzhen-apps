@@ -29,6 +29,14 @@ internal object Calls {
     const val URI = IBinder.FIRST_CALL_TRANSACTION + 7
     const val ACTIVITY = IBinder.FIRST_CALL_TRANSACTION + 8
     const val OPEN = IBinder.FIRST_CALL_TRANSACTION + 9
+    /**
+     * The account's secrets and a list of its files (a pipe of `size<TAB>path` lines), for a move file by file;
+     * the source's core stops first when it is the account in use. Slot: "" or one put aside (Account.SLOT).
+     */
+    const val FILES = IBinder.FIRST_CALL_TRANSACTION + 10
+    /** One file of that list, opened read-only. */
+    const val FILE = IBinder.FIRST_CALL_TRANSACTION + 11
+    const val LAST = FILE
 
     /** The guest's callback: the home asks it to start HomeActivity (a one-way call). */
     const val CALLBACK_DESCRIPTOR = "app.shenzhen.friends.home.Guest"
@@ -46,6 +54,9 @@ internal fun Parcel.writeDescriptor(pfd: ParcelFileDescriptor?) {
 
 internal fun Parcel.readDescriptor(): ParcelFileDescriptor? =
     if (readInt() == 0) null else ParcelFileDescriptor.CREATOR.createFromParcel(this)
+
+/** The app answered that it does not know the call: a version from before it. */
+internal class Refused(code: Int) : IOException("call $code refused")
 
 /** A binding to `packageName`'s HomeService. */
 internal class HomeLink(context: Context, val packageName: String) {
@@ -114,9 +125,11 @@ internal class HomeLink(context: Context, val packageName: String) {
         try {
             data.writeInterfaceToken(Calls.DESCRIPTOR)
             write(data)
-            if (!target.transact(code, data, reply, 0)) throw IOException("call $code refused")
+            if (!target.transact(code, data, reply, 0)) throw Refused(code)
             reply.readException()
             return read(reply)
+        } catch (e: Refused) {
+            throw e
         } catch (e: android.os.RemoteException) {
             throw IOException("Friends home $packageName went away", e)
         } catch (e: RuntimeException) {

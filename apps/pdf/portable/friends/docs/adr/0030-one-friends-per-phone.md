@@ -145,6 +145,36 @@ Where the build differs from the above, and why:
   the application; dialogs and activities it starts go to the activity in front (`FriendsPlugin.uiActivity`), and the
   shim's launches wait for `HomeActivity` (`PluginManager.needActivity`).
 
+### 7. Which account is kept, how it moves (2026-12-09)
+
+Found on the owner's phone: Shenzhen 3D 0.2.12 (before this ADR, no `HomeService`) held his account, with his name,
+friends and linked Mac; SZ Files 0.1 had made a new, empty one when he first opened Friends there. SZ Files as home
+could not see 3D's account until 3D was updated, and then the move took 2 min 17 s, with SZ Files' Friends closed and
+its panel showing the empty account: the source deflated every received file into a zip stream.
+
+- **The account in use wins**, whatever the ages: a chosen name, friends, conversations or linked devices beat a
+  fresh unnamed account. Between two in use, the one with more friends and conversations; age only breaks ties, then
+  home order. `describe` answers `named`, `conversations`, `devices`, `identity` (the key) and `lastUsed` besides the
+  creation time and friends; an app from before answers only those two, and counts as in use when it has friends.
+- **Accounts put aside come back** when the account kept would be empty: `describe` lists the app's
+  `Friends.retired-*` folders whose key its Keystore still opens (`retired`), the home's own included. One in use is
+  restored (renames, in the home) or moved (from a guest's folder), the empty one put aside. Not after the person's
+  Reset Friends: the home remembers the account the last settle kept (`kept`), and a home account other than that one
+  was made on purpose, so what is aside stays aside. Of one identity aside in several places, the copy last written.
+- **File by file**: `FILES(slot)` answers the secrets and a list of the files (a pipe of `size<TAB>path` lines; the
+  staging folder `Outgoing/` is not part of the account), `FILE(slot, path)` one file opened read-only; the home copies
+  each with `FileChannel.transferFrom` and checks its size. An app that refuses `FILES` (from before) is asked for
+  the zip stream as before; that stream is now stored, not deflated.
+- **Copied before the swap**: the files are written beside the home's folder (`Friends.incoming-*`) while the home's
+  core keeps running; only the renames happen with its store closed (`reopen`). The panel shows "Bringing your
+  Friends account over from <app>…" over itself meanwhile (`FriendsHome.notice`).
+- **Interrupted moves**: the source keeps its folder until the home confirms (`exported`); partial copies an ended
+  process left beside the home's folder are removed before the next one; the settle is not recorded, so the next
+  start, app change or guest connection tries again.
+- **An app too old to hand its account over**: a home with no account does not start its core (which would make an
+  empty account) while a release app with Friends is installed that does not answer `ACTION_HOME`. The panel says
+  "Update <app> first" and offers "Start a new account here"; an app change (its update) starts Friends again.
+
 ## Alternatives considered
 
 - **Each app a device of the same person (auto-join, ADR 0012/0013).** Same friends through sync, no cross-app
