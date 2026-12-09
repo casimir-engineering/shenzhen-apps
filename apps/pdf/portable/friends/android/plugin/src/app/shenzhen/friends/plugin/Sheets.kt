@@ -298,10 +298,11 @@ fun FriendsPeopleSheet(
                 Button(
                     onClick = { onConfirm(chosen) },
                     enabled = !busy && chosen != current && (chosen.isNotEmpty() || current.isNotEmpty()),
-                    shape = RoundedCornerShape(theme.shapes.s),
+                    shape = RoundedCornerShape(theme.shapes.button ?: theme.shapes.s),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = c.accent, contentColor = c.accentInk,
-                        disabledContainerColor = c.raised, disabledContentColor = c.muted,
+                        // Material's disabled button: the text colour at 12 % behind, 38 % for the label, on any sheet colour.
+                        disabledContainerColor = c.ink.copy(alpha = 0.12f), disabledContentColor = c.ink.copy(alpha = 0.38f),
                     ),
                 ) { Text(confirmLabel) }
             }

@@ -27,6 +27,10 @@
 .szf-settings {
   font-family: var(--szf-font);
 }
+/* Bold words (names, titles): the app's strong weight when it sets --szf-weight-strong, else the browser's bold. */
+:where(.szf-panel, .szf-settings) strong {
+  font-weight: var(--szf-weight-strong, bolder);
+}
 .szf-panel button:not(:disabled):hover,
 .szf-settings button:not(:disabled):hover {
   background: var(--szf-raised);
@@ -68,9 +72,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 12px 0;
+  min-height: var(--szf-heading-height, auto);
+  padding: var(--szf-heading-padding, 10px 12px 0);
   color: var(--szf-ink);
-  font-size: calc(13px * var(--szf-font-scale));
+  font-size: var(--szf-heading-size, calc(13px * var(--szf-font-scale)));
+}
+.szf-list-title strong {
+  font-weight: var(--szf-heading-weight, bolder);
 }
 /* Friends is a beta: a small tag beside the dropdown's title, and beside Enable Shenzhen Friends in Settings. */
 .szf-beta {
@@ -80,12 +88,12 @@
   background: var(--szf-accent-wash);
   color: var(--szf-accent);
   font-size: calc(10px * var(--szf-font-scale));
-  font-weight: 600;
+  font-weight: var(--szf-weight-strong, 600);
   line-height: 14px;
   vertical-align: middle;
 }
 .szf-search {
-  padding: 12px 12px 6px;
+  padding: 12px var(--szf-gutter, 12px) 6px;
 }
 .szf-list-title + .szf-search {
   padding-top: 8px;
@@ -97,27 +105,54 @@
 .szf-footer input {
   width: 100%;
   height: var(--szf-field-height);
-  border-radius: var(--szf-radius-s);
-  border: 1px solid var(--szf-line-strong);
-  background: var(--szf-inset);
+  border-radius: var(--szf-field-radius, var(--szf-radius-s));
+  border: 1px solid var(--szf-field-line, var(--szf-line-strong));
+  background: var(--szf-field-bg, var(--szf-inset));
   color: var(--szf-ink);
-  padding: 0 10px;
+  padding: 0 var(--szf-field-padding, 10px);
+}
+/* The list's search: the app's search field (a pill, say) when it sets the --szf-search-* tokens. */
+.szf-search input {
+  height: var(--szf-search-height, var(--szf-field-height));
+  border-radius: var(--szf-search-radius, var(--szf-field-radius, var(--szf-radius-s)));
+  border-color: var(--szf-search-line, var(--szf-field-line, var(--szf-line-strong)));
+  background: var(--szf-search-bg, var(--szf-field-bg, var(--szf-inset)));
+  padding: 0 var(--szf-search-padding, var(--szf-field-padding, 10px));
 }
 .szf-tabs {
   display: flex;
-  gap: 4px;
-  padding: 2px 12px 8px;
+  gap: var(--szf-tabs-gap, 4px);
+  padding: 2px var(--szf-gutter, 12px) 8px;
 }
 .szf-tabs button {
   flex: 1;
-  height: var(--szf-control-height);
-  border-radius: var(--szf-radius-s);
-  color: var(--szf-secondary);
-  font-weight: 550;
+  height: var(--szf-tab-height, var(--szf-control-height));
+  border-radius: var(--szf-tab-radius, var(--szf-radius-s));
+  color: var(--szf-tab-ink, var(--szf-secondary));
+  font-size: var(--szf-label-size, 1em);
+  font-weight: var(--szf-weight-label, 550);
 }
 .szf-tabs button.active {
-  background: var(--szf-accent-wash);
-  color: var(--szf-accent);
+  background: var(--szf-tab-selected-bg, var(--szf-accent-wash));
+  color: var(--szf-tab-selected-ink, var(--szf-accent));
+}
+/* data-szf-tabs="segmented" on <html>: the tabs as one outlined segmented control (Material's segmented buttons),
+   in --szf-tab-line, its ends rounded by --szf-tab-radius. */
+:root[data-szf-tabs="segmented"] .szf-tabs {
+  gap: 0;
+}
+:root[data-szf-tabs="segmented"] .szf-tabs button {
+  border: 1px solid var(--szf-tab-line, var(--szf-line-strong));
+  border-radius: 0;
+}
+:root[data-szf-tabs="segmented"] .szf-tabs button + button {
+  margin-left: -1px;
+}
+:root[data-szf-tabs="segmented"] .szf-tabs button:first-child {
+  border-radius: var(--szf-tab-radius, var(--szf-radius-s)) 0 0 var(--szf-tab-radius, var(--szf-radius-s));
+}
+:root[data-szf-tabs="segmented"] .szf-tabs button:last-child {
+  border-radius: 0 var(--szf-tab-radius, var(--szf-radius-s)) var(--szf-tab-radius, var(--szf-radius-s)) 0;
 }
 .szf-outgoing {
   display: flex;
@@ -127,13 +162,13 @@
   padding: 10px 14px;
   background: var(--szf-accent-wash);
   color: var(--szf-accent);
-  font-weight: 600;
+  font-weight: var(--szf-weight-strong, 600);
   border-bottom: 1px solid var(--szf-line);
 }
 .szf-rows {
   list-style: none;
   margin: 0;
-  padding: 0 6px 8px;
+  padding: 0 var(--szf-rows-gutter, 6px) 8px;
 }
 .szf-row {
   display: flex;
@@ -181,9 +216,9 @@
   flex-direction: column;
   min-width: 150px;
   padding: 4px;
-  border: 1px solid var(--szf-line-strong);
-  border-radius: var(--szf-radius-m);
-  background: var(--szf-surface);
+  border: 1px solid var(--szf-menu-line, var(--szf-line-strong));
+  border-radius: var(--szf-menu-radius, var(--szf-radius-m));
+  background: var(--szf-menu-bg, var(--szf-surface));
   box-shadow: var(--szf-shadow-menu);
 }
 .szf-panel .szf-row-menu button {
@@ -235,7 +270,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-weight: 600;
+  font-size: var(--szf-row-title-size, 1em);
+  font-weight: var(--szf-row-title-weight, 600);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -252,7 +288,7 @@
 }
 .szf-row-subtitle.emphasis {
   color: var(--szf-ink);
-  font-weight: 550;
+  font-weight: var(--szf-weight-label, 550);
 }
 /* A friend's row: how they were found nearby (icons only), then their latest message, on one line. */
 .szf-row-line {
@@ -278,7 +314,7 @@
 }
 .szf-waiting {
   color: var(--szf-accent);
-  font-weight: 600;
+  font-weight: var(--szf-weight-strong, 600);
   font-size: calc(10.5px * var(--szf-font-scale));
 }
 .szf-row-actions {
@@ -299,7 +335,7 @@
 .szf-row-action.worded {
   width: auto;
   padding: 0 10px;
-  font-weight: 650;
+  font-weight: var(--szf-weight-strong, 650);
   color: var(--szf-ink);
 }
 .szf-row-action.worded.accept {
@@ -313,7 +349,7 @@
   background: var(--szf-error);
   color: var(--szf-surface);
   border-color: transparent;
-  font-weight: 650;
+  font-weight: var(--szf-weight-strong, 650);
 }
 .szf-confirmed {
   color: var(--szf-accent);
@@ -375,11 +411,11 @@
 }
 .szf-card,
 .szf-banner {
-  margin: 6px 12px 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--szf-line);
-  border-radius: var(--szf-radius-m);
-  background: var(--szf-raised);
+  margin: 6px var(--szf-gutter, 12px) 8px;
+  padding: var(--szf-card-padding, 10px 12px);
+  border: 1px solid var(--szf-card-line, var(--szf-line));
+  border-radius: var(--szf-card-radius, var(--szf-radius-m));
+  background: var(--szf-card-bg, var(--szf-raised));
 }
 .szf-card p,
 .szf-banner p {
@@ -433,9 +469,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--szf-line);
-  background: var(--szf-inset);
+  padding: 10px var(--szf-gutter, 12px);
+  border-top: 1px solid var(--szf-footer-line, var(--szf-line));
+  background: var(--szf-footer-bg, var(--szf-inset));
 }
 .szf-footer-text {
   flex: 1;
@@ -452,7 +488,7 @@
 .szf-footer-name {
   justify-content: flex-start;
   padding: 0;
-  font-weight: 650;
+  font-weight: var(--szf-weight-strong, 650);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -477,12 +513,12 @@
   gap: 4px;
 }
 .szf-button {
-  min-height: var(--szf-control-height);
-  padding: 4px 11px;
-  border-radius: var(--szf-radius-s);
-  font-size: calc(12px * var(--szf-font-scale));
-  font-weight: 550;
-  border: 1px solid var(--szf-line-strong);
+  min-height: var(--szf-button-height, var(--szf-control-height));
+  padding: var(--szf-button-padding, 4px 11px);
+  border-radius: var(--szf-button-radius, var(--szf-radius-s));
+  font-size: var(--szf-label-size, calc(12px * var(--szf-font-scale)));
+  font-weight: var(--szf-weight-label, 550);
+  border: 1px solid var(--szf-button-line, var(--szf-line-strong));
   white-space: normal;
 }
 .szf-panel .szf-button.primary,
@@ -534,7 +570,7 @@
 }
 .szf-methods {
   list-style: none;
-  margin: 0 12px 6px;
+  margin: 0 var(--szf-gutter, 12px) 6px;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -560,7 +596,7 @@
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  margin: 2px 12px 8px;
+  margin: 2px var(--szf-gutter, 12px) 8px;
   color: var(--szf-secondary);
   font-size: calc(11.5px * var(--szf-font-scale));
 }
