@@ -166,11 +166,11 @@ Its limits, per network address (the public address your users' phones come from
 - 3 new Friends IDs a day. A phone makes one ID the first time Friends starts there (in the home app or, without
   one, in your app). If you test on many fresh emulators or phones behind one office connection, you will reach it:
   reuse test devices rather than wiping them.
-- connections are rate-limited; normal use is far below the limits.
+- connections per address are limited too; normal use stays far below that.
 
 ## Size
 
-About 5 MB per ABI after compression (the native core), plus about 0.4 MB for the panel. If you ship for phones
+About 5 MB per ABI after compression (the native core), plus about 0.3 MB for the panel. If you ship for phones
 only, keep just `arm64-v8a`:
 
 ```kotlin
