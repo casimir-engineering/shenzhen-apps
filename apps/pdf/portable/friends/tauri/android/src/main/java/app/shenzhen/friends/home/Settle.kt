@@ -109,10 +109,13 @@ object Settle {
                     if (kept.link != null) {
                         FriendsHome.notice = FriendsHome.Notice.Moving(FriendsHome.label(context, kept.packageName))
                     }
+                    if (kept.link != null && running) FriendsHome.expectReconnect()
+                    var moved = false
                     try {
                         take(context, kept, if (running) core else null)
+                        moved = true
                     } finally {
-                        if (kept.link != null) FriendsHome.notice = null
+                        if (kept.link != null) FriendsHome.moveEnded(moved)
                     }
                     Account.remember(context, kept.facts)
                 }

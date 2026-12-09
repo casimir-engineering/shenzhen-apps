@@ -10,6 +10,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
 import app.shenzhen.friends.embed.SZFriends
+import app.shenzhen.friends.home.FriendsHome
 import app.shenzhen.friends.notify.Notifications
 import app.tauri.plugin.Channel
 import kotlinx.coroutines.CompletableDeferred
@@ -261,11 +262,15 @@ object FriendsHost : SZFriends.Listener {
                     linkState = "ready"
                 }
                 _ready.value = true
+                FriendsHome.welcomed()
                 announce()
                 hostSubscribe()
             }
             "reply" -> reply(json)
-            "snapshot" -> snapshot(json)
+            "snapshot" -> {
+                snapshot(json)
+                FriendsHome.reconnected()
+            }
             "goodbye" -> {
                 synchronized(lock) { connectionLost(); linkState = "connecting" }
                 announce()
