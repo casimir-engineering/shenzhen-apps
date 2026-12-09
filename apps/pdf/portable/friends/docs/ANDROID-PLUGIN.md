@@ -54,20 +54,35 @@ that take your app's colours, type and shapes.
 
 ## Theming
 
-`FriendsTheme.fromMaterial(colorScheme, typography, shapes, accent, onAccent, density, dark)` maps your Material
-theme; every argument defaults to the current `MaterialTheme`, and Friends' accent is your `primary` unless you pass
-another. Change single values with `copy`:
+Pass your `MaterialTheme` and Friends looks like one of your own screens: `FriendsTheme.fromMaterial()` reads the
+current `MaterialTheme` (or the `colorScheme`, `typography`, `shapes`, `accent`, `onAccent`, `density` and `dark` you
+pass) and takes from it
+
+- the colours: your surfaces and containers, text and outline colours; your `primary` as Friends' accent (buttons,
+  links, unread, selection) with `primaryContainer` behind accent text and your own messages; `secondaryContainer`
+  for the selected tab;
+- the type: `bodyMedium` for the body (following the system's font size), `titleLarge` for the list's title,
+  `bodyLarge` for names in the list and what is typed, `labelLarge` for buttons and tabs, `titleMedium`'s weight for
+  bold words;
+- the shapes: your five corner sizes, and Material's per control (outlined fields `extraSmall`, cards `medium`,
+  dialogs `extraLarge`, menus `extraSmall`, buttons, tabs and the search field round);
+- Material's controls: outlined text fields, a filled round search field, Friends/Nearby as segmented buttons,
+  40 dp round buttons (filled for the main action, outlined for the others), flat tonal cards, switches in
+  Settings, no shadows, touch sizes.
+
+Change single values with `copy`, for what your app does differently:
 
 ```kotlin
 val base = FriendsTheme.fromMaterial()
 val theme = base.copy(
-    colors = base.colors.copy(surface = MyColors.background, sheet = MyColors.dialog),
-    shapes = base.shapes.copy(avatar = FriendsAvatarShape.Rounded),
-    layout = base.layout.copy(density = FriendsDensity.Compact),
+    colors = base.colors.copy(sheet = MyColors.dialog, dialog = MyColors.dialog, menu = MyColors.dialog),
+    shapes = base.shapes.copy(menu = 12.dp, avatar = FriendsAvatarShape.Rounded),
+    layout = base.layout.copy(headingHeight = 56.dp),
 )
 ```
 
-`FriendsTheme.shenzhen(dark)` is Shenzhen 3D's own look. The panel is drawn in the theme's colours from its first
+`FriendsTheme.shenzhen(dark)` is Shenzhen 3D's own look; it leaves every control token below unset, so the panel
+keeps 3D's controls. The panel is drawn in the theme's colours from its first
 frame, and a new theme (light to dark, say) applies at once without reloading. Anything not covered below goes in
 `extraCss`, CSS added after the theme.
 
@@ -96,7 +111,25 @@ frame, and a new theme (light to dark, say) applies at once without reloading. A
 | `layout.headerHeight` | `--szf-header-height` | The top bar |
 | `layout.controlHeight`, `fieldHeight` | `--szf-control-height`, `--szf-field-height` | Buttons, text fields |
 | `layout.elevation` | `--szf-shadow-panel`, `-menu`, `-popover`, `-float` | Shadows on (true) or flat (false) |
+| `colors.field`, `fieldLine`; `shapes.field`; `layout.fieldPadding`; `type.fieldSize` | `--szf-field-bg`, `--szf-field-line`, `--szf-field-radius`, `--szf-field-padding`, `--szf-field-font-size` | Text fields (default: inset, lineStrong, `s`) |
+| `colors.search`, `searchLine`; `shapes.search`; `layout.searchHeight`, `searchPadding` | `--szf-search-bg`, `-line`, `-radius`, `-height`, `-padding` | The list's search field (default: the text fields') |
+| `layout.conversationSearchHeight` | `--szf-search-button-height` | A conversation's search field |
+| `shapes.composer`, `layout.composerHeight` | `--szf-composer-radius`, `--szf-composer-height` | The message field |
+| `layout.tabs` | `data-szf-tabs` | Friends/Nearby as two tabs (Plain) or one segmented control (Segmented) |
+| `colors.tab`, `tabSelected`, `tabSelectedInk`, `tabLine`; `shapes.tab`; `layout.tabHeight` | `--szf-tab-ink`, `--szf-tab-selected-bg`, `--szf-tab-selected-ink`, `--szf-tab-line`, `--szf-tab-radius`, `--szf-tab-height` | The tabs (default: secondary, accentWash, accent) |
+| `colors.buttonLine`; `shapes.button`; `layout.buttonHeight`, `buttonPadding` | `--szf-button-line`, `-radius`, `-height`, `-padding` | Buttons, and the native sheets' button corners |
+| `colors.card`, `cardLine`; `shapes.card`; `layout.cardPadding` | `--szf-card-bg`, `-line`, `-radius`, `-padding` | Cards and banners in the list (default: raised, line, `m`) |
+| `colors.dialog`, `dialogLine`; `shapes.dialog`; `layout.dialogPadding` | `--szf-dialog-bg`, `-line`, `-radius`, `-padding` | Confirmations (default: raised, lineStrong, `l`) |
+| `colors.menu`, `menuLine`; `shapes.menu` | `--szf-menu-bg`, `-line`, `-radius` | A row's menu (default: surface, lineStrong, `m`) |
+| `colors.footer`, `footerLine` | `--szf-footer-bg`, `--szf-footer-line` | The list's footer: your picture, ID, Add by ID (default: inset, line) |
+| `type.headingSize`, `headingWeight`; `layout.headingHeight`, `headingPadding` | `--szf-heading-size`, `-weight`, `-height`, `-padding` | The list's title ("Friends") |
+| `type.rowTitleSize`, `rowTitleWeight` | `--szf-row-title-size`, `--szf-row-title-weight` | Names in the list |
+| `type.labelSize`, `labelWeight` | `--szf-label-size`, `--szf-weight-label` | Buttons and tabs |
+| `type.strongWeight` | `--szf-weight-strong` | Names, titles and other bold words |
+| `layout.gutter`, `rowsGutter` | `--szf-gutter`, `--szf-rows-gutter` | The list's side margins; around its rows |
+| `layout.toggles`, `colors.switchTrack`, `switchLine` | `data-szf-toggle`, `--szf-switch-track`, `--szf-switch-line` | Settings' on/off rows: checkboxes, or switches (on: accent and accentInk) |
 | | `--szf-touch-target` | Smallest tappable size (set by density) |
 | `dark` | `data-theme` | Light or dark defaults for anything left unset |
 
-The same variables theme the panel on the desktop: set them on `:root` in your page's CSS.
+Each control token left unset falls back to the general token in brackets, so set only what differs. The same
+variables theme the panel on the desktop: set them on `:root` in your page's CSS (the attributes on `<html>`).

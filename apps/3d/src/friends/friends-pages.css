@@ -70,7 +70,7 @@
   user-select: text;
 }
 .szf-folder {
-  font-weight: 600;
+  font-weight: var(--szf-weight-strong, 600);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -182,10 +182,10 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px;
-  border-radius: var(--szf-radius-l);
-  background: var(--szf-raised);
-  border: 1px solid var(--szf-line-strong);
+  padding: var(--szf-dialog-padding, 16px);
+  border-radius: var(--szf-dialog-radius, var(--szf-radius-l));
+  background: var(--szf-dialog-bg, var(--szf-raised));
+  border: 1px solid var(--szf-dialog-line, var(--szf-line-strong));
   max-width: 340px;
 }
 .szf-confirm-box p {
@@ -235,11 +235,13 @@
   .szf-panel input,
   .szf-panel textarea,
   .szf-editor {
-    font-size: calc(16px * var(--szf-font-scale));
+    font-size: var(--szf-field-font-size, calc(16px * var(--szf-font-scale)));
   }
-  .szf-panel .szf-tabs button,
+  .szf-panel .szf-tabs button {
+    min-height: var(--szf-tab-height, var(--szf-touch-target));
+  }
   .szf-panel .szf-button {
-    min-height: var(--szf-touch-target);
+    min-height: var(--szf-button-height, var(--szf-touch-target));
   }
 }
 /* A keyboard up on a wider screen (a phone turned sideways, a tablet): the dropdown takes the whole height that is
