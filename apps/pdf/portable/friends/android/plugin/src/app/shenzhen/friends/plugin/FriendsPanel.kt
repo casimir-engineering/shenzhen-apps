@@ -285,7 +285,9 @@ fun FriendsSettings(modifier: Modifier = Modifier, theme: FriendsTheme = Friends
                 )
             }
             OtherApps(theme)
-            PageView(page, theme, Modifier.fillMaxSize())
+            // The rest of the height: fillMaxSize would make the page as tall as the whole column, its end below
+            // the screen.
+            PageView(page, theme, Modifier.weight(1f).fillMaxWidth())
         }
         // An app from another developer that may not use the phone's account: the same notice as the panel's.
         if (FriendsHome.thirdParty(context)) HomeNotice(theme)

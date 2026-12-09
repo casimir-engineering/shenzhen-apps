@@ -46,8 +46,8 @@ class AccessActivity : Activity() {
             .setMessage(
                 "$name will see your friends and your conversations, and can send messages and files to your " +
                     "friends as you.\n\n" +
-                    "Your account stays in $home. You can remove $name's access at any time in $home's " +
-                    "Settings, under Friends.\n\n" +
+                    "Your account stays in $home. You can take this back at any time in $home, under Settings, " +
+                    "Friends.\n\n" +
                     "App: $app\nDeveloper certificate: $short",
             )
             .setPositiveButton("Allow") { _, _ -> decide(app, Access.Decision.ALLOWED) }

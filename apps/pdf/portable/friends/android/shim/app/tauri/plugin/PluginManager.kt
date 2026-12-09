@@ -78,14 +78,25 @@ object PluginManager {
         if (current == activity) current = launchers.keys.lastOrNull()
     }
 
-    /** Launches from the current activity, or once one is attached when `needActivity` brings one. */
+    /**
+     * Launches from the current activity, or once one is attached when `needActivity` brings one. A home whose own
+     * activity is in the background while a guest is in front launches over the guest (needActivity), not from its
+     * own activity, which would bring the home app to the front over the app the person is using.
+     */
     private fun launch(body: (ResultLaunchers) -> Unit) {
-        launchers[current]?.let { ready ->
+        val ready = launchers[current]
+        val visible = current?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) == true
+        if (ready != null && visible) {
             outstanding++
             return body(ready)
         }
-        if (needActivity?.invoke() != true) throw IllegalStateException("no activity to launch from")
-        waiting.add(body)
+        if (needActivity?.invoke() == true) {
+            waiting.add(body)
+            return
+        }
+        if (ready == null) throw IllegalStateException("no activity to launch from")
+        outstanding++
+        body(ready)
     }
 
     fun startActivityForResult(intent: Intent, callback: ActivityResultCallback) {
