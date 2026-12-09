@@ -421,10 +421,9 @@ export function FriendsSettings({
               Enable Shenzhen Friends <span className="szf-beta">Beta</span>
             </strong>
             <small>
-              Shenzhen 3D connects to the Friends server whenever it is open and
-              Friends is on. The server sees your network address, your Friends
-              ID and when Shenzhen 3D is open. It never sees your name, messages
-              or files. Friends is in beta, so things may still change.
+              With Friends on, the Friends server sees your network address,
+              your Friends ID and when you are online. It never sees your name,
+              messages or files. Friends is in beta, so things may still change.
             </small>
           </span>
         </label>
