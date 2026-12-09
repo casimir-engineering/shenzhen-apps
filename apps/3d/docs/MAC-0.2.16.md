@@ -2,6 +2,7 @@
 
 - Friends (Beta): on Android, the Friends account you use is the one SZ Files, ShenzhenPDF and Shenzhen 3D share, even when another app on the phone had made an empty one.
 - Android: handing your Friends account over to SZ Files or ShenzhenPDF takes seconds instead of minutes.
+- Android: with SZ Files installed, Open file chooses the file in SZ Files.
 
 ## New in this version
 
@@ -11,6 +12,10 @@ This version changes only the Android app.
 
 - **Your account, not an empty one.** When the apps on your phone settle on one Friends account, the one with your name, friends, chats or linked devices is kept, whichever was made first. An empty account another app made goes aside.
 - **Faster hand-over.** When SZ Files or ShenzhenPDF takes over the Friends account Shenzhen 3D held, your received files are copied as they are, so it takes seconds. SZ Files shows that your account is on its way meanwhile.
+
+### Opening files
+
+- **SZ Files as the file chooser.** On Android, with SZ Files installed, Open file chooses your file in SZ Files, several at once if you like. Without it, Android's own picker opens as before.
 
 ## Updating
 
