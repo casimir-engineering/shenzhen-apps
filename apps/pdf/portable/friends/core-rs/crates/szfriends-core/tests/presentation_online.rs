@@ -238,7 +238,7 @@ fn progress_by_route() {
     assert!(plain["progress"].get("routes").is_none(), "{plain}");
     assert!(plain["status_label"].as_str().unwrap().starts_with("Sending · 65%"), "{plain}");
     let mut finishing =
-        transfer("t_q", false, "2026-10-12 09:00", "Mothership ICD.pdf", 22_000_000, TransferState::Receiving);
+        transfer("t_q", false, "2026-10-12 09:00", "Enclosure ICD.pdf", 22_000_000, TransferState::Receiving);
     finishing.bytes_done = 22_000_000;
     finishing.finishing = true;
     finishing.route_bytes = vec![(RouteMethod::Lan, 22_000_000)];

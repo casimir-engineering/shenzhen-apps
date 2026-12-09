@@ -68,7 +68,7 @@ pub(super) const CORE: &[(&str, &str)] = &[
     // Every app that runs Friends, for {apps}, which any catalog string may use. A message goes out while Friends
     // runs on a computer of each person, which it does while any of these apps is open there, so the note names
     // them all rather than the reading app's own name: a Shenzhen 3D reader's friend may have only ShenzhenPDF
-    // open, and the other way round (README.md § Hosting Friends in Shenzhen Files). An app that starts hosting
+    // open, and the other way round (docs/ARCHITECTURE.md § Hosting Friends in Shenzhen Files). An app that starts hosting
     // Friends is added here, and every string that names the apps follows.
     ("apps.with_friends", "ShenzhenPDF, Shenzhen Files or Shenzhen 3D"),
     // Time and dates

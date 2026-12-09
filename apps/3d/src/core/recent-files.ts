@@ -1,3 +1,5 @@
+// Licensed under the Apache License 2.0 as part of Shenzhen Friends, whose panel imports it
+// (apps/pdf/portable/friends/LICENSE and NOTICE); the rest of Shenzhen 3D is GPL-3.0-or-later.
 export interface RecentEntry {
   id: string;
   name: string;

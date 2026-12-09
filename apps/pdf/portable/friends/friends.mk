@@ -7,7 +7,7 @@
 # so the module stays one directory that Shenzhen Files can build from as well.
 #
 # Each area owns one makefile (friends/<area>/<area>.mk or friends/service/<area>/<area>.mk; the exact paths are
-# listed in friends/README.md) that appends its suite with
+# listed in friends/docs/ARCHITECTURE.md) that appends its suite with
 # `FRIENDS_TEST_TARGETS += friends-<area>-check`, defines that target, and writes build outputs under
 # $(FRIENDS_BUILD). Area makefiles create their own output directories with `@mkdir -p "$(@D)"` instead
 # of sharing a directory rule, so two areas never define the same recipe.

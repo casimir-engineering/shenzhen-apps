@@ -1,4 +1,4 @@
-// The app's half of the Friends helper's peer check (ADR 0002 § Peer checks, portable/friends/README.md § protocol).
+// The app's half of the Friends helper's peer check (ADR 0002 § Peer checks, portable/friends/docs/ARCHITECTURE.md § protocol).
 //
 // In a team-signed ShenzhenPDF the client library must ignore SZFRIENDS_STATE_DIR and talk only to a helper signed by
 // the same team. Otherwise any process running as the person could point the next launch at a socket of its own

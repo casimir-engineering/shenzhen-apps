@@ -1,4 +1,4 @@
-// Builds Friends' Android library as one AAR, app.shenzhen:friends-android (../tools/package.sh runs it), straight
+// Builds Friends' Android library as one AAR, engineering.casimir:shenzhen-friends (../tools/package.sh runs it), straight
 // from the monorepo's sources: no copy, so what is published is exactly this checkout.
 pluginManagement {
     repositories {
@@ -17,4 +17,4 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "friends-android"
+rootProject.name = "shenzhen-friends"

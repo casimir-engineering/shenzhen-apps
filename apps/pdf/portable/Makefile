@@ -1174,7 +1174,7 @@ include mac/friends/tests/ui-e2e/friends-ui-e2e.mk
 friends-tests: friends-suite mac-friends-host-adapter-tests friends-ui-e2e
 	$(if $(FRIENDS_UI_E2E_VARIANTS)$(FRIENDS_UI_E2E_FLOWS),@:,$(call spdf_test_stamp,friends-tests))
 
-# Shenzhen Friends in ShenzhenPDF.app (friends/README.md § Integration the lead owns). Read after friends.mk, so the
+# Shenzhen Friends in ShenzhenPDF.app (friends/docs/ARCHITECTURE.md § Integration the lead owns). Read after friends.mk, so the
 # Friends variables are set here and prerequisite lists get a second expansion.
 #
 # The app links the views, the client library, cJSON and the avatars set, never the picture pipeline or libsodium:

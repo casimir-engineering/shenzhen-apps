@@ -63,7 +63,7 @@ $(FRIENDS_FAKE_HELPER_EXE): friends/client/fake/szfriends_fake_main.c $(FRIENDS_
 .PHONY: friends-client friends-client-check
 friends-client: $(FRIENDS_CLIENT_LIB_OBJS) $(FRIENDS_FAKE_HELPER_LIB) $(FRIENDS_FAKE_HELPER_EXE)
 
-# The test binary is compiled inside the phony target (README § Building and testing): make skips a rebuild when
+# The test binary is compiled inside the phony target (docs/ARCHITECTURE.md § Building and testing): make skips a rebuild when
 # source and binary share an mtime second. It gets the fixtures and the fake helper executable to spawn.
 FRIENDS_CLIENT_TEST := $(FRIENDS_BUILD)/client/SZFriendsClientTests
 FRIENDS_CLIENT_TEST_SRCS = $(sort $(wildcard friends/client/tests/*.c))

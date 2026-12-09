@@ -95,7 +95,7 @@ static cJSON *take_data(cJSON *frame, const char *view) {
 }
 
 static szfriends_status load_snapshots(szfriends_fake_helper *fake) {
-    /* The mockup state each view starts in (README § Fixtures). */
+    /* The mockup state each view starts in (docs/ARCHITECTURE.md § Fixtures). */
     static const char *const defaults[][2] = {
         {"badge", "badge.json"},       {"list", "list.json"},         {"nearby", "nearby-visible-bluetooth-off.json"},
         {"profile", "profile-unreserved.json"}, {"settings", "settings.json"},

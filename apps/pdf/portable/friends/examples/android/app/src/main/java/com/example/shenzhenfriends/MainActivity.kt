@@ -1,4 +1,4 @@
-package com.example.friendssample
+package com.example.shenzhenfriends
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -31,7 +31,7 @@ import app.shenzhen.friends.plugin.FriendsPanel
 import app.shenzhen.friends.plugin.FriendsSettings
 import app.shenzhen.friends.plugin.FriendsTheme
 
-/** The sample's own look: a warm orange Material 3 scheme, so the panel can be seen taking it. */
+/** The example's own look: a warm orange Material 3 scheme, so the panel can be seen taking it. */
 private val Light = lightColorScheme(
     primary = Color(0xFFB4441C), onPrimary = Color.White,
     primaryContainer = Color(0xFFFFDBCF), onPrimaryContainer = Color(0xFF3A0B00),
@@ -40,7 +40,7 @@ private val Light = lightColorScheme(
 private val Dark = darkColorScheme(primary = Color(0xFFFFB59C), onPrimary = Color(0xFF5E1700))
 
 @Composable
-private fun SampleTheme(content: @Composable () -> Unit) =
+private fun ExampleTheme(content: @Composable () -> Unit) =
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
 
 class MainActivity : ComponentActivity() {
@@ -49,12 +49,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            SampleTheme {
+            ExampleTheme {
                 // After the first frame: Friends starts (or asks the phone's Friends app for access).
                 LaunchedEffect(Unit) { FriendsHost.start() }
                 var tab by remember { mutableIntStateOf(0) }
                 Scaffold(
-                    topBar = { TopAppBar(title = { Text("Friends Sample") }) },
+                    topBar = { TopAppBar(title = { Text("Shenzhen Friends example") }) },
                     bottomBar = {
                         NavigationBar {
                             NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = {}, label = { Text("Friends") })

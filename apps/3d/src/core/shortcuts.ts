@@ -1,3 +1,5 @@
+// Licensed under the Apache License 2.0 as part of Shenzhen Friends, whose panel imports it
+// (apps/pdf/portable/friends/LICENSE and NOTICE); the rest of Shenzhen 3D is GPL-3.0-or-later.
 // Keyboard shortcuts as this platform writes them, and whether to show them at all. Every shortcut the page names (the
 // header's Open file, the assembly's Find a part…, the command palette, Help & shortcuts, Friends' tooltip) comes from
 // here, so a Mac and an iPad say ⌘O and Windows, Linux and Android say Ctrl+O. Nothing else writes ⌘.

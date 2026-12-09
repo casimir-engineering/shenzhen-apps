@@ -6,7 +6,7 @@
 #
 # WHY a directory and makefile of its own: the app and the workspace probe compile every portable/mac/*.mm, and these
 # sources need the Friends views and client library, which the app links only once the lead wires them in
-# (portable/friends/README.md § host adapter). Tests link the adapter's pure units with fakes of the views' value
+# (portable/friends/docs/ARCHITECTURE.md § host adapter). Tests link the adapter's pure units with fakes of the views' value
 # classes; the reader-facing categories, which need the whole coordinator, are compiled -fsyntax-only against the
 # real reader and Friends headers so a hook that no longer matches them fails here rather than in the app build.
 
@@ -24,7 +24,7 @@ HOST_ADAPTER_SCOPE_SRCS := $(addprefix $(HOST_ADAPTER_DIR)/,SPDFMacFriendsChatSc
 	SPDFMacFriendsGrantBar.mm) mac/SPDFMacAITransport.mm
 
 # Every test compiles inside its phony target after rm -f, so a stale binary sharing the source's mtime second is
-# never mistaken for a fresh pass (portable/friends/README.md § Building and testing).
+# never mistaken for a fresh pass (portable/friends/docs/ARCHITECTURE.md § Building and testing).
 define HOST_ADAPTER_RUN
 	@mkdir -p "$(HOST_ADAPTER_BUILD)"
 	rm -f "$(HOST_ADAPTER_BUILD)/$(1)"

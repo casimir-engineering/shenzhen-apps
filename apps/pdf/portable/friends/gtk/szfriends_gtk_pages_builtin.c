@@ -4,7 +4,7 @@
  * Escape, lifetimes) is szfriends_gtk_page.c's and the dropdown's.
  *
  * Every kind first gets an empty frame, so a kind added to SZFriendsGtkPageKind before its page exists says nothing
- * rather than words the helper's catalog does not have (README § Four layers). */
+ * rather than words the helper's catalog does not have (docs/ARCHITECTURE.md § Four layers). */
 
 #include "gtk/szfriends_gtk_conversation.h"
 #include "gtk/szfriends_gtk_details_page.h"

@@ -17,11 +17,16 @@ The account holds the person's private key, friends and messages. No app may rea
 
 ### 1. A published package
 
-Friends for Android is published as one AAR, `app.shenzhen:friends-android:<version>` (android/package,
+Friends for Android is published as one AAR, `engineering.casimir:shenzhen-friends:<version>` (android/package,
 android/tools/package.sh): the Kotlin half, the facade, the Compose entry points, `libszfriends_android.so` for
 arm64-v8a and x86_64, the panel's page and every licence notice (assets/friends-licenses). The version is the
-helper build number (MAC_VERSION and MAC_BUILD: 26.12.8 build 13 is `26120813`), so a package names exactly one
+helper build number (MAC_VERSION and MAC_BUILD: 26.12.8 build 14 is `26120814`), so a package names exactly one
 Friends build, as an app's friends.lock does. Our apps keep vendoring.
+
+It is released from the public repository casimir-engineering/shenzhen-friends, a mirror of this folder with its
+history (tools/friends-mirror.sh): its gh-pages branch is the Maven repository
+(`https://casimir-engineering.github.io/shenzhen-friends`, no login), and other developers never build Friends
+themselves. Friends is licensed under the Apache License 2.0 alone, the protocol included.
 
 The package's manifest is the Kotlin half's without the parts between its `home-only` markers: the signature
 permission, HomeService, HomeActivity, GuestService and AccessActivity. An app from another developer is never a
@@ -47,10 +52,10 @@ When the home has no answer for the app, the app starts the home's `AccessActivi
 (`app.shenzhen.friends.action.ALLOW`). The home identifies the app by the platform's calling package (never by
 anything in the intent) and asks, in its own window over the app:
 
-> **Let Friends Sample use your Friends account?**
-> Friends Sample will see your friends and your conversations, and can send messages and files to your friends as
+> **Let Shenzhen Friends example use your Friends account?**
+> Shenzhen Friends example will see your friends and your conversations, and can send messages and files to your friends as
 > you. Your account stays in SZ Files. You can take this back at any time in SZ Files, under Settings, Friends.
-> App: com.example.friendssample · Developer certificate: CE74 0868 250F …
+> App: com.example.shenzhenfriends · Developer certificate: CE74 0868 250F …
 
 Allow / Don't allow. The answer is kept per package **and** signing certificate (`Access`): the same package
 signed otherwise (another developer, a repackaged copy) is asked again. Our own-certificate apps never see this
@@ -99,7 +104,7 @@ notice above. An app allowed again from Settings joins at its next start or Ask 
 ### 7. The app's name
 
 The app's `FriendsConfig.appName` reaches the home's core in its hello and words that connection's views
-("Friends Sample keeps looking while it's open"). Friends never see an app's name: they see the person's name or ID,
+("Shenzhen Friends example keeps looking while it's open"). Friends never see an app's name: they see the person's name or ID,
 and the phone's name among the person's devices. The server sees the home's check-ins (identity, Friends ID, the
 Friends version), never which apps use the account, so it needs no list of apps and nothing changes there. A
 standalone app (no home on the phone) checks in with an account of its own like any app, and counts against the
@@ -119,8 +124,8 @@ server's limit of three new IDs per network address per day.
 
 ## Verification (2026-12-09)
 
-On the emulator with SZ Files from this branch as home (its existing account, maroon-cubicle) and the sample app
-(android/sample) built from the package alone, signed with its own key (CE740868…F83A):
+On the emulator with SZ Files from this branch as home (its existing account, maroon-cubicle) and the example app
+(then named Friends Sample, in android/sample; now examples/android) built from the package alone, signed with its own key (CE740868…F83A):
 
 - the sample asked; the prompt appeared in SZ Files' window over the sample;
 - Don't allow: the sample showed "Friends is off in Friends Sample" with Ask again, and still did after a restart;

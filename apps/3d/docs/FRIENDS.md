@@ -3,7 +3,7 @@
 Shenzhen Friends is private messaging and file sharing between people who add each other. ShenzhenPDF and Shenzhen
 Files already host it; the Mac desktop app (Electron) now hosts it too, with the same helper, identity, friends and
 history per Mac user. Its source, contract and decisions live in shenzhen-pdf (branch `friends/m1`):
-`portable/friends/PROTOCOL.md` (the view contract, version 1.0), `portable/friends/README.md`, the ADRs in
+`portable/friends/PROTOCOL.md` (the view contract, version 1.0), `portable/friends/docs/ARCHITECTURE.md`, the ADRs in
 `portable/friends/docs/adr/` and the plans in `portable/docs/plans/` (`shenzhen-friends.md`, `friends-links.md`,
 `friends-multi-device.md`). This page covers what Shenzhen 3D adds: setup, the pin, how it is wired, how it is tested,
 and its limits.
@@ -585,5 +585,5 @@ channels' libraries; that build has not yet been run on an emulator.
   without prompting. The Team ID check runs only in team-signed builds.
 - **Architecture.** The app is packaged for Apple Silicon only, so are its helper and addon.
 - **Licence.** Friends (apps/pdf/portable/friends: the helper, its client library and the panel's sources) is
-  MIT OR Apache-2.0 (its LICENSE); Shenzhen 3D links the client library into `friends-link.node` and ships the helper,
+  Apache-2.0 (its LICENSE and NOTICE); Shenzhen 3D links the client library into `friends-link.node` and ships the helper,
   and stays GPL-3.0-or-later as a whole.

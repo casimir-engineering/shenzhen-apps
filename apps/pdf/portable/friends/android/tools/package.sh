@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds Shenzhen Friends' Android library as one AAR for apps from other developers (ADR 0031) and writes it, with its
-# POM and sources, into a Maven repository folder as app.shenzhen:friends-android:<version>. Publishes nothing: the
+# POM and sources, into a Maven repository folder as engineering.casimir:shenzhen-friends:<version>. Publishes nothing: the
 # repository is a folder on this Mac (publish.sh pushes one when the owner says so).
 #
 #   apps/pdf/portable/friends/android/tools/package.sh [--no-so-build] [--dirty] [--repo <folder>]
@@ -13,7 +13,7 @@
 # Inside the AAR: the Kotlin half (tauri/android), the facade (android/embed), the Tauri API stand-in (android/shim),
 # the Compose entry points (android/plugin), the manifest without its home-only parts, libszfriends_android.so for
 # arm64-v8a (phones) and x86_64 (emulators on Intel Macs and PCs), the panel's page (assets/friends-panel) and the
-# licences (assets/friends-licenses: LICENSE-MIT, LICENSE-APACHE and THIRD-PARTY-NOTICES.txt).
+# licences (assets/friends-licenses: LICENSE, NOTICE and THIRD-PARTY-NOTICES.txt).
 #
 # Needs what vendor.sh needs (rustup with aarch64- and x86_64-linux-android, cargo-ndk, an NDK, node with apps/3d's
 # dependencies) and a JDK 17. Stops Gradle's and Kotlin's daemons when done.
@@ -79,7 +79,7 @@ done
 
 # Licences: Friends' own, then every third-party notice of what the AAR carries.
 licenses=$stage/assets/friends-licenses
-cp "$friends/LICENSE" "$friends/LICENSE-MIT" "$friends/LICENSE-APACHE" "$licenses/"
+cp "$friends/LICENSE" "$friends/NOTICE" "$licenses/"
 crates=$(mktemp)
 toolchain=$(rustup run stable rustc --print sysroot)
 CRATE_LICENCES_PACKAGE=szfriends-android PATH="$toolchain/bin:$PATH" \
@@ -89,7 +89,8 @@ modules=$mono/apps/3d/node_modules
 {
     echo "Shenzhen Friends for Android: third-party notices"
     echo
-    echo "Shenzhen Friends is MIT OR Apache-2.0 (LICENSE). It includes the software below, each under its own licence."
+    echo "Shenzhen Friends is licensed under the Apache License 2.0 (LICENSE, NOTICE). It includes the software below,"
+    echo "each under its own licence."
     echo
     echo "===================================================================================================="
     cat "$friends/ACKNOWLEDGEMENTS.txt"
@@ -126,9 +127,9 @@ trap cleanup EXIT
     -PfriendsVersion="$version" -PfriendsStage="$stage" -PfriendsRepo="$repo" \
     publishAllPublicationsToFriendsRepository)
 
-aar=$repo/app/shenzhen/friends-android/$version/friends-android-$version.aar
+aar=$repo/engineering/casimir/shenzhen-friends/$version/shenzhen-friends-$version.aar
 [ -f "$aar" ] || { echo "no AAR at $aar" >&2; exit 1; }
-echo "app.shenzhen:friends-android:$version"
+echo "engineering.casimir:shenzhen-friends:$version"
 echo "  repository: $repo"
-ls -l "$repo/app/shenzhen/friends-android/$version/"
+ls -l "$repo/engineering/casimir/shenzhen-friends/$version/"
 unzip -l "$aar" | grep -E "\.so$|friends-panel/|friends-licenses/|classes.jar|AndroidManifest" || true

@@ -19,7 +19,7 @@ val stage = file(providers.gradleProperty("friendsStage").orNull ?: "build/stage
 val friendsVersion = providers.gradleProperty("friendsVersion").orNull ?: "0-SNAPSHOT"
 val friendsRepo = file(providers.gradleProperty("friendsRepo").orNull ?: "build/maven")
 
-group = "app.shenzhen"
+group = "engineering.casimir"
 version = friendsVersion
 
 android {
@@ -79,8 +79,8 @@ dependencies {
 publishing {
     publications {
         register<MavenPublication>("release") {
-            groupId = "app.shenzhen"
-            artifactId = "friends-android"
+            groupId = "engineering.casimir"
+            artifactId = "shenzhen-friends"
             version = friendsVersion
             afterEvaluate { from(components["release"]) }
             pom {
@@ -88,26 +88,22 @@ publishing {
                 description.set(
                     "Chat, file sending and shared folders between people, as a Compose panel for your Android app.",
                 )
-                url.set("https://github.com/casimir-engineering/shenzhen-apps/tree/main/apps/pdf/portable/friends")
+                url.set("https://github.com/casimir-engineering/shenzhen-friends")
                 licenses {
-                    license {
-                        name.set("MIT License")
-                        url.set("https://opensource.org/licenses/MIT")
-                    }
                     license {
                         name.set("Apache License, Version 2.0")
                         url.set("https://www.apache.org/licenses/LICENSE-2.0")
                     }
                 }
                 scm {
-                    url.set("https://github.com/casimir-engineering/shenzhen-apps")
-                    connection.set("scm:git:https://github.com/casimir-engineering/shenzhen-apps.git")
+                    url.set("https://github.com/casimir-engineering/shenzhen-friends")
+                    connection.set("scm:git:https://github.com/casimir-engineering/shenzhen-friends.git")
                 }
                 developers {
                     developer {
-                        id.set("shenzhen-apps")
-                        name.set("Shenzhen apps")
-                        url.set("https://github.com/casimir-engineering/shenzhen-apps")
+                        id.set("shenzhen-friends")
+                        name.set("The Shenzhen Friends authors")
+                        url.set("https://github.com/casimir-engineering/shenzhen-friends")
                     }
                 }
             }

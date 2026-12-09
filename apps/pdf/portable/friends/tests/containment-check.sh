@@ -161,7 +161,7 @@ scan_tree() {
         -not -path "$root/core-rs/fuzz/target/*" -not -path "$root/tauri/target/*" -print0)
 
     if [ -s "$violations" ]; then
-        echo "containment: Friends must not depend on the reader (portable/friends/README.md):" >&2
+        echo "containment: Friends must not depend on the reader (portable/friends/docs/ARCHITECTURE.md):" >&2
         cat "$violations" >&2
         rm -f "$violations"
         return 1

@@ -18,7 +18,7 @@ $(FRIENDS_VIEWS_BUILD)/%.o: friends/mac/%.m $(FRIENDS_VIEWS_HDRS) friends/mac/vi
 	@mkdir -p "$(@D)"
 	clang $(PORTABLE_OPTFLAGS) $(FRIENDS_OBJC_FLAGS) -c "$<" -o "$@"
 
-# Compiled inside the phony target (README § Building and testing): make skips a rebuild when source and binary
+# Compiled inside the phony target (docs/ARCHITECTURE.md § Building and testing): make skips a rebuild when source and binary
 # share an mtime second. The suite drives the views through the real link and client library against the protocol
 # area's in-process fake helper, on loopback in a temporary SZFRIENDS_STATE_DIR, and writes offscreen renders of
 # every view in light and dark to $(FRIENDS_VIEWS_RENDERS).

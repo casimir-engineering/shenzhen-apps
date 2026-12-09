@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+# The example's own signing key, made at the first build.
+app/example.jks

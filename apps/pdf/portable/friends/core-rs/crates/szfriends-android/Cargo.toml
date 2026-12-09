@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 build = "build.rs"
 
 # The one library an Android app loads (System.loadLibrary("szfriends_android")).

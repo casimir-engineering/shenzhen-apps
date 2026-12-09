@@ -3,7 +3,7 @@
 Preparation for wave 6: how this repository's tree and app are rebuilt, where Friends plugs into Nautilus, and
 the proposed structure for the GTK views, the Nautilus host adapter and the packaging. Written 2026-10-13 on the
 local `friends` branch. The Friends contract lives in shenzhen-pdf (branch `friends/m1`):
-`portable/docs/plans/shenzhen-friends.md` (§ Containment and porting), `portable/friends/README.md`,
+`portable/docs/plans/shenzhen-friends.md` (§ Containment and porting), `portable/friends/docs/ARCHITECTURE.md`,
 `portable/friends/PROTOCOL.md` (version 1.0) and `portable/friends/mac/SZFriendsHost.h`.
 
 ## 1. Rebuilding the integrated tree and the app

@@ -51,7 +51,7 @@ $(FRIENDS_GTK_LIB): $(FRIENDS_GTK_LIB_OBJS) $$(FRIENDS_CLIENT_OBJS) $(FRIENDS_CJ
 .PHONY: friends-gtk-lib friends-gtk-check
 friends-gtk-lib: $(FRIENDS_GTK_LIB)
 
-# Compiled inside the phony target (README § Building and testing): make skips a rebuild when source and binary
+# Compiled inside the phony target (docs/ARCHITECTURE.md § Building and testing): make skips a rebuild when source and binary
 # share an mtime second. Two binaries: the display-free suite runs anywhere; the probes open the GTK display, so they
 # need a logged-in session, and on macOS they link a tiny interposer (tests/szfriends_gtk_quiet.c) that keeps GDK
 # from turning the test into a foreground app: no Dock icon, no focus taken from whatever the person is using.

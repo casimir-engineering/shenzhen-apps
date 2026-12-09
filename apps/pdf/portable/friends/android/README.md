@@ -6,7 +6,7 @@ person (Nearby) or by a short Friends ID made of words. Messages and files go di
 end to end encrypted.
 
 You add one dependency and a few lines of Kotlin, and Friends shows as a Compose panel in your app's own colours,
-type and shapes. A complete app using it is in [sample/](sample/).
+type and shapes. [examples/android](../examples/android) shows the few lines it takes in a small app.
 
 ## Requirements
 
@@ -23,7 +23,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven("https://casimir-engineering.github.io/maven")
+        maven("https://casimir-engineering.github.io/shenzhen-friends")
     }
 }
 ```
@@ -32,7 +32,7 @@ In your app module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("app.shenzhen:friends-android:26120813")
+    implementation("engineering.casimir:shenzhen-friends:26120814")
 }
 ```
 
@@ -71,7 +71,7 @@ setContent {
 ```
 
 Friends attaches to your launcher activity by itself. Declare `android:configChanges` for orientation, screen size
-and dark mode on that activity (as in the sample): Friends' dialogs belong to the first activity it saw.
+and dark mode on that activity (as in the example): Friends' dialogs belong to the first activity it saw.
 
 ## 3. Show the panel
 
@@ -179,10 +179,10 @@ android { defaultConfig { ndk { abiFilters += "arm64-v8a" } } }
 
 ## Licence
 
-Friends is available under the MIT License or the Apache License 2.0, at your option
-([LICENSE](../LICENSE)). It includes third-party software under permissive licences, and libdatachannel and libjuice
-under the Mozilla Public License 2.0; all notices are in the library at
-`assets/friends-licenses/THIRD-PARTY-NOTICES.txt`. Show them in your app's licences screen, or ship that file with it.
+Friends is licensed under the Apache License 2.0 ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). It includes
+third-party software under permissive licences, and libdatachannel and libjuice under the Mozilla Public License 2.0;
+all notices are in the library at `assets/friends-licenses/` (LICENSE, NOTICE, THIRD-PARTY-NOTICES.txt). Show them in
+your app's licences screen, or ship those files with it.
 
 ## Not supported yet
 
@@ -192,8 +192,9 @@ under the Mozilla Public License 2.0; all notices are in the library at
 - An app allowed again in the home's Settings while your app shows "Friends is off" joins at its next start or when
   the person taps Ask again.
 
-## Trying it
+## Example
 
-[sample/](sample/) is a complete app using only the published package, signed with its own key. Build it with
+[examples/android](../examples/android) only shows how to add Friends to an app: an app of two tabs (Friends and
+Settings) in its own colours, using nothing but the published library and signed with its own key. Build it with
 `./gradlew :app:assembleDebug` in that folder. To see the question and the shared account, install SZ Files on the
 same phone or emulator first.

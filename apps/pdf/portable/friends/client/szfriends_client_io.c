@@ -1,7 +1,7 @@
 /* Shenzhen Friends client library: hello, reading and dispatching helper frames, sending intents.
  *
  * Frames are parsed with cJSON_ParseWithLengthOpts because a frame inside the line buffer is not a C string the
- * parser may run past (README § protocol). The host receives each frame's own bytes, never a re-serialization,
+ * parser may run past (docs/ARCHITECTURE.md § protocol). The host receives each frame's own bytes, never a re-serialization,
  * so what it parses is exactly what the helper sent. */
 
 #define _DARWIN_C_SOURCE 1 /* arc4random_buf */
