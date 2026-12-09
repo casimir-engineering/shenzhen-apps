@@ -248,7 +248,7 @@ $features --config patch.szfriends-pinned.tauri-plugin-szfriends.path='$plugin' 
             "${exec[@]}" cmd /c "cd /d $dir\\target-app\\$target\\release\\bundle && tar -cf $dir\\bundles.tar nsis msi"
             "${exec[@]}" powershell -NoProfile -Command \
                 "[Convert]::ToBase64String([IO.File]::ReadAllBytes('$dir\\bundles.tar'))" | tr -d '\r\n' |
-                base64 -d | tar -xf - -C "$SZF_VM_KEEP/windows-$target"
+                base64 -d | { tar -xf - -C "$SZF_VM_KEEP/windows-$target"; cat >/dev/null; }
         fi
     else
         local cargo='%USERPROFILE%\.cargo\bin\cargo.exe'
