@@ -1,5 +1,10 @@
 # Shenzhen Friends in your Android app
 
+This page is for the apps that vendor Friends from this repository (SZ Files, ShenzhenPDF): they share the phone's
+account as ADR 0030 says. Another developer's app uses the published package instead, and joins the account with
+the person's leave (ADR 0031): its guide is [android/README.md](../android/README.md). The Theming section below
+applies to both.
+
 Friends adds chat, file sending and shared folders between people to a Kotlin + Compose app. You get one Gradle
 module with everything inside (the core library, the Kotlin half, the panel's page) and a few Compose entry points
 that take your app's colours, type and shapes.

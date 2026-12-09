@@ -165,3 +165,8 @@ and 0007 (search no longer holds mentions' IDs and keys).
   device only. SHARE (frame 33, capability bit 12, session minor 4) carries roots/list/stat/fetch between helpers that
   both set the bit; a fetch makes the owner offer each file as an ordinary OFFER with a SHARE field, so the bytes use
   the usual routes and lanes. Paths stay inside the granted folder's real path. Client family `folders.share`.
+- [0031 Apps from other developers](0031-apps-from-other-developers.md): Friends for Android as a published AAR
+  (app.shenzhen:friends-android, the helper build number as version). An app signed by another developer joins the
+  phone's one account only after the person allows it in the home's own prompt (kept per package and certificate,
+  revocable in Settings › Friends); the home filters what it may do (no devices, keys or Reset). Refused: Friends is
+  off in that app, never a second account.

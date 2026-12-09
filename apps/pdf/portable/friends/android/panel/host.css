@@ -130,6 +130,11 @@ html:root[data-keyboard] body .szf-panel {
   padding: 16px;
   font-size: var(--szf-font-size);
 }
+/* Friends' part of Settings is a page of its own taller than the screen: it scrolls as a whole (the panel scrolls
+   inside its lists instead). */
+:root[data-szf-mode="settings"] body {
+  overflow-y: auto;
+}
 /* Friends is part of the app, always on: Settings shows what is under the Enable switch. */
 .szf-settings > .szf-switch:first-child {
   display: none;
