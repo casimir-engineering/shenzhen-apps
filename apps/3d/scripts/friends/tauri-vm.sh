@@ -344,8 +344,9 @@ $dir $cli $helper_version $helper_build) > $dir/package.log 2>&1; echo \$? > $di
             local arch
             arch=$(guest_retry "uname -m")
             mkdir -p "$SZF_VM_KEEP/linux-$arch"
+            # tar stops at the archive's end marker; reading the rest keeps base64 from a broken pipe (exit 141).
             guest_retry "cd $dir/target-app/release/bundle && tar -cf - deb/*.deb rpm/*.rpm appimage/*.AppImage |
-base64" | base64 -d | tar -xf - -C "$SZF_VM_KEEP/linux-$arch"
+base64" | base64 -d | { tar -xf - -C "$SZF_VM_KEEP/linux-$arch"; cat >/dev/null; }
         fi
     else
         local env="$setup export CARGO_HOME=$dir/cargo-home CARGO_TARGET_DIR="
