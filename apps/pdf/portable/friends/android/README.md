@@ -32,7 +32,7 @@ In your app module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("engineering.casimir:shenzhen-friends:26120814")
+    implementation("engineering.casimir:shenzhen-friends:26120815")
 }
 ```
 

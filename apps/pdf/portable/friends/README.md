@@ -27,7 +27,7 @@ Add one dependency and a few lines of Kotlin, and Friends shows as a Compose pan
 repositories { google(); mavenCentral(); maven("https://casimir-engineering.github.io/shenzhen-friends") }
 
 // app/build.gradle.kts
-dependencies { implementation("engineering.casimir:shenzhen-friends:26120814") }
+dependencies { implementation("engineering.casimir:shenzhen-friends:26120815") }
 ```
 
 The guide is [android/README.md](android/README.md): setup, the panel, permissions, how the person's one Friends
