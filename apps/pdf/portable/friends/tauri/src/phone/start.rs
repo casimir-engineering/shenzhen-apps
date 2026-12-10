@@ -13,7 +13,8 @@ use crate::link::embedded::EmbeddedConnector;
 pub struct Embedding<'a> {
     /// The app's URL scheme: a notification's tap opens `<scheme>://friends/…`.
     pub link_scheme: &'a str,
-    /// The app's name, in the background notification's words.
+    /// The app's name, in the background notification's words, and where other apps' words name the app that holds
+    /// Friends' permissions.
     pub app_name: &'a str,
     /// A development or test run's Friends home, already checked against what the caller's build allows.
     pub test_home: Option<PathBuf>,
@@ -35,6 +36,7 @@ pub struct Embedded {
 pub fn locate(native: &Native, embedding: Embedding<'_>) -> Option<Embedded> {
     // Android's no-backup directory, or iOS's Application Support with Friends excluded from backups.
     let (base, sdk, log_dirs) = native.dirs()?;
+    szfriends_helper::service::set_home_app(embedding.app_name);
     let testing = embedding.test_home.is_some();
     let (state_dir, keys): (PathBuf, super::Keys) = match embedding.test_home {
         // A test home keeps its key in a file of its own, as the befriend tool seeds it.

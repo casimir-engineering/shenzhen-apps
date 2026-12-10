@@ -5,13 +5,15 @@
    declaration wins whatever the order the stylesheets load in.
 
    Switches set as attributes on <html>: data-theme="light" (the light defaults; dark without it),
-   data-szf-density="comfortable" (taller rows, headers and controls, for touch-first apps) and
-   data-szf-tabs="segmented" (Friends/Nearby as one outlined segmented control).
+   data-szf-density="comfortable" (taller rows, headers and controls, for touch-first apps),
+   data-szf-tabs="segmented" (Friends/Nearby as one outlined segmented control), data-szf-toggle="switch" (Settings'
+   on/off rows as switches) and data-szf-search-icon (a magnifier at the start of the list's search).
 
    The controls' own tokens have no declaration here: unset, each falls back where it is used to the general token in
    brackets, so a host sets only what differs. Fields: --szf-field-bg (inset), --szf-field-line (line-strong),
    --szf-field-radius (radius-s), --szf-field-padding; the list's search: --szf-search-bg, --szf-search-line,
-   --szf-search-radius, --szf-search-height, --szf-search-padding (the field's); the conversation's search button:
+   --szf-search-radius, --szf-search-height, --szf-search-padding (the field's), and its magnifier --szf-search-icon
+   (muted), --szf-search-icon-size (20px), --szf-search-icon-gap (10px); the conversation's search button:
    --szf-search-button-height; the composer: --szf-composer-radius (radius-m). Tabs: --szf-tab-ink (secondary),
    --szf-tab-selected-bg (accent-wash), --szf-tab-selected-ink (accent), --szf-tab-radius (radius-s),
    --szf-tab-height (control-height), --szf-tab-line (segmented), --szf-tabs-gap. Buttons: --szf-button-radius
@@ -20,7 +22,8 @@
    --szf-dialog-bg (raised), --szf-dialog-line (line-strong), --szf-dialog-radius (radius-l), --szf-dialog-padding.
    Menus: --szf-menu-bg (surface), --szf-menu-line (line-strong), --szf-menu-radius (radius-m). The list's footer:
    --szf-footer-bg (inset), --szf-footer-line (line). The list's title: --szf-heading-size, --szf-heading-weight,
-   --szf-heading-height, --szf-heading-padding. Rows: --szf-row-title-size, --szf-row-title-weight, --szf-rows-gutter.
+   --szf-heading-height, --szf-heading-padding, and the back arrow before it when the host
+   has one, --szf-heading-icon (ink). Rows: --szf-row-title-size, --szf-row-title-weight, --szf-rows-gutter.
    Type: --szf-label-size and --szf-weight-label (buttons, tabs), --szf-weight-strong (names, titles, bold words).
    Spacing: --szf-gutter (the list's side margins, 12px). */
 :where(:root) {

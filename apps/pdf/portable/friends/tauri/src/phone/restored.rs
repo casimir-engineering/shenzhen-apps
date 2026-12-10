@@ -44,6 +44,7 @@ pub(crate) fn audience(client: &ClientInfo) -> Audience {
         locale: client.locale.clone(),
         capabilities: client.capabilities.clone(),
         open_formats: client.open_formats.clone(),
+        home_app: szfriends_helper::service::home_app(),
         ..Audience::default()
     }
 }

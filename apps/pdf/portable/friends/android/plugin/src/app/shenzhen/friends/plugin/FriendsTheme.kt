@@ -41,8 +41,10 @@ data class FriendsTheme(
         /**
          * The app's Material 3 theme, so the panel reads as one of the app's own screens: its surfaces, text and outline
          * colours, [accent] for Friends' own colour (the app's primary unless given), its type scale (following the
-         * system's font size), its corners, and Material's controls: outlined text fields, a pill search field,
-         * segmented Friends/Nearby tabs, pill buttons, flat cards and dialogs, switches in Settings, the touch layout.
+         * system's font size), its corners, and Material's controls: a top bar with a back arrow (none with
+         * [backArrow] false, for a panel that isn't a screen of its own), outlined text fields, a pill search field
+         * with a magnifier, segmented Friends/Nearby tabs, pill buttons, flat cards and dialogs, switches in Settings,
+         * the touch layout.
          */
         @Composable
         fun fromMaterial(
@@ -53,6 +55,7 @@ data class FriendsTheme(
             onAccent: Color = colorScheme.onPrimary,
             density: FriendsDensity = FriendsDensity.Comfortable,
             dark: Boolean = colorScheme.surface.luminance() < 0.5f,
+            backArrow: Boolean = true,
         ): FriendsTheme {
             val d = LocalDensity.current
             val cs = colorScheme
@@ -83,7 +86,8 @@ data class FriendsTheme(
                     bubbleOutInk = if (ownAccent) cs.onPrimaryContainer else null,
                     sheet = cs.surfaceContainerLow,
                     field = Color.Transparent, fieldLine = cs.outline,
-                    search = cs.surfaceContainerHigh, searchLine = Color.Transparent,
+                    search = cs.surfaceContainerHigh, searchLine = Color.Transparent, searchIcon = cs.onSurfaceVariant,
+                    headingIcon = cs.onSurface,
                     tab = cs.onSurface, tabSelected = cs.secondaryContainer, tabSelectedInk = cs.onSecondaryContainer,
                     tabLine = cs.outline,
                     buttonLine = cs.outline,
@@ -116,9 +120,10 @@ data class FriendsTheme(
                 layout = FriendsLayout(
                     density = density, elevation = false,
                     tabs = FriendsTabs.Segmented, toggles = FriendsToggles.Switch,
+                    backArrow = backArrow, searchIcon = true, searchIconSize = 24.dp, searchIconGap = 16.dp,
                     headingHeight = 64.dp, headingPadding = 16.dp, gutter = 16.dp, rowsGutter = 4.dp,
                     tabHeight = 40.dp, buttonHeight = 40.dp, buttonPadding = 24.dp,
-                    fieldHeight = 56.dp, fieldPadding = 16.dp, searchHeight = 48.dp, searchPadding = 20.dp,
+                    fieldHeight = 56.dp, fieldPadding = 16.dp, searchHeight = 48.dp, searchPadding = 16.dp,
                     cardPadding = 16.dp, dialogPadding = 24.dp, composerHeight = 40.dp, conversationSearchHeight = 40.dp,
                 ),
             )
@@ -160,6 +165,8 @@ data class FriendsTheme(
         c.fieldLine?.let { t["field-line"] = it.css() }
         c.search?.let { t["search-bg"] = it.css() }
         c.searchLine?.let { t["search-line"] = it.css() }
+        c.searchIcon?.let { t["search-icon"] = it.css() }
+        c.headingIcon?.let { t["heading-icon"] = it.css() }
         c.tab?.let { t["tab-ink"] = it.css() }
         c.tabSelected?.let { t["tab-selected-bg"] = it.css() }
         c.tabSelectedInk?.let { t["tab-selected-ink"] = it.css() }
@@ -213,6 +220,8 @@ data class FriendsTheme(
         layout.fieldPadding?.let { t["field-padding"] = it.css() }
         layout.searchHeight?.let { t["search-height"] = it.css() }
         layout.searchPadding?.let { t["search-padding"] = it.css() }
+        layout.searchIconSize?.let { t["search-icon-size"] = it.css() }
+        layout.searchIconGap?.let { t["search-icon-gap"] = it.css() }
         layout.tabHeight?.let { t["tab-height"] = it.css() }
         layout.buttonHeight?.let { t["button-height"] = it.css() }
         layout.buttonPadding?.let { t["button-padding"] = "0 " + it.css() }
@@ -235,6 +244,8 @@ data class FriendsTheme(
             "data-szf-density" to (if (layout.density == FriendsDensity.Comfortable) "comfortable" else null),
             "data-szf-tabs" to (if (layout.tabs == FriendsTabs.Segmented) "segmented" else null),
             "data-szf-toggle" to (if (layout.toggles == FriendsToggles.Switch) "switch" else null),
+            "data-szf-back" to (if (layout.backArrow) "" else null),
+            "data-szf-search-icon" to (if (layout.searchIcon) "" else null),
         )
 }
 
@@ -318,6 +329,10 @@ data class FriendsColors(
     val routeInternet: Color = Color(0xFF8B5CF6),
     val routeBluetooth: Color = Color(0xFFF59E0B),
     val routeRelay: Color = Color(0xFF3983F7),
+    /** The search field's magnifier ([FriendsLayout.searchIcon]); null: [muted]. */
+    val searchIcon: Color? = null,
+    /** The back arrow before the list's title ([FriendsLayout.backArrow]); null: [ink]. */
+    val headingIcon: Color? = null,
 ) {
     companion object {
         val ShenzhenDark = FriendsColors(
@@ -451,6 +466,17 @@ data class FriendsLayout(
     val composerHeight: Dp? = null,
     /** A conversation's search field; null: 26 dp. */
     val conversationSearchHeight: Dp? = null,
+    /** A magnifier at the start of the list's search field. */
+    val searchIcon: Boolean = false,
+    /** The magnifier; null: 20 dp. */
+    val searchIconSize: Dp? = null,
+    /** Between the magnifier and the text; null: 10 dp. */
+    val searchIconGap: Dp? = null,
+    /**
+     * A back arrow before the list's title, as an app's own top bar has: tapping it does what the system's Back does
+     * there (FriendsPanel's onClose, or the app's own Back when [FriendsPanelOptions.handleBack] is false).
+     */
+    val backArrow: Boolean = false,
 )
 
 /** Plain: two tabs, the selected one tinted (Shenzhen 3D). Segmented: one outlined control (Material's segmented buttons). */

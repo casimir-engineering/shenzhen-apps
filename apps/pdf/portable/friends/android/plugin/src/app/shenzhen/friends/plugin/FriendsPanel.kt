@@ -9,6 +9,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,7 +96,8 @@ data class FriendsPanelOptions(
 /**
  * Friends: the list, conversations, Nearby and the profile, in the app's look ([theme]). Fills [modifier]'s bounds;
  * the app pads it for the system bars and the keyboard when it is full screen. [open] opens a conversation (a
- * notification's tap) or shared files; [onClose] is called when Back leaves the list.
+ * notification's tap) or shared files; [onClose] is called when Back leaves the list. The theme's back arrow before
+ * the list's title ([FriendsLayout.backArrow], on with [FriendsTheme.fromMaterial]) presses the system's Back.
  */
 @Composable
 fun FriendsPanel(
@@ -105,7 +108,12 @@ fun FriendsPanel(
     onClose: () -> Unit = {},
 ) {
     val page = PanelPage.get(LocalContext.current.activity(), PanelPage.PANEL, theme)
-    SideEffect { page.bridge.options = options }
+    val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val close by rememberUpdatedState(onClose)
+    SideEffect {
+        page.bridge.options = options
+        page.bridge.onBack = { back?.onBackPressed() ?: close() }
+    }
     LaunchedEffect(page, open) {
         when (open) {
             is FriendsOpen.Conversation -> page.open(open.id)

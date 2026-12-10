@@ -120,12 +120,14 @@ impl SnapshotBuilder {
     fn alert(&self, nearby: &NearbyFacts) -> Value {
         let s = &self.strings;
         let app = [("app", self.audience().app_name.as_str())];
+        // Access is the app's that holds Friends' permissions: on a phone, the one Friends runs in for every app.
+        let holder = [("app", self.audience().permissions_app())];
         match nearby.network_state {
             AdapterState::Denied => json!({
-                "title": s.text_with("alert.network_denied.title", &app),
+                "title": s.text_with("alert.network_denied.title", &holder),
                 "body": s.text_with(
                     if nearby.phone { "alert.network_denied.body.phone" } else { "alert.network_denied.body" },
-                    &app,
+                    &holder,
                 ),
                 "action": self.settings_action("local_network_privacy", self.privacy_label(nearby), "secondary"),
             }),
@@ -146,7 +148,10 @@ impl SnapshotBuilder {
             // Nothing has asked for access yet: Allow starts Nearby, which is when the system asks, the first time.
             AdapterState::NotAsked => json!({
                 "title": s.text("alert.not_asked.title"),
-                "body": s.text_with(if nearby.phone { "alert.not_asked.body.phone" } else { "alert.not_asked.body" }, &app),
+                "body": s.text_with(
+                    if nearby.phone { "alert.not_asked.body.phone" } else { "alert.not_asked.body" },
+                    &holder,
+                ),
                 "action": self.action("activate", s.text("nearby.allow"), "primary"),
             }),
             _ => Value::Null,
@@ -168,7 +173,7 @@ impl SnapshotBuilder {
 
     fn note(&self, nearby: &NearbyFacts, alert: bool) -> Value {
         let s = &self.strings;
-        let app = [("app", self.audience().app_name.as_str())];
+        let holder = [("app", self.audience().permissions_app())];
         if nearby.bluetooth_absent {
             // No Bluetooth to speak of; the one line left says why nobody nearby can see this computer.
             return if alert { Value::Null } else { self.inbound_note(nearby.inbound) };
@@ -192,7 +197,7 @@ impl SnapshotBuilder {
                 "action": self.settings_action("bluetooth", "settings_link.bluetooth", "link"),
             }),
             AdapterState::Denied => json!({
-                "text": s.text_with("note.bluetooth_denied", &app),
+                "text": s.text_with("note.bluetooth_denied", &holder),
                 "action": self.settings_action("bluetooth_privacy", self.privacy_label(nearby), "link"),
             }),
             AdapterState::Unavailable => json!({
@@ -275,7 +280,7 @@ impl SnapshotBuilder {
             return self.nearby_without_identity(nearby, profile, query);
         }
         let s = &self.strings;
-        let app = [("app", self.audience().app_name.as_str())];
+        let holder = [("app", self.audience().permissions_app())];
         let alert = self.alert(nearby);
         let has_alert = !alert.is_null();
         let (mut friends, mut others) = (Vec::new(), Vec::new());
@@ -301,7 +306,8 @@ impl SnapshotBuilder {
             Value::Null
         };
         let method = |name: &str, state: AdapterState| {
-            let label = s.text_with(&format!("method.{name}.{}", state_name(state)), &app);
+            // Only the denied labels name an app: the one whose access is off.
+            let label = s.text_with(&format!("method.{name}.{}", state_name(state)), &holder);
             json!({"method": name, "state": state_name(state), "label": label})
         };
         // Only beside people: an empty list already says whether it is looking; with the card up, the note does.

@@ -200,6 +200,7 @@ export default function FriendsPanel({
   onOpenAtDone,
   attach,
   onClose,
+  onBack,
   onOutgoingDone,
   onLinkDone,
   refusal = null,
@@ -214,6 +215,8 @@ export default function FriendsPanel({
   onOpenAtDone?(): void;
   attach: AttachSource | null;
   onClose(): void;
+  /** An arrow before the list's title that leaves Friends, as an app's own top bar has; none without it. */
+  onBack?(): void;
   onOutgoingDone(): void;
   onLinkDone(): void;
   /** Why files dropped on the Friends button were not taken (a folder, a link). */
@@ -340,6 +343,7 @@ export default function FriendsPanel({
               openConversation(id);
             }}
             onProfile={() => push({ kind: "profile" })}
+            onBack={onBack}
           />
         )}
         {page.kind === "conversation" && (

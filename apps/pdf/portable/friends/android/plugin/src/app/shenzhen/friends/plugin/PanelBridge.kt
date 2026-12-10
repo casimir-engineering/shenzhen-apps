@@ -25,6 +25,9 @@ internal class PanelBridge(private val web: WebView, val label: String) {
     /** The panel's options while it is on screen (FriendsPanel): the app's own Open and what `#` attaches. */
     @Volatile var options: FriendsPanelOptions = FriendsPanelOptions()
 
+    /** The back arrow before the list's title (FriendsLayout.backArrow): the system's Back, on the main thread. */
+    @Volatile var onBack: (() -> Unit)? = null
+
     @JavascriptInterface
     fun call(id: Int, method: String, args: String) {
         val a = runCatching { JSONObject(args) }.getOrDefault(JSONObject())
@@ -55,6 +58,7 @@ internal class PanelBridge(private val web: WebView, val label: String) {
             JSONObject().put("reply", routed.reply).also { o -> routed.snapshot?.let { o.put("snapshot", it) } }
         }
         "setEnabled" -> FriendsHost.status()
+        "back" -> withContext(Dispatchers.Main) { onBack?.invoke(); null }
         "image" -> image(a.optString("kind"), a.optString("path"), a.optInt("width", -1), a.optInt("height", -1))
         "animal" -> Animals.animal(a.opt("set"), a.opt("index"))
         "animals" -> Animals.list()

@@ -52,6 +52,7 @@ pub fn audience() -> Audience {
         open_formats: set(&["pdf", "epub", "xps", "cbz", "md", "markdown"]),
         time_zone: TimeZone::fixed(8 * 3600),
         helper_capabilities: set(&["received.folder"]),
+        home_app: None,
     }
 }
 

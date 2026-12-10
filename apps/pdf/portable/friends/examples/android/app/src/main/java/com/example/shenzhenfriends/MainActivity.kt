@@ -64,7 +64,8 @@ class MainActivity : ComponentActivity() {
                 ) { padding ->
                     Box(Modifier.padding(padding).imePadding().fillMaxSize()) {
                         if (tab == 0) {
-                            FriendsPanel(modifier = Modifier.fillMaxSize(), theme = FriendsTheme.fromMaterial())
+                            // A tab under the app's own top bar: no back arrow of the panel's own.
+                            FriendsPanel(modifier = Modifier.fillMaxSize(), theme = FriendsTheme.fromMaterial(backArrow = false))
                         } else {
                             FriendsSettings(modifier = Modifier.fillMaxSize(), theme = FriendsTheme.fromMaterial())
                         }

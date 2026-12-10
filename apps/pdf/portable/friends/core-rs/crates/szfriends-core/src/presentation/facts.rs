@@ -25,6 +25,10 @@ pub struct Audience {
     pub time_zone: TimeZone,
     /// What the helper announces in this client's welcome: "online" lets the words say Online and Connecting.
     pub helper_capabilities: BTreeSet<String>,
+    /// The app that holds Friends' permissions when it isn't this client: on a phone, the app the core runs in
+    /// (ADR 0030's home), which another app on the phone reaches Friends through. "Bluetooth access is off for SZ
+    /// Files", seen in ShenzhenPDF. None: the client's own app.
+    pub home_app: Option<String>,
 }
 
 impl Default for Audience {
@@ -38,6 +42,7 @@ impl Default for Audience {
             open_formats: BTreeSet::new(),
             time_zone: TimeZone::default(),
             helper_capabilities: BTreeSet::new(),
+            home_app: None,
         }
     }
 }
@@ -49,6 +54,11 @@ impl Audience {
 
     pub fn helper_has(&self, capability: &str) -> bool {
         self.helper_capabilities.contains(capability)
+    }
+
+    /// The app the system's permissions belong to: the one to name where access is off or about to be asked.
+    pub fn permissions_app(&self) -> &str {
+        self.home_app.as_deref().unwrap_or(&self.app_name)
     }
 }
 

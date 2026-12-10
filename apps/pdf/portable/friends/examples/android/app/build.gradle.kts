@@ -52,7 +52,7 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencies {
     // The whole of Friends: the library, its native core and the panel.
-    implementation("engineering.casimir:shenzhen-friends:" + (providers.gradleProperty("friendsVersion").orNull ?: "26120814"))
+    implementation("engineering.casimir:shenzhen-friends:" + (providers.gradleProperty("friendsVersion").orNull ?: "26120815"))
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.compose.material3:material3")

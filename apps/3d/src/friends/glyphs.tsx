@@ -17,6 +17,8 @@ type GlyphName =
   | "offline"
   | "copy"
   | "back"
+  | "arrow_back"
+  | "search"
   | "verified"
   | "paperclip";
 
@@ -116,6 +118,9 @@ const GLYPHS: Record<
       "A1.5 1.5 0 0 1 6.5 5ZM3 10.5V3.5A1 1 0 0 1 4 2.5H10.5",
   },
   back: { box: 16, width: 1.6, d: "M10 3L5 8L10 13" },
+  // An app's own top bar and search field (the Android library's panel): Material's arrow back and magnifier.
+  arrow_back: { box: 24, width: 2, d: "M19.5 12H4.5M11 5L4 12L11 19" },
+  search: { box: 24, width: 2, d: "M16 10A6 6 0 1 1 4 10A6 6 0 1 1 16 10ZM14.5 14.5L20 20" },
   verified: {
     box: 16,
     width: 1.6,

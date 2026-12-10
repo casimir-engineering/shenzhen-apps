@@ -60,8 +60,8 @@ that take your app's colours, type and shapes.
 ## Theming
 
 Pass your `MaterialTheme` and Friends looks like one of your own screens: `FriendsTheme.fromMaterial()` reads the
-current `MaterialTheme` (or the `colorScheme`, `typography`, `shapes`, `accent`, `onAccent`, `density` and `dark` you
-pass) and takes from it
+current `MaterialTheme` (or the `colorScheme`, `typography`, `shapes`, `accent`, `onAccent`, `density`, `dark` and
+`backArrow` you pass) and takes from it
 
 - the colours: your surfaces and containers, text and outline colours; your `primary` as Friends' accent (buttons,
   links, unread, selection) with `primaryContainer` behind accent text and your own messages; `secondaryContainer`
@@ -71,9 +71,13 @@ pass) and takes from it
   bold words;
 - the shapes: your five corner sizes, and Material's per control (outlined fields `extraSmall`, cards `medium`,
   dialogs `extraLarge`, menus `extraSmall`, buttons, tabs and the search field round);
-- Material's controls: outlined text fields, a filled round search field, Friends/Nearby as segmented buttons,
-  40 dp round buttons (filled for the main action, outlined for the others), flat tonal cards, switches in
-  Settings, no shadows, touch sizes.
+- Material's controls: a top bar with a back arrow before the title, a filled round search field with a magnifier,
+  outlined text fields, Friends/Nearby as segmented buttons, 40 dp round buttons (filled for the main action,
+  outlined for the others), flat tonal cards, switches in Settings, no shadows, touch sizes.
+
+The back arrow does what the system's Back does on the list: it calls `onClose`, or your own Back handling when
+`FriendsPanelOptions(handleBack = false)`. Turn it off with `fromMaterial(backArrow = false)` where Friends is not a
+screen of its own (a side pane, a tab).
 
 Change single values with `copy`, for what your app does differently:
 
@@ -118,6 +122,7 @@ frame, and a new theme (light to dark, say) applies at once without reloading. A
 | `layout.elevation` | `--szf-shadow-panel`, `-menu`, `-popover`, `-float` | Shadows on (true) or flat (false) |
 | `colors.field`, `fieldLine`; `shapes.field`; `layout.fieldPadding`; `type.fieldSize` | `--szf-field-bg`, `--szf-field-line`, `--szf-field-radius`, `--szf-field-padding`, `--szf-field-font-size` | Text fields (default: inset, lineStrong, `s`) |
 | `colors.search`, `searchLine`; `shapes.search`; `layout.searchHeight`, `searchPadding` | `--szf-search-bg`, `-line`, `-radius`, `-height`, `-padding` | The list's search field (default: the text fields') |
+| `layout.searchIcon`, `searchIconSize`, `searchIconGap`; `colors.searchIcon` | `data-szf-search-icon`, `--szf-search-icon-size`, `--szf-search-icon-gap`, `--szf-search-icon` | A magnifier at the start of the search field (default: none; 20 dp, 10 dp, muted) |
 | `layout.conversationSearchHeight` | `--szf-search-button-height` | A conversation's search field |
 | `shapes.composer`, `layout.composerHeight` | `--szf-composer-radius`, `--szf-composer-height` | The message field |
 | `layout.tabs` | `data-szf-tabs` | Friends/Nearby as two tabs (Plain) or one segmented control (Segmented) |
@@ -128,6 +133,7 @@ frame, and a new theme (light to dark, say) applies at once without reloading. A
 | `colors.menu`, `menuLine`; `shapes.menu` | `--szf-menu-bg`, `-line`, `-radius` | A row's menu (default: surface, lineStrong, `m`) |
 | `colors.footer`, `footerLine` | `--szf-footer-bg`, `--szf-footer-line` | The list's footer: your picture, ID, Add by ID (default: inset, line) |
 | `type.headingSize`, `headingWeight`; `layout.headingHeight`, `headingPadding` | `--szf-heading-size`, `-weight`, `-height`, `-padding` | The list's title ("Friends") |
+| `layout.backArrow`, `colors.headingIcon` | `data-szf-back`, `--szf-heading-icon` | A back arrow before the list's title (default: none; ink) |
 | `type.rowTitleSize`, `rowTitleWeight` | `--szf-row-title-size`, `--szf-row-title-weight` | Names in the list |
 | `type.labelSize`, `labelWeight` | `--szf-label-size`, `--szf-weight-label` | Buttons and tabs |
 | `type.strongWeight` | `--szf-weight-strong` | Names, titles and other bold words |

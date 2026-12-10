@@ -42,6 +42,7 @@ export function ListPage({
   onCancelOutgoing,
   onSent,
   onProfile,
+  onBack,
 }: {
   tab: "friends" | "nearby";
   onTab(tab: "friends" | "nearby"): void;
@@ -50,6 +51,8 @@ export function ListPage({
   onCancelOutgoing(): void;
   onSent(conversationId: string): void;
   onProfile(): void;
+  /** An app's own top bar: an arrow before the title that leaves Friends (the Android library's panel). */
+  onBack?(): void;
 }) {
   const panel = usePanel();
   const { store } = panel;
@@ -103,6 +106,17 @@ export function ListPage({
       {/* Friends is a beta: the title and its tag say so. An older helper sends neither, and neither shows. */}
       {strings.button_label && (
         <div className="szf-list-title">
+          {onBack && (
+            <button
+              type="button"
+              className="szf-list-back"
+              onClick={onBack}
+              title={strings.back}
+              aria-label={strings.back}
+            >
+              <Glyph name="arrow_back" size={24} />
+            </button>
+          )}
           <strong>{strings.button_label}</strong>
           {strings.beta && (
             <span className="szf-beta" data-szfriends="beta">
@@ -112,6 +126,8 @@ export function ListPage({
         </div>
       )}
       <div className="szf-search">
+        {/* Shown only where the app's look asks for it (data-szf-search-icon on <html>). */}
+        <Glyph name="search" size={24} className="szf-search-icon" />
         <input
           type="search"
           value={query}

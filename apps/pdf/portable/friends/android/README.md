@@ -81,9 +81,13 @@ Wherever it fits in your app (a screen, a tab, a side pane, a bottom sheet):
 FriendsPanel(
     modifier = Modifier.fillMaxSize(),
     theme = FriendsTheme.fromMaterial(),   // your MaterialTheme, read where this is called
-    onClose = { /* Back left the panel's list */ },
+    onClose = { /* Back, or the arrow before the title, left the panel's list: close it */ },
 )
 ```
+
+The panel has its own top bar, with a back arrow before the title that does what the system's Back does on the list.
+Where the panel is not a screen of its own (a side pane, a tab), turn the arrow off with
+`FriendsTheme.fromMaterial(backArrow = false)`.
 
 And Friends' settings in your settings screen:
 
@@ -92,7 +96,8 @@ FriendsSettings(modifier = Modifier.fillMaxSize(), theme = FriendsTheme.fromMate
 ```
 
 `FriendsTheme.fromMaterial()` takes your colour scheme (your `primary` is Friends' accent), your typography and your
-shapes, and uses Material's controls (outlined fields, segmented tabs, round buttons). Change single values with
+shapes, and uses Material's controls (a round search field with a magnifier, outlined fields, segmented tabs, round
+buttons). Change single values with
 `copy`; every token and the CSS variable it sets is listed in
 [docs/ANDROID-PLUGIN.md § Theming](../docs/ANDROID-PLUGIN.md#theming).
 

@@ -2,7 +2,8 @@
 // unchanged) on the whole page, or Friends' part of Settings when <html data-szf-mode="settings"> (or #settings).
 // The app drives it through window.szfHost: open a conversation (a notification's tap), hold files for a friend chosen
 // next (Send to a friend), what `#` offers in a conversation when the app has documents of its own, and the system
-// Back button. Its look comes from the theme tokens (apps/3d/src/friends/theme.css) the library writes into the page.
+// Back button. Its look comes from the theme tokens (apps/3d/src/friends/theme.css) the library writes into the page,
+// and so does the back arrow before the list's title, which asks the app to close Friends.
 import { call } from "./bridge-android";
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -102,6 +103,18 @@ window.szfHost = {
   },
 };
 
+/** Whether the app's look has a back arrow before the list's title (data-szf-back on <html>, from FriendsTheme). */
+function useBackArrow(): boolean {
+  const read = () => document.documentElement.hasAttribute("data-szf-back");
+  const [on, setOn] = useState(read);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setOn(read()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-szf-back"] });
+    return () => observer.disconnect();
+  }, []);
+  return on;
+}
+
 /** Whether the app offers anything to attach with `#` (it has called szfHost.attachables). */
 function useAttach(): AttachSource | null {
   const [on, setOn] = useState(false);
@@ -119,6 +132,7 @@ function Panel() {
   const status = useFriendsStatus();
   const bridge = friendsBridge();
   const attachSource = useAttach();
+  const backArrow = useBackArrow();
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [openAt, setOpenAt] = useState<{ conversation_id: string | null } | null>(null);
@@ -167,6 +181,8 @@ function Panel() {
         onOpenAtDone={() => setOpenAt(null)}
         attach={attachSource}
         onClose={() => {}}
+        // The arrow does what the system's Back does on the list: the app closes Friends.
+        onBack={backArrow ? () => void call("back").catch(() => {}) : undefined}
         onOutgoingDone={() => setOutgoing(null)}
         onLinkDone={() => setLink(null)}
       />

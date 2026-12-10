@@ -115,8 +115,9 @@ server's limit of three new IDs per network address per day.
 - A third-party app with its own account from before a home was installed keeps that account on disk, unused,
   while it is a guest; it is not merged. It comes back if the home is removed.
 - An app allowed in Settings while it shows "Friends is off" joins at its next start or Ask again, not by itself.
-- Words the core writes for a guest name the guest where the home is meant (Nearby's "Bluetooth access is off for
-  <App>": the permission is the home's). True for our guests too; a core change.
+- Words the core writes for a guest about access name the home, which holds the permissions (Nearby's "Bluetooth
+  access is off for SZ Files", seen in the guest): a phone's core knows the app it runs in (`Audience::home_app`).
+  The rest of a guest's words name the guest.
 - The home's certificate is pinned in the package: a new signing certificate for the home apps needs a new package
   version, and apps on older packages would stop finding the home.
 - Not for iOS or desktop: iOS has no equivalent of a bound service between developers, and on a computer Friends

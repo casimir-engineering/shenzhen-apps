@@ -80,6 +80,16 @@
 .szf-list-title strong {
   font-weight: var(--szf-heading-weight, bolder);
 }
+/* The arrow before the title when the host has one (an app's own top bar): the icon starts where the title would, the
+   title 16px after it, a round touch target around the icon. */
+.szf-list-back {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  margin: 0 -2px 0 -12px;
+  border-radius: var(--szf-radius-pill);
+  color: var(--szf-heading-icon, var(--szf-ink));
+}
 /* Friends is a beta: a small tag beside the dropdown's title, and beside Enable Shenzhen Friends in Settings. */
 .szf-beta {
   display: inline-block;
@@ -118,6 +128,33 @@
   border-color: var(--szf-search-line, var(--szf-field-line, var(--szf-line-strong)));
   background: var(--szf-search-bg, var(--szf-field-bg, var(--szf-inset)));
   padding: 0 var(--szf-search-padding, var(--szf-field-padding, 10px));
+}
+/* A magnifier at the start of the list's search, where the host asks for one (data-szf-search-icon on <html>): the
+   icon and the field share one grid cell, so it stays centred in the field at any height. */
+.szf-search-icon {
+  display: none;
+}
+:root[data-szf-search-icon] .szf-search {
+  display: grid;
+}
+:root[data-szf-search-icon] .szf-search > * {
+  grid-area: 1 / 1;
+}
+:root[data-szf-search-icon] .szf-search-icon {
+  display: block;
+  z-index: 1;
+  align-self: center;
+  width: var(--szf-search-icon-size, 20px);
+  height: var(--szf-search-icon-size, 20px);
+  margin-left: var(--szf-search-padding, var(--szf-field-padding, 10px));
+  color: var(--szf-search-icon, var(--szf-muted));
+  pointer-events: none;
+}
+:root[data-szf-search-icon] .szf-search input {
+  padding-left: calc(
+    var(--szf-search-padding, var(--szf-field-padding, 10px)) + var(--szf-search-icon-size, 20px) +
+      var(--szf-search-icon-gap, 10px)
+  );
 }
 .szf-tabs {
   display: flex;

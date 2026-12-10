@@ -173,9 +173,24 @@ impl std::fmt::Display for StartError {
     }
 }
 
+/// The app the core runs in on a phone, which holds Friends' permissions for every app that reaches it there.
+static HOME_APP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Names the app this process's core runs in (a phone's embedded start), so the words for another app's connection
+/// name it where its permissions are meant. The first name stays.
+pub fn set_home_app(name: &str) {
+    let _ = HOME_APP.set(name.to_owned());
+}
+
+/// The app set with [`set_home_app`], if any.
+pub fn home_app() -> Option<String> {
+    HOME_APP.get().cloned()
+}
+
 /// The audience a connection's snapshots are worded for.
 pub(crate) fn audience(client: &ClientInfo, capabilities: &[String]) -> Audience {
     Audience {
+        home_app: home_app(),
         app_name: client.app_name.clone(),
         reveal_in: client.reveal_in.clone(),
         locale: client.locale.clone(),
