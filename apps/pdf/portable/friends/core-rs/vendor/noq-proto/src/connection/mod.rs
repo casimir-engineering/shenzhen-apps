@@ -3346,10 +3346,19 @@ impl Connection {
         // szf: a quiet path holds no data: what it has in flight is lost now and goes again on the paths that hear,
         // instead of waiting for the path's idle timeout. Its probes back off no further than two probe timeouts,
         // so it is found again within about a second once it hears (Shenzhen Friends, `vendor/iroh/src/szf.rs`).
+        // The cap never brings the next probe timeout back to now or earlier: that timer would fire again at once
+        // inside `handle_timeout`, which then never returned (a helper spun at full CPU holding the connection's
+        // lock, 2026-12-10, with a path MTU probe the only packet left in flight).
         if space == SpaceId::Data && self.quiet(path_id) {
             self.lose_in_flight(now, path_id);
-            let path_data = self.path_data_mut(path_id);
-            path_data.pto_count = path_data.pto_count.min(1);
+            let uncapped = self.path_data(path_id).pto_count;
+            self.path_data_mut(path_id).pto_count = uncapped.min(1);
+            if self
+                .pto_time_and_space(now, path_id)
+                .is_some_and(|(next, _)| next <= now)
+            {
+                self.path_data_mut(path_id).pto_count = uncapped;
+            }
         }
         self.set_loss_detection_timer(now, path_id);
     }
@@ -3497,9 +3506,14 @@ impl Connection {
     }
 
     /// Drops the path state, declaring any remaining in-flight packets as lost
-    /// szf: everything `path_id` has in flight is lost (`abandon_path`, `discard_path`).
+    /// szf: everything `path_id` has in flight is lost (`abandon_path`, `discard_path`), the path MTU probe too,
+    /// even when it is the only packet left.
     fn lose_in_flight(&mut self, now: Instant, path_id: PathId) {
-        let in_flight_mtu_probe = self.path_data(path_id).mtud.in_flight_mtu_probe();
+        let in_flight_mtu_probe = self.path_data(path_id).mtud.in_flight_mtu_probe().filter(|pn| {
+            self.spaces[SpaceId::Data]
+                .path_space(path_id)
+                .is_some_and(|space| space.sent_packets.get(*pn).is_some())
+        });
         let mut size_of_lost_packets = 0u64;
         let lost_pns: Vec<_> = self.spaces[SpaceId::Data]
             .for_path(path_id)
@@ -3511,7 +3525,7 @@ impl Connection {
                 pn
             })
             .collect();
-        if !lost_pns.is_empty() {
+        if !lost_pns.is_empty() || in_flight_mtu_probe.is_some() {
             trace!(
                 %path_id,
                 count = lost_pns.len(),

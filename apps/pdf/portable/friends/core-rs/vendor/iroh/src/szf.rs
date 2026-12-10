@@ -28,10 +28,12 @@
 //!    heard over it (an ACK of what it carried; or, while nothing it carried waits unanswered, any datagram arriving
 //!    on it) a probe timeout before it was last heard over another path. A quiet path carries no data and none of the
 //!    frames any path may carry (ACKs, flow control), so the receiver's ACKs leave a dead path too; at its probe
-//!    timeout what it has in flight is lost and goes on the paths that hear, its probes back off no further than two
-//!    probe timeouts, and while the connection is busy a quiet path with nothing in flight gets a PING. A relay slowed
-//!    by its queue keeps answering and keeps carrying; an idle path joins again within a round trip; a blocked route
-//!    stalled the data until the path's idle timeout, 18 s.
+//!    timeout what it has in flight is lost (a path MTU probe too) and goes on the paths that hear, its probes back off
+//!    no further than two probe timeouts, never to a timeout already past, and while the connection is busy a quiet
+//!    path with nothing in flight gets a PING. A relay slowed by its queue keeps answering and keeps carrying; an idle
+//!    path joins again within a round trip; a blocked route stalled the data until the path's idle timeout, 18 s.
+//!    Helper 26120801 lacked the two guards: with an MTU probe alone in flight on a quiet path and its timer served
+//!    late, the probe timeout fired again and again inside one `handle_timeout`, at full CPU, holding the connection.
 //! 7. **A blockable relay for test builds** ([`IpShaper::relay_datagram`], `socket/transports/relay.rs`): the shaper
 //!    sees every relay datagram, counts it, and may drop it, so a check can leave Bluetooth alone. Nothing is
 //!    installed in a release.
